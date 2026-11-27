@@ -475,6 +475,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "featherfall",
+      "name": "Feather Fall",
+      "description": "Одно большое перо медленно падает на тёмном фоне",
+      "category": "Абстракция",
+      "preview": "images/previews/featherfall.png",
+      "path": "screensavers/featherfall/",
+      "tags": [
+        "feather",
+        "fall",
+        "motion"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "ferrofluid",
       "name": "Ferrofluid",
       "description": "Магнитная жидкость, шипы которой растут вдоль силовых линий",
@@ -853,6 +867,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "kilnglaze",
+      "name": "Kiln Glaze",
+      "description": "Керамическая тарелка после обжига с потёками глазури",
+      "category": "Абстракция",
+      "preview": "images/previews/kilnglaze.png",
+      "path": "screensavers/kilnglaze/",
+      "tags": [
+        "ceramic",
+        "glaze",
+        "craft"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "kintsugi",
       "name": "Kintsugi",
       "description": "Керамическая чаша, трещины которой склеены светящимся золотом",
@@ -1101,6 +1129,20 @@
         "clock",
         "moon",
         "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "mosswall",
+      "name": "Moss Wall",
+      "description": "Старая каменная стена, поросшая мхом и лишайником",
+      "category": "Природа",
+      "preview": "images/previews/mosswall.png",
+      "path": "screensavers/mosswall/",
+      "tags": [
+        "moss",
+        "stone",
+        "wall"
       ],
       "technology": "canvas2d"
     },
@@ -1511,6 +1553,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "sliderule",
+      "name": "Slide Rule",
+      "description": "Логарифмическая линейка с ползунком, отсчитывающим сутки",
+      "category": "Часы",
+      "preview": "images/previews/sliderule.png",
+      "path": "screensavers/sliderule/",
+      "tags": [
+        "sliderule",
+        "analog",
+        "math"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "snake",
       "name": "Snake",
       "description": "Змейка, играющая сама себя",
@@ -1857,6 +1913,20 @@
         "vhs",
         "snow",
         "analog"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "vinylspin",
+      "name": "Vinyl Spin",
+      "description": "Пластинка на проигрывателе: диск, тонарм, пылинки в свете",
+      "category": "Ретро",
+      "preview": "images/previews/vinylspin.png",
+      "path": "screensavers/vinylspin/",
+      "tags": [
+        "vinyl",
+        "music",
+        "turntable"
       ],
       "technology": "canvas2d"
     },
