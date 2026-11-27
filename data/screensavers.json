@@ -1219,14 +1219,14 @@
     {
       "id": "sobel",
       "name": "Sobel",
-      "description": "Живой пейзаж, от которого остались только контурные линии",
+      "description": "Контурный пейзаж: линии гор и облаков без единой сплошной заливки",
       "category": "Абстракция",
       "preview": "images/previews/sobel.png",
       "path": "screensavers/sobel/",
       "tags": [
         "sobel",
         "edge",
-        "generative"
+        "landscape"
       ],
       "technology": "canvas2d"
     },

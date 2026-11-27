@@ -363,22 +363,14 @@
 })();
 
 /* script.js */
-/* Шаблон заставки.
+/* Sobel — контурный рисунок: от пейзажа остались только линии границ.
  *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
-/* Sobel — контурный рисунок: сцена видна только линиями границ яркости.
+ * Слои: генеративный пейзаж → оператор Собеля по яркости → линии на тёмном
+ * фоне → очень медленный зум → виньетка.
  *
- * Слои: генеративный пейзаж из плавных пятен (как след от пейзажа) →
- * оператор Собеля → лиловые линии на тёмном → лёгкий сдвиг во времени →
- * виньетка.
- *
- * Приём. Пейзаж считается в маленькой сетке (160×90): свернуть окно по
- * градиенту — дорогая операция, а в такой сетке она укладывается в
- * поддержание 60 fps. Затем контур увеличивается до экрана — мягкость
+ * Приём. Считать градиент попиксельно на экране слишком дорого, поэтому
+ * пейзаж считается в сетке 160×90 (одна точка — 1/8 экрана). Пиксели
+ * раскладываются в маленький тайл, а тайл растягивается на экран: мягкость
  * линий при этом выглядит намеренной.
  */
 SS.start({
@@ -386,22 +378,18 @@ SS.start({
 
     init(s) {
         s.noise = SS.makeNoise(4711);
-        s.src = document.createElement('canvas');
-        s.dst = document.createElement('canvas');
+        s.tile = document.createElement('canvas');
         s.frameNo = 0;
         this.layout(s);
     },
 
     layout(s) {
-        s.gw = 160;
-        s.gh = 90;
-        if (s.src.width !== s.gw || s.src.height !== s.gh) {
-            s.src.width = s.gw;
-            s.src.height = s.gh;
-            s.dst.width = s.gw;
-            s.dst.height = s.gh;
-            s.srcCtx = s.src.getContext('2d', { willReadFrequently: true });
-            s.dstCtx = s.dst.getContext('2d');
+        s.gw = 320;
+        s.gh = 180;
+        if (s.tile.width !== s.gw || s.tile.height !== s.gh) {
+            s.tile.width = s.gw;
+            s.tile.height = s.gh;
+            s.tileCtx = s.tile.getContext('2d');
             s.frameNo = 0;
         }
         if (!s.lum || s.lum.length !== s.gw * s.gh) s.lum = new Float32Array(s.gw * s.gh);
@@ -411,34 +399,18 @@ SS.start({
         const { ctx, w, h, t } = s;
         this.layout(s);
 
-        /* Контуры пересчитываем 15 раз в секунду: для глаза это плавно */
+        /* Контуры пересчитываем 15 раз в секунду: для глаза плавно */
         if (s.frameNo % 4 === 0) this.contours(s, t);
         s.frameNo++;
 
-        /* Фон и контуры */
-        const bg = ctx.createRadialGradient(w * 0.5, h * 0.5, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
-        bg.addColorStop(0, '#0d0b16');
-        bg.addColorStop(1, '#030206');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
-
-        const shake = Math.sin(t * 0.7) * 3;
-        ctx.save();
-        ctx.globalAlpha = 0.95;
-        ctx.drawImage(s.dst, -6 + shake, -6, w + 12, h + 12);
-        ctx.restore();
-
-        /* Цветной дубль со сдвигом: эффект оптической призмы */
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.35;
-        ctx.drawImage(s.dst, 4 + shake, 3, w + 12, h + 12);
-        ctx.restore();
+        /* Дыхание картинки: очень медленный зум */
+        const zoom = 1.04 + Math.sin(t * 0.22) * 0.03;
+        ctx.drawImage(s.tile, -w * (zoom - 1) * 0.5, -h * (zoom - 1) * 0.5, w * zoom, h * zoom);
 
         SS.vignette(ctx, w, h, 0.85);
     },
 
-    /** Пейзаж в сетке → ядро Собеля → картинка линий. */
+    /** Пейзаж в сетке → ядро Собеля → картинка линий в тайл. */
     contours(s, t) {
         const gw = s.gw;
         const gh = s.gh;
@@ -446,41 +418,74 @@ SS.start({
         const noise = s.noise;
         const drift = t * 0.05;
 
-        /* Пейзаж: три масштаба шума, дальние пласты светлее */
+        /* Пейзаж: небо, гора на горизонте, ближний холм, долина.
+         * Горы — наклонная плоскость с мелким рельефом: граница склона
+         * получается замкнутой линией, а не ступенькой по всей ширине. */
         for (let y = 0; y < gh; y++) {
+            const ny = y / gh;
             for (let x = 0; x < gw; x++) {
                 const nx = x / gw;
-                const ny = y / gh;
-                const hills = noise.fbm(nx * 2.4 + drift, ny * 3.6, 4, 2.1, 0.55);
-                const detail = noise.fbm(nx * 9 - drift * 2, ny * 9 + drift, 3, 2, 0.5);
-                /* Облака сгущаются к правому краю */
-                const cloud = noise.fbm(nx * 1.3 + 5.2, ny * 1.9 - drift * 0.6, 3, 2, 0.6);
-                lum[y * gw + x] = hills * 0.6 + detail * 0.25 + cloud * 0.15 * (0.4 + nx);
+
+                /* Небо: ярче всего у горизонта */
+                const sky = 0.22 + ny * 0.55;
+                /* Облака полосами — крупные, чтобы контуры были длинными */
+                const cloud = noise.fbm(nx * 1.6 - drift * 0.3, ny * 3.2 + drift, 3, 2.0, 0.5);
+
+                /* Задняя гора: пик справа от центра, склоны мягкие */
+                const peak = 0.80 - Math.abs(nx - 0.55) * 1.1 - Math.pow(Math.abs(nx - 0.55), 2.0) * 2.4;
+                const back = 0.44 + noise.fbm(nx * 2.8 + drift, 0.7, 3, 2.1, 0.5) * 0.10;
+                const backBelow = ny - Math.max(peak, back);
+
+                /* Ближний холм слева и ниже */
+                const hillPeak = 0.72 - Math.abs(nx - 0.28) * 1.0 - Math.pow(Math.abs(nx - 0.28), 2) * 2.6;
+                const hill = 0.72 + noise.fbm(nx * 3.4 - drift, 2.1, 3, 2.1, 0.5) * 0.08;
+                const hillBelow = ny - Math.max(hillPeak, hill);
+
+                let v;
+                if (hillBelow > 0) {
+                    /* Склон холма: тёмный камень с прожилками */
+                    const rock = noise.fbm(nx * 8 + drift * 0.6, ny * 12 + 4.4, 3, 2.1, 0.55);
+                    v = 0.14 + rock * 0.26 + hillBelow * 0.22;
+                } else if (backBelow > 0) {
+                    const rock = noise.fbm(nx * 10 + 1.3, ny * 14 + drift * 0.4, 3, 2.2, 0.55);
+                    v = 0.08 + rock * 0.22 + backBelow * 0.26;
+                } else {
+                    v = sky + (cloud - 0.5) * 0.14;
+                }
+
+                lum[y * gw + x] = v;
             }
         }
 
-        const out = s.dstCtx.createImageData(gw, gh);
-        const data = out.data;
-        data.fill(0);
+        /* Новый буфер на каждый пересчёт: putImageData забирает буфер себе,
+         * и переиспользованный ImageData перестаёт обновляться */
+        const img = s.tileCtx.createImageData(gw, gh);
+        const data = img.data;
         const at = (x, y) => lum[Math.min(gh - 1, Math.max(0, y)) * gw + Math.min(gw - 1, Math.max(0, x))];
+        const skyTop = [22, 20, 40];
+        const skyBottom = [6, 5, 12];
 
         for (let y = 0; y < gh; y++) {
+            const k = y / gh;
+            const r0 = skyTop[0] + (skyBottom[0] - skyTop[0]) * k;
+            const g0 = skyTop[1] + (skyBottom[1] - skyTop[1]) * k;
+            const b0 = skyTop[2] + (skyBottom[2] - skyTop[2]) * k;
             for (let x = 0; x < gw; x++) {
-                /* Оператор Собеля: разность яркостей по двум осям */
+                /* Собель: насколько резко меняется яркость поперёк точки */
                 const gx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1)
                     - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1);
                 const gy = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1)
                     - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1);
-                const g = Math.min(1, Math.hypot(gx, gy) * 9);
+                /* Степень оставляет только резкие границы: контур — тонкая
+                 * яркая линия, а не размазанная дымка по всему полю */
+                const line = Math.pow(Math.min(1, Math.hypot(gx, gy) * 6), 4);
+                const cover = Math.min(1, line * 1.6);
                 const i = (y * gw + x) * 4;
-                /* Линии лилово-белые на прозрачном: фон рисует сама сцена,
-                 * иначе непрозрачный тайл закрывает её целиком */
-                data[i] = 150 + g * 105;
-                data[i + 1] = 120 + g * 90;
-                data[i + 2] = 190 + g * 60;
-                data[i + 3] = 255 * Math.pow(g, 0.85);
-            }
+                data[i] = r0 + (126 + line * 129 - r0) * cover;
+                data[i + 1] = g0 + (100 + line * 128 - g0) * cover;
+                data[i + 2] = b0 + (200 + line * 55 - b0) * cover;
+                data[i + 3] = 255;            }
         }
-        s.dstCtx.putImageData(out, 0, 0);
+        s.tileCtx.putImageData(img, 0, 0);
     }
 });
