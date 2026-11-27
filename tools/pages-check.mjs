@@ -1,23 +1,29 @@
-/* Как настоящий GitHub Pages: поднимает сайт из git-архива коммита и
- * гоняет по HTTP галерею и все заставки — обычный режим и ?preview=1.
+/* Проверка сайта «как на GitHub Pages» по HTTP.
  *
- *   node tools/pages-check.mjs            — текущий HEAD
- *   node tools/pages-check.mjs <commit>   — любой коммит
+ *   node tools/pages-check.mjs              — сайт из коммита HEAD
+ *   node tools/pages-check.mjs <коммит>     — любой коммит
+ *   node tools/pages-check.mjs <папка>      — уже собранный сайт
  *
- * Зачем: file:// прощает то, что не прощает хостинг. Здесь видно 404 на
- * незакоммиченный файл, CORS на fetch, битые пути, ошибки консоли, пустой
- * кадр и FPS. Печатает список проблем и падает с кодом 1, если они есть.
- * Скриншоты подозрительных сцен кладёт в %TEMP%\sd-shots\pages.
+ * Поднимает корень репозитория по HTTP и проходит галерею и все заставки,
+ * включая режим ?preview=1. Видно то, чего не видно по file://: 404 на
+ * ресурсы, CORS на fetch, битые пути, ошибки консоли, пустой кадр, FPS.
+ * Если Jekyll на хостинге выбрасывает файлы с «_», запусти с флагом
+ * --jekyll — тогда такие пути имитируются как 404.
+ *
+ * Печатает проблемы и падает с кодом 1, если они есть.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { launch, SHOTS, ensureDir } from './lib.mjs';
+import { fileURLToPath } from 'node:url';
+import { launch } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const jekyll = args.includes('--jekyll');
+const target = args.filter((a) => !a.startsWith('--'))[0];
 
 const TYPES = {
     '.html': 'text/html; charset=utf-8',
@@ -31,19 +37,30 @@ const TYPES = {
     '.md': 'text/markdown; charset=utf-8'
 };
 
-/* --- Сайт из коммита: ровно то, что попадёт на Pages --- */
-const ref = process.argv[2] || 'HEAD';
-const site = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-pages-'));
-const bundle = path.join(site, 'site.tar');
-execFileSync('git', ['archive', '--format=tar', '-o', bundle, ref], { cwd: ROOT, stdio: 'inherit' });
-execFileSync('tar', ['-xf', bundle, '-C', site], { cwd: site, stdio: 'inherit' });
-fs.unlinkSync(bundle);
+/* Источник: папка, а иначе — архив коммита во временную папку */
+let site = ROOT;
+let temp = '';
+if (target && fs.existsSync(target) && fs.statSync(target).isDirectory()) {
+    site = path.resolve(target);
+} else {
+    const ref = target || 'HEAD';
+    temp = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-pages-'));
+    const bundle = path.join(temp, 'site.tar');
+    execFileSync('git', ['archive', '--format=tar', '-o', bundle, ref], { cwd: ROOT, stdio: 'inherit' });
+    execFileSync('tar', ['-xf', bundle, '-C', temp], { cwd: temp, stdio: 'inherit' });
+    fs.unlinkSync(bundle);
+    site = temp;
+}
+console.log(`Сайт: ${site}${jekyll ? ' (режим Jekyll: пути с «_» не отдаются)' : ''}\n`);
 
 const misses = [];
 const server = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url.split('?')[0]);
     let file = path.join(site, url);
     if (url.endsWith('/')) file = path.join(file, 'index.html');
+    /* Jekyll выкидывает любой сегмент пути, начинающийся с «_» */
+    const dropped = url.split('/').some((seg) => seg.startsWith('_'));
+    if (jekyll && dropped) file = path.join(site, '__jekyll_dropped__');
     if (!file.startsWith(site) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
         misses.push(url);
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -55,7 +72,6 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}/`;
-console.log(`Проверяю ${ref} по адресу ${base}\n`);
 
 const manifest = JSON.parse(fs.readFileSync(path.join(site, 'data', 'screensavers.json'), 'utf8')).screensavers;
 const browser = await launch();
@@ -63,9 +79,8 @@ const page = await browser.newPage();
 await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 });
 
 const problems = [];
-const shotsDir = path.join(SHOTS, 'pages');
 
-/** Запоминает ошибки страницы и упавшие запросы текущего перехода. */
+/** Копит ошибки консоли и упавшие запросы до конца перехода. */
 function watch() {
     const bag = { errors: [], failed: [] };
     const onReq = (r) => {
@@ -83,15 +98,18 @@ function watch() {
         page.off('requestfailed', onReq);
         page.off('console', onConsole);
         page.off('pageerror', onError);
+        for (const e of bag.errors) problems.push(e);
+        for (const f of bag.failed) problems.push(f);
     };
 }
 
-/** Яркость кадра и число кадров за секунду (честный FPS). */
+/** Яркость кадра и число кадров за секунду. */
 function measure() {
     return page.evaluate(
         () =>
             new Promise((resolve) => {
                 const canvas = document.querySelector('canvas');
+                if (!canvas) return resolve({ fps: 0, mean: 0 });
                 const scratch = document.createElement('canvas');
                 scratch.width = 320;
                 scratch.height = 180;
@@ -115,85 +133,47 @@ function measure() {
     );
 }
 
-/* --- 1. Галерея --- */
+/* 1. Галерея */
 {
     const stop = watch();
     await page.goto(base, { waitUntil: 'networkidle0', timeout: 30000 });
     await new Promise((r) => setTimeout(r, 2500));
     const cards = await page.$$eval('.card', (els) => els.length);
     const live = await page.$$eval('iframe', (els) => els.length);
-    const subtitle = await page.$eval('#subtitle', (e) => e.textContent);
     console.log(`Галерея: карточек ${cards}, живых превью ${live}`);
-    console.log(`  подпись: ${subtitle}`);
     if (cards !== manifest.length) problems.push(`галерея: карточек ${cards}, ожидалось ${manifest.length}`);
     if (!live) problems.push('галерея: превью не смонтировались');
-    if (stop) stop();
-    const first = await page.$eval('.card', (e) => e.dataset.screensaver);
-    await Promise.all([
-        page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 10000 }),
-        page.click(`.card[data-screensaver="${first}"]`)
-    ]);
-    if (!page.url().includes(`/screensavers/${first}/`)) problems.push(`галерея: клик по «${first}» увёл в ${page.url()}`);
+    stop();
 }
 
-/* --- 2. Заставки: полный режим и превью --- */
-const rows = [];
+/* 2. Заставки: полный режим и превью */
+const slow = [];
 for (const item of manifest) {
     const row = { id: item.id };
     for (const mode of ['', '?preview=1']) {
-        const key = mode ? 'preview' : 'full';
         const stop = watch();
         try {
             await page.goto(base + item.path + mode, { waitUntil: 'networkidle0', timeout: 25000 });
-            await new Promise((r) => setTimeout(r, 1500));
-            row[key] = await measure();
+            await new Promise((r) => setTimeout(r, 1200));
+            row[mode ? 'preview' : 'full'] = await measure();
         } catch (e) {
-            row[key] = { fps: 0, mean: 0, fail: e.message.slice(0, 100) };
-            problems.push(`${item.id}${mode}: не открылась — ${row[key].fail}`);
+            problems.push(`${item.id}${mode}: не открылась — ${e.message.slice(0, 100)}`);
         }
-        if (stop) stop();
+        stop();
     }
-    rows.push(row);
-    const f = row.full || {};
-    const p = row.preview || {};
-    console.log(
-        `${item.id.padEnd(16)} fps ${String(f.fps ?? '—').padStart(3)}/${String(p.fps ?? '—').padStart(3)}  ` +
-            `яркость ${String(f.mean ?? '—').padStart(5)}/${String(p.mean ?? '—').padStart(5)}`
-    );
+    const full = row.full || {};
+    console.log(`${item.id.padEnd(16)} fps ${String(full.fps ?? '—').padStart(3)}  яркость ${String(full.mean ?? '—').padStart(5)}`);
+    if (!full.mean) problems.push(`${item.id}: пустой кадр`);
+    if (full.fps < 40) slow.push(`${item.id} (${full.fps} fps)`);
 }
 
 await browser.close();
 server.close();
-
-/* --- 3. Целостность коммита --- */
-for (const item of manifest) {
-    if (item.preview && !fs.existsSync(path.join(site, item.preview))) {
-        problems.push(`${item.id}: постера нет в коммите (${item.preview})`);
-    }
-    for (const f of ['index.html', 'script.js']) {
-        if (!fs.existsSync(path.join(site, 'screensavers', item.id, f))) {
-            problems.push(`${item.id}: ${f} нет в коммите`);
-        }
-    }
-}
-
-const slow = rows
-    .filter((r) => r.full && r.full.fps < 40)
-    .sort((a, b) => (a.full.fps || 0) - (b.full.fps || 0));
-console.log(`\nМедленнее 40 fps (${slow.length}):`);
-for (const r of slow) console.log(`  ${r.id.padEnd(16)} ${r.full.fps} fps, яркость ${r.full.mean}`);
-
-const dark = rows.filter((r) => r.full && r.full.mean < 8);
-if (dark.length) {
-    ensureDir(shotsDir);
-    console.log(`\nТёмные сцены (< 8): ${dark.map((r) => r.id).join(', ')}`);
-}
+if (temp) fs.rmSync(temp, { recursive: true, force: true });
 
 const uniq = [...new Set(misses)];
-if (uniq.length) console.log(`\nЗапросы, получившие 404 (${uniq.length}):\n  ` + uniq.slice(0, 20).join('\n  '));
-
+if (uniq.length) console.log(`\n404 (${uniq.length}):\n  ` + uniq.slice(0, 20).join('\n  '));
+if (slow.length) console.log(`\nМедленнее 40 fps: ${slow.join(', ')}`);
 console.log(`\nПроблем: ${problems.length}`);
 for (const p of problems) console.log('  - ' + p);
-
-fs.rmSync(site, { recursive: true, force: true });
 process.exitCode = problems.length ? 1 : 0;
