@@ -1,0 +1,842 @@
+{
+  "generatedAt": "2026-11-26T10:37:55.341Z",
+  "total": 100,
+  "empty": [],
+  "withErrors": [],
+  "darkest": [
+    {
+      "id": "minimalclock",
+      "mean": 8.88
+    },
+    {
+      "id": "terminal",
+      "mean": 9.6
+    },
+    {
+      "id": "magnetic",
+      "mean": 10.11
+    },
+    {
+      "id": "pixelclock",
+      "mean": 10.28
+    },
+    {
+      "id": "stars",
+      "mean": 11.94
+    },
+    {
+      "id": "pong",
+      "mean": 12.16
+    },
+    {
+      "id": "matrix",
+      "mean": 12.6
+    },
+    {
+      "id": "gravityclock",
+      "mean": 13.18
+    }
+  ],
+  "rows": [
+    {
+      "id": "analogclock",
+      "mean": 25.5,
+      "var": 425.63,
+      "colors": 266,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "andromeda",
+      "mean": 14.63,
+      "var": 990.12,
+      "colors": 288,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "aquarium",
+      "mean": 65.11,
+      "var": 1003.62,
+      "colors": 788,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "asteroid",
+      "mean": 36.48,
+      "var": 260.11,
+      "colors": 137,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "aurora",
+      "mean": 35.98,
+      "var": 2611.38,
+      "colors": 1168,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "autumn",
+      "mean": 51.25,
+      "var": 1280.51,
+      "colors": 444,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "bamboo",
+      "mean": 75.04,
+      "var": 1791.76,
+      "colors": 234,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "binaryclock",
+      "mean": 67.21,
+      "var": 1239.08,
+      "colors": 655,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "blackhole",
+      "mean": 20.38,
+      "var": 1005.43,
+      "colors": 428,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "boids",
+      "mean": 40.14,
+      "var": 1183.3,
+      "colors": 523,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "breakout",
+      "mean": 24.3,
+      "var": 1255.01,
+      "colors": 683,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "bubbles",
+      "mean": 28.39,
+      "var": 420.69,
+      "colors": 309,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "butterfly",
+      "mean": 39.89,
+      "var": 740.96,
+      "colors": 417,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "circle",
+      "mean": 16.86,
+      "var": 628.25,
+      "colors": 327,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "clock",
+      "mean": 18.96,
+      "var": 641.52,
+      "colors": 253,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "confetti",
+      "mean": 28.3,
+      "var": 289.16,
+      "colors": 397,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "crystal",
+      "mean": 19.94,
+      "var": 335.75,
+      "colors": 552,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "deepfield",
+      "mean": 16.4,
+      "var": 283.44,
+      "colors": 386,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "desert",
+      "mean": 82.21,
+      "var": 3239.01,
+      "colors": 760,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "disco",
+      "mean": 21.31,
+      "var": 593.37,
+      "colors": 500,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "dna",
+      "mean": 18.15,
+      "var": 240.65,
+      "colors": 385,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "donut",
+      "mean": 22.49,
+      "var": 661.41,
+      "colors": 610,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "dvd",
+      "mean": 32.28,
+      "var": 802.21,
+      "colors": 273,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "eclipse",
+      "mean": 42.84,
+      "var": 3972.9,
+      "colors": 613,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "fire",
+      "mean": 24.53,
+      "var": 1036.46,
+      "colors": 384,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "fireflies",
+      "mean": 26.32,
+      "var": 158.35,
+      "colors": 132,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "firework",
+      "mean": 26.99,
+      "var": 288.81,
+      "colors": 442,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "flipclock",
+      "mean": 27,
+      "var": 787.56,
+      "colors": 268,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "flowfield",
+      "mean": 13.26,
+      "var": 224.76,
+      "colors": 177,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "flyingwindows",
+      "mean": 42.4,
+      "var": 333.75,
+      "colors": 570,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "forest",
+      "mean": 31.7,
+      "var": 478.38,
+      "colors": 155,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "fractalterrain",
+      "mean": 44.47,
+      "var": 957.39,
+      "colors": 308,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "fractaltree",
+      "mean": 26.52,
+      "var": 561.08,
+      "colors": 346,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "galaxy",
+      "mean": 14.92,
+      "var": 719.35,
+      "colors": 294,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "geometric",
+      "mean": 22.86,
+      "var": 163.94,
+      "colors": 459,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "gradient",
+      "mean": 32.09,
+      "var": 695.75,
+      "colors": 447,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "gravityclock",
+      "mean": 13.18,
+      "var": 592.42,
+      "colors": 236,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "gravitywells",
+      "mean": 32.15,
+      "var": 714.96,
+      "colors": 926,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "harmonograph",
+      "mean": 27.77,
+      "var": 1286.81,
+      "colors": 367,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "hourglass",
+      "mean": 63.82,
+      "var": 2115,
+      "colors": 724,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "jellyfish",
+      "mean": 49.14,
+      "var": 572.24,
+      "colors": 448,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "julia",
+      "mean": 32.79,
+      "var": 1443.13,
+      "colors": 911,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "kaleidoscope",
+      "mean": 87.15,
+      "var": 1183.93,
+      "colors": 919,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "koi",
+      "mean": 32.77,
+      "var": 324.58,
+      "colors": 178,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "lava",
+      "mean": 13.96,
+      "var": 750.59,
+      "colors": 124,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "life",
+      "mean": 23.23,
+      "var": 854.66,
+      "colors": 205,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "lightning",
+      "mean": 25.11,
+      "var": 385.96,
+      "colors": 266,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "magnetic",
+      "mean": 10.11,
+      "var": 160.19,
+      "colors": 237,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "mandelbrot",
+      "mean": 35.83,
+      "var": 824.35,
+      "colors": 568,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "matrix",
+      "mean": 12.6,
+      "var": 140.54,
+      "colors": 182,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "maze",
+      "mean": 19.24,
+      "var": 392.51,
+      "colors": 197,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "metaballs",
+      "mean": 57.06,
+      "var": 4748.19,
+      "colors": 942,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "meteor",
+      "mean": 17.09,
+      "var": 133.99,
+      "colors": 62,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "minimalclock",
+      "mean": 8.88,
+      "var": 502.91,
+      "colors": 89,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "moire",
+      "mean": 79.31,
+      "var": 1351.51,
+      "colors": 876,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "moonclock",
+      "mean": 15.65,
+      "var": 178.38,
+      "colors": 76,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "mystify",
+      "mean": 17.91,
+      "var": 812.92,
+      "colors": 700,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "nebula",
+      "mean": 35.9,
+      "var": 502.1,
+      "colors": 564,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "neon",
+      "mean": 30.66,
+      "var": 1958.92,
+      "colors": 711,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "ocean",
+      "mean": 38.22,
+      "var": 1318.94,
+      "colors": 323,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "orbitclock",
+      "mean": 16.37,
+      "var": 428.58,
+      "colors": 153,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "pacman",
+      "mean": 48.06,
+      "var": 787.43,
+      "colors": 703,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "paintsplat",
+      "mean": 211.79,
+      "var": 1290.49,
+      "colors": 339,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "particles",
+      "mean": 27.29,
+      "var": 253.19,
+      "colors": 261,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "pendulum",
+      "mean": 16.36,
+      "var": 243.07,
+      "colors": 378,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "piano",
+      "mean": 28.63,
+      "var": 1281.91,
+      "colors": 837,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "pipes",
+      "mean": 44.83,
+      "var": 834.36,
+      "colors": 354,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "pixelclock",
+      "mean": 10.28,
+      "var": 290.17,
+      "colors": 546,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "plasma",
+      "mean": 102.21,
+      "var": 3446.62,
+      "colors": 495,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "pong",
+      "mean": 12.16,
+      "var": 172.23,
+      "colors": 39,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "pulsar",
+      "mean": 40.3,
+      "var": 1037.25,
+      "colors": 504,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "pulse",
+      "mean": 18.29,
+      "var": 440.2,
+      "colors": 264,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "rain",
+      "mean": 21.42,
+      "var": 196.43,
+      "colors": 166,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "retro",
+      "mean": 61.76,
+      "var": 2140.6,
+      "colors": 839,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "ripple",
+      "mean": 40,
+      "var": 371.07,
+      "colors": 129,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "sakura",
+      "mean": 49.65,
+      "var": 1941.13,
+      "colors": 568,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "sand",
+      "mean": 23.72,
+      "var": 820.48,
+      "colors": 222,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "saturn",
+      "mean": 22.4,
+      "var": 2170.37,
+      "colors": 172,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "snake",
+      "mean": 46.18,
+      "var": 761.57,
+      "colors": 566,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "snow",
+      "mean": 35.75,
+      "var": 1012.53,
+      "colors": 211,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "solarsystem",
+      "mean": 24.56,
+      "var": 1212.72,
+      "colors": 516,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "spiral",
+      "mean": 15.22,
+      "var": 316.81,
+      "colors": 206,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "starclock",
+      "mean": 14.55,
+      "var": 539.85,
+      "colors": 139,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "starfield",
+      "mean": 20.42,
+      "var": 243.64,
+      "colors": 216,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "stars",
+      "mean": 11.94,
+      "var": 229.95,
+      "colors": 82,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "starwars",
+      "mean": 46.75,
+      "var": 1917.1,
+      "colors": 555,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "sunriseclock",
+      "mean": 121.41,
+      "var": 4458.41,
+      "colors": 674,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "terminal",
+      "mean": 9.6,
+      "var": 297.56,
+      "colors": 285,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "tetris",
+      "mean": 26.34,
+      "var": 1343.55,
+      "colors": 632,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "thunder",
+      "mean": 28.32,
+      "var": 473.16,
+      "colors": 207,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "toasters",
+      "mean": 40.52,
+      "var": 398.63,
+      "colors": 525,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "tornado",
+      "mean": 73.56,
+      "var": 1567.78,
+      "colors": 206,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "truchet",
+      "mean": 22.34,
+      "var": 744.85,
+      "colors": 777,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "volcano",
+      "mean": 26.01,
+      "var": 957.34,
+      "colors": 405,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "voronoi",
+      "mean": 50.41,
+      "var": 788.84,
+      "colors": 558,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "waterfall",
+      "mean": 67.09,
+      "var": 4397.28,
+      "colors": 628,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "waves",
+      "mean": 43.07,
+      "var": 1695.83,
+      "colors": 611,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "wireframe",
+      "mean": 40.7,
+      "var": 1197.23,
+      "colors": 977,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "wordclock",
+      "mean": 52,
+      "var": 383.31,
+      "colors": 439,
+      "empty": false,
+      "errors": 0
+    },
+    {
+      "id": "wormhole",
+      "mean": 29.67,
+      "var": 332.17,
+      "colors": 447,
+      "empty": false,
+      "errors": 0
+    }
+  ]
+}

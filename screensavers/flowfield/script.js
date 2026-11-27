@@ -1,97 +1,440 @@
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+/* Flowfield — частицы, летящие по полю потока.
+ *
+ * Идея прежней версии сохранена: на экране задано векторное поле, и
+ * каждая частица просто идёт по его стрелке. Поле строится из шума —
+ * это принципиально: сумма синусов даёт сетку узоров с равномерной
+ * плотностью, а фрактальный шум даёт настоящие «течения» с завихрениями
+ * и редкими вихрами, как в жидкости.
+ *
+ * Что добавлено ради сцены:
+ *  - глубина. У каждой частицы есть z: дальние тусклее, тоньше и
+ *    медленнее. Слой на экране перестаёт быть плоским.
+ *  - подсветка потока. Частицы окрашены по локальной «температуре»
+ *    поля: холодный синий в медленных зонах, бирюза и золото в
+ *    быстрых. Так видно, где поток разгоняется.
+ *  - шлейф. Частица оставляет след из последних позиций, а не
+ *    телепортируется.
+ *  - фон. Глубина воды с мягким светом сверху и мутью на дне, а не
+ *    градиент ради градиента.
+ *
+ * Всё поле считается на невысокой сетке (32×18 узлов) и потом
+ * билинейно интерполируется: пересчитывать шум на каждую частицу
+ * каждый кадр слишком дорого.
+ */
+SS.start({
+    title: 'Flowfield',
 
-const COUNT = 320;
-const SPEED = 1.5;
+    init(s) {
+        s.random = SS.rng(3141);
+        s.noise = SS.makeNoise(2718);
+        s._w = 0;
+        s._h = 0;
+        this.layout(s);
+    },
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-    ctx.fillStyle = '#06080e';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-}
-window.addEventListener('resize', resize);
-resize();
+    layout(s) {
+        const { w, h } = s;
+        if (s._w === w && s._h === h && s.parts.length) return;
+        s._w = w;
+        s._h = h;
 
-const particles = [];
-for (let i = 0; i < COUNT; i++) {
-    particles.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        life: 100 + Math.random() * 300
-    });
-}
+        /* Сетка поля: 40×24 узлов достаточно, чтобы течение читалось,
+         * и дёшево, чтобы пересчитывать каждый кадр. */
+        s.gx = 40;
+        s.gy = 24;
+        s.field = new Float32Array(s.gx * s.gy * 2);
 
-function fieldAngle(x, y, t) {
-    return (
-        Math.sin(x * 0.0021 + t * 0.00021) * 1.9 +
-        Math.cos(y * 0.0024 - t * 0.00017) * 1.9 +
-        Math.sin((x + y) * 0.0011 + t * 0.00013) * 1.6 +
-        Math.cos((x - y) * 0.0017 - t * 0.00009) * 1.4
-    );
-}
-
-function respawn(p) {
-    p.x = Math.random() * canvas.width;
-    p.y = Math.random() * canvas.height;
-    p.life = 100 + Math.random() * 300;
-}
-
-function animate(timestamp) {
-    const t = timestamp || 0;
-
-    ctx.fillStyle = 'rgba(6, 8, 14, 0.055)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    ctx.lineWidth = 1.4;
-
-    for (let i = 0; i < COUNT; i++) {
-        const p = particles[i];
-
-        const a = fieldAngle(p.x, p.y, t);
-
-        const nx = p.x + Math.cos(a) * SPEED;
-        const ny = p.y + Math.sin(a) * SPEED;
-
-        const hue = (t * 0.06 + a * 40 + i * 0.4) % 360;
-
-        ctx.strokeStyle = `hsla(${hue}, 85%, 62%, 0.65)`;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(nx, ny);
-        ctx.stroke();
-
-        p.x = nx;
-        p.y = ny;
-
-        if (p.x < -10) p.x += canvas.width + 20;
-        else if (p.x > canvas.width + 10) p.x -= canvas.width + 20;
-        if (p.y < -10) p.y += canvas.height + 20;
-        else if (p.y > canvas.height + 10) p.y -= canvas.height + 20;
-
-        p.life--;
-        if (p.life <= 0) respawn(p);
-    }
-
-    requestAnimationFrame(animate);
-}
-
-requestAnimationFrame(animate);
-
-function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-    } else {
-        document.exitFullscreen();
-    }
-}
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            window.location.href = '../../index.html';
+        /* Частицы. Плотность по площади; на 1280×720 — около 700. */
+        const count = Math.round(SS.clamp((w * h) / 780, 620, 1100));
+        s.parts = [];
+        const r = s.random;
+        for (let i = 0; i < count; i++) {
+            s.parts.push(this.newPart(s, true));
         }
+
+        /* Медленное фоновое течение: длинные бледные штрихи, которые
+         * заполняют пустые зоны и дают кадру второй план. Они не
+         * подчиняются полю — идут почти горизонтально, поэтому
+         * пустоты не выглядят случайными провалами. */
+        s.bgLines = [];
+        for (let i = 0; i < 150; i++) {
+            s.bgLines.push({
+                x: r() * w,
+                y: r() * h,
+                len: Math.min(w, h) * (0.03 + r() * 0.10),
+                sp: 0.15 + r() * 0.5,
+                a: 0.02 + r() * 0.06,
+                tilt: (r() - 0.5) * 0.55,
+                z: r()
+            });
+        }
+
+        /* Муть: нечёткие пятна в толще воды — фон с глубиной */
+        s.motes = [];
+        for (let i = 0; i < 26; i++) {
+            s.motes.push({
+                x: r() * w,
+                y: r() * h,
+                r: Math.min(w, h) * (0.06 + r() * 0.16),
+                a: 0.02 + r() * 0.035,
+                ph: r() * SS.TAU,
+                sp: 0.05 + r() * 0.12
+            });
+        }
+    },
+
+    newPart(s, initial) {
+        const { w, h } = s;
+        const r = s.random;
+        /* z: 0 — у самой камеры, 1 — далеко в толще */
+        const z = Math.pow(r(), 0.7);
+        return {
+            x: initial ? r() * w : r() * w,
+            y: initial ? r() * h : r() * h,
+            z: z,
+            /* Скорость: ближние быстрее, дальние медленнее */
+            speed: (0.55 + r() * 0.85) * (1.25 - z * 0.85),
+            life: 0.35 + r() * 0.65,
+            maxLife: 1,
+            /* История позиций для шлейфа: 5 точек достаточно */
+            trail: [],
+            hueShift: (r() - 0.5) * 0.5
+        };
+    },
+
+    frame(s) {
+        const { ctx, w, h, t, dt } = s;
+        this.layout(s);
+
+        this.drawWater(s, t);
+        this.buildField(s, t);
+        this.updateParts(s, dt);
+        this.drawParts(s, t);
+        this.drawSurface(s, t);
+        SS.vignette(ctx, w, h, 0.80);
+    },
+
+    /* ---------------------------------------------------------------- */
+    /* Фон: толща воды                                                   */
+    /* ---------------------------------------------------------------- */
+
+    drawWater(s, t) {
+        const { ctx, w, h } = s;
+
+        /* Сверху свет пробивается сквозь воду, снизу — глубина.
+         * Тёмно-синий в зелень, без чёрного: чёрный убивает объём. */
+        const water = ctx.createLinearGradient(0, 0, w * 0.3, h);
+        water.addColorStop(0, 'hsl(203, 52%, 8%)');
+        water.addColorStop(0.38, 'hsl(207, 50%, 6%)');
+        water.addColorStop(0.72, 'hsl(212, 48%, 4%)');
+        water.addColorStop(1, 'hsl(220, 52%, 3%)');
+        ctx.fillStyle = water;
+        ctx.fillRect(0, 0, w, h);
+
+        /* Столб света сверху: в воде свет всегда идёт конусом вниз */
+        const shaftX = w * (0.30 + 0.04 * Math.sin(t * 0.11));
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, shaftX, -h * 0.05, Math.max(w, h) * 0.62, 'rgba(90,180,210,0.9)', 0.055);
+        SS.glow(ctx, w * 0.82, -h * 0.1, Math.max(w, h) * 0.42, 'rgba(70,150,190,0.9)', 0.035);
+
+        /* Ядро вихря: там поток закручивается, и вода светится
+         * изнутри. Это композиционный центр сцены — он держит взгляд
+         * и не даёт кадру распасться на разрозненные штрихи. */
+        const vx = w * 0.47;
+        const vy = h * 0.47;
+        const breath = 0.9 + 0.1 * Math.sin(t * 0.55);
+        SS.glow(ctx, vx, vy, Math.min(w, h) * 0.52 * breath, 'rgba(30,150,175,0.95)', 0.105);
+        SS.glow(ctx, vx, vy, Math.min(w, h) * 0.22 * breath, 'rgba(80,225,235,0.95)', 0.095);
+        SS.glow(ctx, vx, vy, Math.min(w, h) * 0.07 * breath, 'rgba(180,255,255,0.95)', 0.14);
+        ctx.restore();
+
+        /* Муть: мягкие пятна, медленно дышат */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.motes.length; i++) {
+            const m = s.motes[i];
+            const a = m.a * (0.5 + 0.5 * Math.sin(t * m.sp * 3 + m.ph));
+            const g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.r);
+            g.addColorStop(0, 'rgba(80,160,190,' + a.toFixed(3) + ')');
+            g.addColorStop(1, 'rgba(80,160,190,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(m.x, m.y, m.r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    /* ---------------------------------------------------------------- */
+    /* Поле потока                                                       */
+    /* ---------------------------------------------------------------- */
+
+    buildField(s, t) {
+        const n = s.noise;
+        const f = s.field;
+        const gx = s.gx;
+        const gy = s.gy;
+        const drift = t * 0.030;
+
+        for (let j = 0; j < gy; j++) {
+            for (let i = 0; i < gx; i++) {
+                const idx = (j * gx + i) * 2;
+
+                /* Узлы сетки в нормализованных координатах 0..1.
+                 * Шум берём с крупным шагом: мелкий превращает поток
+                 * в частокол горизонтальных штрихов. */
+                const nx = i / (gx - 1);
+                const ny = j / (gy - 1);
+
+                /* Два поля шума с разной частотой. Разность их
+                 * градиентов даёт бездивергентное поле — линии
+                 * не собираются в точки, а плавно текут. */
+                const a = n.fbm(nx * 2.2 + drift, ny * 2.2 - drift * 0.6, 3);
+                const b = n.fbm(nx * 4.4 + 7.3 - drift * 0.8, ny * 4.4 + 2.1 + drift * 0.5, 2);
+
+                let ang = (a - 0.5) * 3.4 + (b - 0.5) * 1.5;
+
+                /* Большой медленный вихрь: без него поле остаётся
+                 * однородным и не даёт композиции. */
+                const dx = nx - 0.5;
+                const dy = ny - 0.45;
+                const rr = Math.sqrt(dx * dx + dy * dy) + 0.001;
+                const swirl = Math.atan2(dy, dx) + Math.PI * 0.5;
+                const swirlAmt = SS.clamp(0.55 - rr * 0.75, 0, 0.55);
+                ang = ang * (1 - swirlAmt) + swirl * swirlAmt + (0.5 - rr) * 0.9;
+
+                /* Сила потока: у краёв слабее, в вихре сильнее */
+                const mag = 0.62 + SS.clamp(1 - rr * 1.5, 0, 1) * 0.75 + b * 0.35;
+
+                f[idx] = Math.cos(ang) * mag;
+                f[idx + 1] = Math.sin(ang) * mag * 1.15;
+            }
+        }
+    },
+
+    /** Вектор поля в точке экрана — билинейная интерполяция по сетке. */
+    sampleField(s, x, y, out) {
+        const { w, h } = s;
+        const gx = s.gx;
+        const gy = s.gy;
+        const fx = SS.clamp(x / w, 0, 0.9999) * (gx - 1);
+        const fy = SS.clamp(y / h, 0, 0.9999) * (gy - 1);
+        const i0 = fx | 0;
+        const j0 = fy | 0;
+        const i1 = Math.min(gx - 1, i0 + 1);
+        const j1 = Math.min(gy - 1, j0 + 1);
+        const ax = fx - i0;
+        const ay = fy - j0;
+        const f = s.field;
+
+        const a = (j0 * gx + i0) * 2;
+        const b = (j0 * gx + i1) * 2;
+        const c = (j1 * gx + i0) * 2;
+        const d = (j1 * gx + i1) * 2;
+
+        const top_x = f[a] + (f[b] - f[a]) * ax;
+        const top_y = f[a + 1] + (f[b + 1] - f[a + 1]) * ax;
+        const bot_x = f[c] + (f[d] - f[c]) * ax;
+        const bot_y = f[c + 1] + (f[d + 1] - f[c + 1]) * ax;
+
+        out.x = top_x + (bot_x - top_x) * ay;
+        out.y = top_y + (bot_y - top_y) * ay;
+    },
+    updateParts(s, dt) {
+        const { w, h } = s;
+        const tmp = { x: 0, y: 0 };
+        /* Скорость потока: на 720p около 300 px/с у ближних частиц.
+         * Если меньше — шлейф короче пары пикселей и течение не видно. */
+        const base = Math.min(w, h) * 0.62;
+
+        for (let i = 0; i < s.parts.length; i++) {
+            const p = s.parts[i];
+            this.sampleField(s, p.x, p.y, tmp);
+
+            /* Шлейф: сдвигаем историю, кладём текущую точку.
+             * 12 точек при скорости 300 px/с дают след ~30 px. */
+            p.trail.push(p.x, p.y);
+            if (p.trail.length > 24) p.trail.splice(0, 2);
+
+            const v = base * p.speed * (1.2 - p.z * 0.75);
+            p.x += tmp.x * v * dt;
+            p.y += tmp.y * v * dt;
+
+            /* Вихрь жизни: частица то появляется, то растворяется.
+             * Без этого поле выглядит статичной картинкой из линий. */
+            p.life -= dt * 0.16;
+            if (p.life <= 0) {
+                /* Частица родится там, где поток сильный — у вихря и
+                 * в быстринах. Равномерный по экрану респавн быстро
+                 * заполняет пустые зоны и убивает композицию. */
+                const ang = s.random() * SS.TAU;
+                const rad = 0.15 + Math.pow(s.random(), 0.6) * 0.55;
+                const np = this.newPart(s, false);
+                np.x = (0.5 + Math.cos(ang) * rad * 1.5) * w;
+                np.y = (0.46 + Math.sin(ang) * rad) * h;
+                np.life = 0.001;
+                s.parts[i] = np;
+                continue;
+            }
+
+            /* Мягкий заворот у краёв: частица не упирается в стенку,
+             * а уходит вдоль неё и возвращается в поток. Шлейф при
+             * перевороте стираем — иначе линия соединяет две
+             * противоположные стороны кадра и режет композицию. */
+            if (p.x < -20) { p.x = w + 20; p.trail.length = 0; }
+            else if (p.x > w + 20) { p.x = -20; p.trail.length = 0; }
+            if (p.y < -20) { p.y = h + 20; p.trail.length = 0; }
+            else if (p.y > h + 20) { p.y = -20; p.trail.length = 0; }
+
+            /* Локальная сила потока — ею потом красится шлейф */
+            p.heat = Math.sqrt(tmp.x * tmp.x + tmp.y * tmp.y);
+        }
+    },
+
+    drawParts(s, t) {
+        const { ctx, w, h } = s;
+        const unit = Math.min(w, h);
+
+        this.drawBackflow(s, t);
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.globalCompositeOperation = 'lighter';
+
+        /* Три группы по глубине: чтобы не менять стиль на каждую
+         * частицу, рисуем слоями. Дальние — первыми. */
+        for (let layer = 0; layer < 3; layer++) {
+            const lo = layer / 3;
+            const hi = (layer + 1) / 3;
+
+            for (let i = 0; i < s.parts.length; i++) {
+                const p = s.parts[i];
+                if (p.z < lo || p.z >= hi) continue;
+
+                const tr = p.trail;
+                if (tr.length < 4) continue;
+
+                /* Прозрачность: рождается плавно, умирает плавно */
+                const born = Math.min(1, (1 - p.life) * 6);
+                const dying = Math.min(1, p.life * 3.2);
+                let alpha = (0.16 + (1 - p.z) * 0.62) * born * dying * (0.55 + SS.clamp(p.heat - 0.7, 0, 1) * 0.85);
+                if (alpha < 0.006) continue;
+
+                /* Локальная сила потока задаёт цвет: в медленных зонах
+                 * глубокая синева, в быстринах — бирюза и мята.
+                 * Палитра узкая, чтобы кадр не стал радугой. */
+                const heat = p.heat || 1;
+                const warm = SS.clamp((heat - 0.55) * 0.9 + (1 - p.z) * 0.2, 0, 1);
+                const hue = 214 - warm * 52 + p.hueShift * 10;
+                const l = 38 + warm * 30;
+                const sat = 66 + (1 - p.z) * 26;
+
+                const width = Math.max(0.4, (1 - p.z) * 1.9 + 0.35);
+
+                /* Шлейф рисуется одним путём: 6 сегментов */
+                ctx.beginPath();
+                ctx.moveTo(tr[0], tr[1]);
+                for (let k = 2; k < tr.length; k += 2) {
+                    ctx.lineTo(tr[k], tr[k + 1]);
+                }
+                ctx.lineTo(p.x, p.y);
+
+                ctx.strokeStyle = SS.hsl(hue, sat, l, alpha);
+                ctx.lineWidth = width;
+                ctx.stroke();
+
+                /* Голова частицы: яркая точка. Только у ближних —
+                 * иначе экран превращается в звёздное небо. */
+                if (p.z < 0.35) {
+                    ctx.fillStyle = SS.hsl(hue + 26, 88, 78, alpha * 0.85);
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, width * 0.75, 0, SS.TAU);
+                    ctx.fill();
+                }
+            }
+        }
+        ctx.restore();
+    },
+
+    /* Фоновое течение: дальний план, бледные медленные штрихи.
+     * Они держат плотность кадра там, где быстрый поток оставляет
+     * провалы — и дают ощущение толщи воды за главным вихрем. */
+    drawBackflow(s, t) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.bgLines.length; i++) {
+            const b = s.bgLines[i];
+            /* Плывут по кругу вокруг центра — как общая циркуляция */
+            const cx = w * 0.5;
+            const cy = h * 0.48;
+            const dx = b.x - cx;
+            const dy = b.y - cy;
+            const ang = Math.atan2(dy, dx) + b.sp * 0.09 * s.dt;
+            const rad = Math.sqrt(dx * dx + dy * dy);
+            b.x = cx + Math.cos(ang) * rad;
+            b.y = cy + Math.sin(ang) * rad;
+
+            if (b.x < -60) b.x = w + 60;
+            if (b.x > w + 60) b.x = -60;
+            if (b.y < -60) b.y = h + 60;
+            if (b.y > h + 60) b.y = -60;
+
+            const a = b.a * (0.5 + 0.5 * Math.sin(t * 0.3 + i));
+            const ex = b.x + Math.cos(Math.PI * 0.5 + b.tilt) * b.len;
+            const ey = b.y + Math.sin(Math.PI * 0.5 + b.tilt) * b.len;
+
+            ctx.strokeStyle = SS.hsl(190 - b.z * 16, 60, 34 + b.z * 10, a);
+            ctx.lineWidth = 0.6 + b.z * 1.1;
+            ctx.beginPath();
+            ctx.moveTo(b.x, b.y);
+            ctx.lineTo(ex, ey);
+            ctx.stroke();
+        }
+        ctx.restore();
+    },
+
+    /* Верхний слой: свет, преломлённый на поверхности воды.
+     * Не линии — линии читаются как сканлайны. Мягкие полосы света
+     * с неровным краем, как каустика на потолке бассейна. */
+    drawSurface(s, t) {
+        const { ctx, w, h } = s;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 5; i++) {
+            const y0 = h * (0.04 + i * 0.055);
+            const amp = h * (0.012 + i * 0.004);
+            const a = (0.05 - i * 0.008);
+            ctx.beginPath();
+            const steps = 24;
+            for (let k = 0; k <= steps; k++) {
+                const x = (k / steps) * w;
+                const yy = y0 + Math.sin(x * 0.0042 + t * 0.35 + i * 1.4) * amp
+                    + Math.sin(x * 0.011 - t * 0.22 + i) * amp * 0.45;
+                if (k === 0) ctx.moveTo(x, yy);
+                else ctx.lineTo(x, yy);
+            }
+            ctx.lineTo(w, y0 + h * 0.05);
+            ctx.lineTo(0, y0 + h * 0.05);
+            ctx.closePath();
+            const g = ctx.createLinearGradient(0, y0 - h * 0.02, 0, y0 + h * 0.05);
+            g.addColorStop(0, 'rgba(120,205,225,0)');
+            g.addColorStop(0.5, 'rgba(120,205,225,' + a.toFixed(3) + ')');
+            g.addColorStop(1, 'rgba(120,205,225,0)');
+            ctx.fillStyle = g;
+            ctx.fill();
+        }
+        ctx.restore();
+
+        /* Тёмная кромка сверху: под водой верх кадра всегда темнее,
+         * так сцена получает «потолок». */
+        const top = ctx.createLinearGradient(0, 0, 0, h * 0.22);
+        top.addColorStop(0, 'rgba(2,10,18,0.45)');
+        top.addColorStop(1, 'rgba(2,10,18,0)');
+        ctx.fillStyle = top;
+        ctx.fillRect(0, 0, w, h * 0.22);
     }
 });

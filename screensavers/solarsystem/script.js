@@ -1,0 +1,474 @@
+/* Solar System — Солнце в центре, планеты на наклонённых орбитах.
+ *
+ * Орбиты — эллипсы с общим наклоном: по вертикали сжаты в 0.42 раза и
+ * повёрнуты на 8°. Наклон задаёт «вид сверху под углом», поэтому планета
+ * на дальней половине орбиты уходит за Солнце и становится меньше и тусклее.
+ * Планеты рисуются после Солнца, но дальние — до короны, поэтому диск
+ * светила их перекрывает корректно.
+ *
+ * Слои (сзади вперёд):
+ *   1. глубокий фон с туманностью и звёздами
+ *   2. орбитальные эллипсы (тонкие, едва светятся)
+ *   3. дальние планеты и их тени на орбите
+ *   4. корона Солнца на offscreen-слое с blur
+ *   5. диск Солнца с грануляцией и пятнами
+ *   6. ближние планеты и спутник
+ *   7. виньетка
+ */
+SS.start({
+    title: 'Solar System',
+
+    init(s) {
+        s.rng = SS.rng(20260101);
+
+        s.low = document.createElement('canvas');
+        s.low.width = Math.max(2, Math.round(s.w / 2));
+        s.low.height = Math.max(2, Math.round(s.h / 2));
+        s.lowCtx = s.low.getContext('2d');
+
+        s.cx = s.w * 0.5;
+        s.cy = s.h * 0.52;
+        s.tiltY = 0.50;          // сжатие орбит по вертикали
+        s.roll = -0.08;          // наклон всей системы
+        s.sunR = Math.min(s.w, s.h) * 0.060;
+
+        // Планеты: радиус орбиты в долях полуоси, размер, период, цвет
+        const defs = [
+            { a: 0.200, r: 0.012, period: 7.5,  hue: 32,  sat: 42, lit: 68 },
+            { a: 0.290, r: 0.018, period: 11.5, hue: 26,  sat: 58, lit: 72 },
+            { a: 0.400, r: 0.024, period: 17.0, hue: 205, sat: 68, lit: 62 },
+            { a: 0.520, r: 0.016, period: 24.0, hue: 14,  sat: 72, lit: 62 },
+            { a: 0.700, r: 0.042, period: 38.0, hue: 30,  sat: 55, lit: 70 },
+            { a: 0.880, r: 0.033, period: 56.0, hue: 44,  sat: 40, lit: 76 },
+            { a: 1.030, r: 0.024, period: 78.0, hue: 195, sat: 55, lit: 66 }
+        ];
+
+        s.planets = [];
+        for (let i = 0; i < defs.length; i++) {
+            const d = defs[i];
+            s.planets.push({
+                a: d.a,
+                r: d.r,
+                period: d.period,
+                angle: s.rng() * SS.TAU,
+                hue: d.hue,
+                sat: d.sat,
+                lit: d.lit,
+                ringed: i === 4,     // у пятой — кольца
+                moon: i === 4,       // и спутник
+                moonA: 0.05,
+                moonPeriod: 12
+            });
+        }
+
+        s.stars = [];
+        const n = Math.round((s.w * s.h) / 900);
+        for (let i = 0; i < n; i++) {
+            s.stars.push({
+                x: s.rng() * s.w,
+                y: s.rng() * s.h,
+                r: 0.25 + s.rng() * 1.5,
+                phase: s.rng() * SS.TAU,
+                sp: 0.25 + s.rng() * 1.4,
+                // Оттенок звезды: большинство белые, есть голубые, жёлтые, красные
+                tone: s.rng()
+            });
+        }
+
+        // Пылевая туманность — облака из мягких пятен, генерируются один раз
+        s.clouds = [];
+        for (let i = 0; i < 64; i++) {
+            const ang = s.rng() * SS.TAU;
+            const rad = Math.pow(s.rng(), 0.7) * Math.min(s.w, s.h) * 0.7;
+            s.clouds.push({
+                x: s.cx + Math.cos(ang) * rad,
+                y: s.cy + Math.sin(ang) * rad * s.tiltY * 1.5,
+                r: Math.min(s.w, s.h) * (0.10 + s.rng() * 0.30),
+                hue: 180 + s.rng() * 140,
+                a: 0.07 + s.rng() * 0.13,
+                drift: 0.10 + s.rng() * 0.25,
+                ph: s.rng() * SS.TAU
+            });
+        }
+
+        s.belt = [];
+        for (let i = 0; i < 420; i++) {
+            s.belt.push({
+                a: 0.50 + s.rng() * 0.06,
+                ang: s.rng() * SS.TAU,
+                period: 30 + s.rng() * 8,
+                sz: 0.4 + s.rng() * 1.1
+            });
+        }
+    },
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+        const breathe = 0.5 + 0.5 * Math.sin(t * 0.19);
+        const zoom = 1 + 0.035 * Math.sin(t * 0.23);
+
+        ctx.save();
+        ctx.translate(s.cx, s.cy);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-s.cx, -s.cy);
+
+        this.drawSpace(s, breathe);
+        this.drawOrbits(s, breathe);
+        this.drawBelt(s);
+        this.drawPlanets(s, breathe, 'far');
+        this.buildSun(s, breathe);
+        this.compositeSun(s);
+        this.drawCore(s, breathe);
+        this.drawPlanets(s, breathe, 'near');
+
+        ctx.restore();
+        SS.vignette(ctx, w, h, 0.92);
+    },
+
+    drawSpace(s, breathe) {
+        const { ctx, w, h } = s;
+        const bg = ctx.createRadialGradient(s.cx, s.cy, 0, s.cx, s.cy, Math.hypot(w, h) * 0.72);
+        bg.addColorStop(0, '#131022');
+        bg.addColorStop(0.30, '#0a0918');
+        bg.addColorStop(0.68, '#050510');
+        bg.addColorStop(1, '#010104');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Туманность: облака медленно плывут, каждый кадр смещение из синуса
+        for (let i = 0; i < s.clouds.length; i++) {
+            const c = s.clouds[i];
+            const dx = Math.sin(s.t * c.drift * 0.10 + c.ph) * c.r * 0.35;
+            const dy = Math.cos(s.t * c.drift * 0.08 + c.ph * 1.3) * c.r * 0.28;
+            SS.glow(ctx, c.x + dx, c.y + dy, c.r, SS.hsl(c.hue, 62, 46, 0.5), c.a * (0.7 + breathe * 0.6));
+        }
+
+        SS.glow(ctx, s.cx, s.cy, Math.min(w, h) * 0.62, 'rgba(72,44,28,0.55)', 0.20 + breathe * 0.07);
+
+        for (let i = 0; i < s.stars.length; i++) {
+            const st = s.stars[i];
+            const tw = 0.4 + 0.6 * Math.sin(s.t * st.sp + st.phase);
+            const a = tw * 0.62;
+            if (a < 0.03) continue;
+            // tone: 0..1 → красноватые, белые, голубые
+            const hue = 30 + st.tone * 190;
+            const sat = 22 + Math.abs(st.tone - 0.5) * 60;
+            ctx.fillStyle = SS.hsl(hue, sat, 74 + st.tone * 18, a);
+            ctx.beginPath();
+            ctx.arc(st.x, st.y, st.r, 0, SS.TAU);
+            ctx.fill();
+            if (st.r > 1.15) {
+                SS.glow(ctx, st.x, st.y, st.r * 5, SS.hsl(hue, sat, 72, 0.5), a * 0.30);
+            }
+        }
+        ctx.restore();
+    },
+
+    /** Точка орбиты: угол и полуось в пикселях. */
+    orbitPoint(s, aPx, ang) {
+        const x = Math.cos(ang) * aPx;
+        const y = Math.sin(ang) * aPx * s.tiltY;
+        const cr = Math.cos(s.roll);
+        const sr = Math.sin(s.roll);
+        return { x: s.cx + x * cr - y * sr, y: s.cy + x * sr + y * cr };
+    },
+
+    orbitRadii(s) {
+        return Math.min(s.w, s.h) * 0.47;
+    },
+
+    drawOrbits(s, breathe) {
+        const { ctx } = s;
+        const base = this.orbitRadii(s);
+
+        ctx.save();
+        for (let i = 0; i < s.planets.length; i++) {
+            const p = s.planets[i];
+            const aPx = base * p.a;
+            ctx.beginPath();
+            const steps = 96;
+            for (let q = 0; q <= steps; q++) {
+                const ang = (q / steps) * SS.TAU;
+                const pt = this.orbitPoint(s, aPx, ang);
+                if (q === 0) ctx.moveTo(pt.x, pt.y);
+                else ctx.lineTo(pt.x, pt.y);
+            }
+            ctx.closePath();
+            ctx.strokeStyle = 'rgba(118,142,205,' + (0.045 + (1 - p.a) * 0.05 + breathe * 0.02).toFixed(3) + ')';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+        }
+        ctx.restore();
+    },
+
+    drawBelt(s) {
+        const { ctx } = s;
+        const base = this.orbitRadii(s);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.belt.length; i++) {
+            const b = s.belt[i];
+            const ang = b.ang + s.t * (SS.TAU / b.period);
+            const pt = this.orbitPoint(s, base * b.a, ang);
+            ctx.fillStyle = 'rgba(196,178,150,0.20)';
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, b.sz, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    /** half = 'far' — планеты за Солнцем, 'near' — перед ним. */
+    drawPlanets(s, breathe, half) {
+        const { ctx, t } = s;
+        const base = this.orbitRadii(s);
+
+        for (let i = 0; i < s.planets.length; i++) {
+            const p = s.planets[i];
+            const ang = p.angle + t * (SS.TAU / p.period);
+            const behind = Math.sin(ang) < 0; // верхняя половина эллипса — за Солнцем
+            if ((half === 'far') !== behind) continue;
+
+            const aPx = base * p.a;
+            const pt = this.orbitPoint(s, aPx, ang);
+            const depth = 0.72 + 0.28 * (Math.sin(ang) * 0.5 + 0.5); // дальние меньше
+            const pr = Math.max(1.5, Math.min(s.w, s.h) * p.r * depth);
+            const bright = behind ? 0.68 : 1;
+            const toSun = Math.atan2(s.cy - pt.y, s.cx - pt.x);
+
+            // Освещённый шар
+            const lg = ctx.createRadialGradient(
+                pt.x + Math.cos(toSun) * pr * 0.42, pt.y + Math.sin(toSun) * pr * 0.42, pr * 0.05,
+                pt.x, pt.y, pr * 1.05
+            );
+            lg.addColorStop(0, SS.hsl(p.hue, p.sat, Math.min(94, p.lit + 18), 1));
+            lg.addColorStop(0.52, SS.hsl(p.hue, p.sat, p.lit, 1));
+            lg.addColorStop(1, SS.hsl(p.hue + 8, p.sat * 0.9, p.lit * 0.20, 1));
+
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, pr, 0, SS.TAU);
+            ctx.fillStyle = lg;
+            ctx.fill();
+
+            // Полосы атмосферы: дуги, срезанные диском. Крупным планетам —
+            // больше полос, мелким (pr < 5 px) не рисуем вовсе, на превью это каша.
+            if (pr > 5) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, pr, 0, SS.TAU);
+                ctx.clip();
+                const bands = p.a > 0.6 ? 7 : 4;
+                for (let b = 0; b < bands; b++) {
+                    const bp = (b + 0.5) / bands;
+                    const by = pt.y - pr + bp * pr * 2;
+                    const wob = Math.sin(t * 0.30 + b * 1.7 + i) * pr * 0.05;
+                    const dark = b % 2 === 0;
+                    ctx.beginPath();
+                    ctx.ellipse(pt.x, by + wob, pr * 1.15, pr * (0.055 + 0.02 * (b % 3)), 0, 0, SS.TAU);
+                    ctx.fillStyle = dark
+                        ? 'rgba(14,8,4,' + (0.16 * bright).toFixed(3) + ')'
+                        : SS.hsl(p.hue + 4, p.sat * 0.7, Math.min(96, p.lit + 22), 0.11 * bright);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            // Терминатор — тень уходит по дуге от света
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, pr * 0.985, toSun + 1.30, toSun + 1.30 + Math.PI * 0.92);
+            ctx.strokeStyle = 'rgba(2,3,8,' + (0.34 * (behind ? 0.7 : 1)).toFixed(3) + ')';
+            ctx.lineWidth = Math.max(0.8, pr * 0.24);
+            ctx.stroke();
+
+            // Атмосферная кайма с освещённой стороны
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, pr * 1.05, toSun - 1.10, toSun + 1.10);
+            ctx.strokeStyle = SS.hsl(p.hue + 12, 92, 74, 0.32 * bright);
+            ctx.lineWidth = Math.max(0.9, pr * 0.17);
+            ctx.stroke();
+            ctx.restore();
+
+            // Кольца газового гиганта
+            if (p.ringed) {
+                ctx.save();
+                ctx.translate(pt.x, pt.y);
+                ctx.rotate(0.36);
+                ctx.scale(1, 0.28);
+                ctx.beginPath();
+                ctx.arc(0, 0, pr * 2.05, 0, SS.TAU);
+                ctx.strokeStyle = SS.hsl(p.hue + 4, 46, 74, 0.44 * bright);
+                ctx.lineWidth = Math.max(1.2, pr * 0.42);
+                ctx.stroke();
+                // Деление в кольцах — тонкая тёмная щель
+                ctx.beginPath();
+                ctx.arc(0, 0, pr * 1.72, 0, SS.TAU);
+                ctx.strokeStyle = 'rgba(4,6,14,' + (0.5 * bright).toFixed(3) + ')';
+                ctx.lineWidth = Math.max(0.6, pr * 0.12);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(0, 0, pr * 1.44, 0, SS.TAU);
+                ctx.strokeStyle = SS.hsl(p.hue + 4, 40, 62, 0.24 * bright);
+                ctx.lineWidth = Math.max(0.7, pr * 0.16);
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Спутник — крошечная точка на орбите вокруг планеты
+            if (p.moon) {
+                const ma = t * (SS.TAU / p.moonPeriod);
+                const md = pr * 2.9;
+                const mx = pt.x + Math.cos(ma) * md;
+                const my = pt.y + Math.sin(ma) * md * s.tiltY;
+                ctx.beginPath();
+                ctx.arc(mx, my, Math.max(1, pr * 0.20), 0, SS.TAU);
+                ctx.fillStyle = 'rgba(232,228,216,' + (0.85 * bright).toFixed(3) + ')';
+                ctx.fill();
+            }
+
+            // Слабое свечение вокруг — планета подсвечена Солнцем
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            SS.glow(ctx, pt.x, pt.y, pr * 3.4, SS.hsl(p.hue, 80, 60, 0.5), 0.09 * bright);
+            ctx.restore();
+        }
+    },
+
+    /** Корона и протуберанцы на offscreen-слое. */
+    buildSun(s, breathe) {
+        const { lowCtx, w } = s;
+        const sc = s.low.width / w;
+        const R = s.sunR;
+        const t = s.t;
+
+        lowCtx.setTransform(1, 0, 0, 1, 0, 0);
+        lowCtx.clearRect(0, 0, s.low.width, s.low.height);
+        lowCtx.save();
+        lowCtx.scale(sc, sc);
+        lowCtx.globalCompositeOperation = 'lighter';
+
+        // Радиальное ядро короны
+        const g = lowCtx.createRadialGradient(s.cx, s.cy, R * 0.6, s.cx, s.cy, R * 4.2);
+        g.addColorStop(0, 'rgba(255,236,196,0.85)');
+        g.addColorStop(0.22, 'rgba(255,196,110,0.42)');
+        g.addColorStop(0.55, 'rgba(255,138,62,0.16)');
+        g.addColorStop(1, 'rgba(255,90,30,0)');
+        lowCtx.fillStyle = g;
+        lowCtx.beginPath();
+        lowCtx.arc(s.cx, s.cy, R * 4.2, 0, SS.TAU);
+        lowCtx.fill();
+
+        // Протуберанцы: лучи разной длины, медленно шевелятся
+        lowCtx.lineCap = 'round';
+        const rays = 90;
+        for (let i = 0; i < rays; i++) {
+            const u = i / rays;
+            const a = u * SS.TAU;
+            const flick = 0.55 + 0.45 * Math.sin(t * 0.9 + i * 2.7);
+            const len = R * (1.30 + flick * 0.75 + 0.35 * Math.sin(t * 0.4 + i * 0.9));
+            const inner = R * 0.98;
+            const x1 = s.cx + Math.cos(a) * inner;
+            const y1 = s.cy + Math.sin(a) * inner;
+            const x2 = s.cx + Math.cos(a) * len;
+            const y2 = s.cy + Math.sin(a) * len;
+            const grad = lowCtx.createLinearGradient(x1, y1, x2, y2);
+            grad.addColorStop(0, 'rgba(255,206,130,' + (0.22 * flick).toFixed(3) + ')');
+            grad.addColorStop(1, 'rgba(255,120,50,0)');
+            lowCtx.strokeStyle = grad;
+            lowCtx.lineWidth = 1.4 + flick * 2.2;
+            lowCtx.beginPath();
+            lowCtx.moveTo(x1, y1);
+            lowCtx.lineTo(x2, y2);
+            lowCtx.stroke();
+        }
+
+        lowCtx.restore();
+    },
+
+    compositeSun(s) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(' + Math.round(22 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(s.low, 0, 0, s.low.width, s.low.height, 0, 0, w, h);
+        ctx.filter = 'blur(' + Math.round(6 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.7;
+        ctx.drawImage(s.low, 0, 0, s.low.width, s.low.height, 0, 0, w, h);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    },
+
+    /** Диск Солнца: грануляция из концентрических волн и пара пятен. */
+    drawCore(s, breathe) {
+        const { ctx, t } = s;
+        const R = s.sunR;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, R, 0, SS.TAU);
+        ctx.clip();
+
+        const core = ctx.createRadialGradient(s.cx, s.cy - R * 0.2, 0, s.cx, s.cy, R);
+        core.addColorStop(0, '#fffdf2');
+        core.addColorStop(0.42, '#ffe9b0');
+        core.addColorStop(0.78, '#ffb85c');
+        core.addColorStop(1, '#ff8a34');
+        ctx.fillStyle = core;
+        ctx.fillRect(s.cx - R, s.cy - R, R * 2, R * 2);
+
+        // Грануляция: кольца, ползущие от центра к краю
+        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 9; k++) {
+            const ph = ((t * 0.06 + k / 9) % 1);
+            const rr = R * ph;
+            const a = 0.06 * (1 - ph) * (0.7 + breathe * 0.6);
+            ctx.beginPath();
+            ctx.arc(s.cx, s.cy, rr, 0, SS.TAU);
+            ctx.strokeStyle = 'rgba(255,255,235,' + a.toFixed(3) + ')';
+            ctx.lineWidth = R * 0.10;
+            ctx.stroke();
+        }
+
+        // Пятна — две тёмные кляксы, медленно дрейфуют
+        ctx.globalCompositeOperation = 'source-over';
+        for (let k = 0; k < 3; k++) {
+            const a = t * 0.06 + k * 2.1;
+            const rr = R * (0.26 + 0.22 * k);
+            const px = s.cx + Math.cos(a) * R * 0.45;
+            const py = s.cy + Math.sin(a * 1.3) * R * 0.40;
+            const sz = R * (0.055 + 0.03 * k);
+            const spot = ctx.createRadialGradient(px, py, 0, px, py, sz);
+            spot.addColorStop(0, 'rgba(140,58,16,0.55)');
+            spot.addColorStop(0.6, 'rgba(180,86,26,0.28)');
+            spot.addColorStop(1, 'rgba(255,160,70,0)');
+            ctx.fillStyle = spot;
+            ctx.beginPath();
+            ctx.ellipse(px, py, sz, sz * 0.78, a, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        // Лимб — горячая кромка диска
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, R * 1.015, 0, SS.TAU);
+        ctx.strokeStyle = 'rgba(255,248,220,' + (0.6 + breathe * 0.25).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1.4, R * 0.05);
+        ctx.stroke();
+        ctx.restore();
+
+        // Центральное свечение поверх всего — слепит
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const pulse = 0.88 + 0.12 * Math.sin(t * 0.45);
+        SS.glow(ctx, s.cx, s.cy, R * 2.0, 'rgba(255,226,160,0.55)', 0.30 * pulse * (0.8 + breathe * 0.3));
+        ctx.restore();
+    }
+});

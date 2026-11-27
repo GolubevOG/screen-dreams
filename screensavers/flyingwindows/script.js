@@ -1,0 +1,318 @@
+/* Flying Windows — логотипы Windows летят из глубины на камеру.
+ *
+ * Слои (сзади вперёд):
+ *   1. синее поле с градиентом и «дыханием» — свет в точке схода
+ *   2. звёздная пыль: точки в 3D, летят к камере и разлетаются от центра
+ *   3. след логотипов: история позиций, сегменты гаснут к хвосту
+ *   4. сами логотипы: флаг из четырёх цветных квадратов, размер и яркость
+ *      берутся из глубины z, дальние размыты через ctx.filter
+ *   5. скан-линии из offscreen-слоя и виньетка
+ *
+ * Глубина: z = расстояние до камеры. Экранная координата = f * xy / z.
+ */
+SS.start({
+    title: 'Flying Windows',
+
+    init(s) {
+        s.random = SS.rng(1995);
+        s.focal = Math.max(s.w, s.h) * 0.70;
+        s.cx = s.w * 0.5;
+        s.cy = s.h * 0.48;
+
+        // Скан-линии: одна тёмная строка каждые 3 px, рисуем один раз
+        s.scan = document.createElement('canvas');
+        s.scan.width = 8;
+        s.scan.height = Math.max(3, Math.round(s.h));
+        const sc = s.scan.getContext('2d');
+        sc.fillStyle = 'rgba(0,0,0,0.24)';
+        for (let y = 0; y < s.scan.height; y += 3) sc.fillRect(0, y, 8, 1);
+        s.scanPattern = null;
+
+        // Звёздная пыль
+        s.dust = [];
+        for (let i = 0; i < 260; i++) {
+            s.dust.push(this.spawnDust(s, 0.2 + s.random() * 3.0));
+        }
+
+        // Цветное зерно: паттерн 200×200, оживляет плоские участки фона
+        s.grain = document.createElement('canvas');
+        s.grain.width = 200;
+        s.grain.height = 200;
+        const gr = s.grain.getContext('2d');
+        const img = gr.createImageData(200, 200);
+        for (let i = 0; i < img.data.length; i += 4) {
+            const a = s.random();
+            const b = s.random();
+            const c = s.random();
+            // Каналы независимы — в кадре появляется цветной шум, а не серая крупа
+            img.data[i] = 10 + a * 190;
+            img.data[i + 1] = 12 + b * 200;
+            img.data[i + 2] = 30 + c * 225;
+            img.data[i + 3] = 255;
+        }
+        gr.putImageData(img, 0, 0);
+        s.grainPattern = null;
+
+        // Логотипы: сразу раскиданы по всей глубине — первый кадр полон
+        s.logos = [];
+        for (let i = 0; i < 13; i++) {
+            const z = 0.55 + s.random() * 3.3;
+            const o = this.makeLogo(s, z);
+            // История заполняется «как будто уже летели»: след виден с первого кадра
+            this.prewarm(s, o);
+            s.logos.push(o);
+        }
+    },
+
+    spawnDust(s, z) {
+        return {
+            x: (s.random() - 0.5) * 2.6,
+            y: (s.random() - 0.5) * 2.6,
+            z: z,
+            warm: s.random() > 0.5
+        };
+    },
+
+    makeLogo(s, z) {
+        return {
+            x: (s.random() - 0.5) * 1.15,
+            y: (s.random() - 0.5) * 0.90,
+            z: z,
+            vz: 0.42 + s.random() * 0.34,
+            spin: (s.random() - 0.5) * 0.7,
+            rot: s.random() * SS.TAU,
+            tilt: (s.random() - 0.5) * 0.6,
+            variant: s.random() > 0.5 ? 0 : 1,
+            history: []
+        };
+    },
+
+    /** Досчитывает след назад по времени, чтобы на первом кадре он уже был. */
+    prewarm(s, o) {
+        const sparks = 20;
+        for (let i = sparks; i >= 0; i--) {
+            const z = o.z + o.vz * (i / sparks) * 0.28;
+            const k = s.focal / z;
+            o.history.push({ x: s.cx + o.x * k, y: s.cy + o.y * k, k: k });
+        }
+    },
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+
+        /* ---- 1. Фон ---- */
+        const bg = ctx.createRadialGradient(s.cx, s.cy, 0, s.cx, s.cy, Math.hypot(w, h) * 0.72);
+        bg.addColorStop(0, '#1a2b5e');
+        bg.addColorStop(0.26, '#111d44');
+        bg.addColorStop(0.58, '#0a1130');
+        bg.addColorStop(0.84, '#060a1c');
+        bg.addColorStop(1, '#020309');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Дыхание света в точке схода, период ~16 с
+        const breath = 0.5 + 0.5 * Math.sin(t * 0.39);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, s.cx, s.cy, Math.max(w, h) * 0.52, 'rgba(58,116,235,0.55)', 0.16 + 0.09 * breath);
+        SS.glow(ctx, s.cx, s.cy, Math.max(w, h) * 0.17, 'rgba(150,215,255,0.55)', 0.20 + 0.11 * breath);
+        ctx.restore();
+
+        // Зерно поверх градиента
+        if (!s.grainPattern) s.grainPattern = ctx.createPattern(s.grain, 'repeat');
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.19;
+        ctx.fillStyle = s.grainPattern;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+
+        /* ---- 2. Пыль ---- */
+        this.updateDust(s);
+        this.drawDust(s);
+
+        /* ---- 3–4. Логотипы ---- */
+        this.updateLogos(s);
+        const sorted = s.logos.slice().sort((a, b) => b.z - a.z);
+        for (let i = 0; i < sorted.length; i++) this.drawLogo(s, sorted[i]);
+
+        /* ---- 5. Финал ---- */
+        if (!s.scanPattern) s.scanPattern = ctx.createPattern(s.scan, 'repeat');
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = s.scanPattern;
+        ctx.fillRect(0, 0, w, h);
+        ctx.globalAlpha = 1;
+
+        SS.vignette(ctx, w, h, 0.8);
+    },
+
+    updateDust(s) {
+        for (let i = 0; i < s.dust.length; i++) {
+            const p = s.dust[i];
+            p.z -= s.dt * 0.85;
+            if (p.z < 0.12) s.dust[i] = this.spawnDust(s, 3.2);
+        }
+    },
+
+    drawDust(s) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.dust.length; i++) {
+            const p = s.dust[i];
+            const k = s.focal / p.z;
+            const x = s.cx + p.x * k;
+            const y = s.cy + p.y * k;
+            if (x < -40 || x > w + 40 || y < -40 || y > h + 40) continue;
+            const a = SS.clamp((3.3 - p.z) / 3.3, 0, 1) * 0.7;
+            const r = SS.clamp(k * 0.0018, 0.4, 3.0);
+            ctx.fillStyle = p.warm
+                ? 'rgba(190,222,255,' + a.toFixed(3) + ')'
+                : 'rgba(96,146,255,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    updateLogos(s) {
+        for (let i = 0; i < s.logos.length; i++) {
+            const o = s.logos[i];
+            o.z -= o.vz * s.dt;
+            o.rot += o.spin * s.dt;
+
+            const k = s.focal / o.z;
+            o.history.push({ x: s.cx + o.x * k, y: s.cy + o.y * k, k: k });
+            if (o.history.length > 22) o.history.shift();
+
+            // Пролетел мимо камеры или вырос на весь экран — рождаем в глубине
+            if (o.z < 0.22) {
+                const fresh = this.makeLogo(s, 3.4 + s.random() * 0.43);
+                // Сдвиг от центра, чтобы новые логотипы не наслаивались
+                if (Math.abs(fresh.x) < 0.10) fresh.x += fresh.x >= 0 ? 0.17 : -0.17;
+                s.logos[i] = fresh;
+            }
+        }
+    },
+
+    drawLogo(s, o) {
+        const { ctx } = s;
+        const k = s.focal / o.z;
+        const x = s.cx + o.x * k;
+        const y = s.cy + o.y * k;
+        const size = k * 0.042;
+        // Слишком мелкий — не читается; слишком крупный — съедает кадр
+        if (size < 7) return;
+        if (size > Math.min(s.w, s.h) * 0.42) return;
+        if (x < -size * 3 || x > s.w + size * 3 || y < -size * 3 || y > s.h + size * 3) return;
+
+        const near = SS.clamp((3.4 - o.z) / 3.4, 0, 1);
+
+        // След: сегменты истории гаснут к хвосту
+        const hist = o.history;
+        if (hist.length > 3) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            for (let i = 1; i < hist.length; i++) {
+                const a0 = hist[i - 1];
+                const a1 = hist[i];
+                const p = i / hist.length;
+                const lw = a1.k * 0.040 * p;
+                if (lw < 0.5) continue;
+                ctx.strokeStyle = 'rgba(120,190,255,' + (p * p * 0.42 * near).toFixed(3) + ')';
+                ctx.lineWidth = lw;
+                ctx.beginPath();
+                ctx.moveTo(a0.x, a0.y);
+                ctx.lineTo(a1.x, a1.y);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(o.rot * 0.18 + o.tilt * 0.4);
+        ctx.globalAlpha = SS.clamp(0.40 + near * 0.72, 0, 1);
+
+        // Дальние размыты — это и есть чтение глубины
+        if (o.z > 1.6) {
+            ctx.filter = 'blur(' + Math.round((o.z - 1.6) * 1.4 * s.quality) + 'px)';
+        }
+
+        if (near > 0.45) SS.glow(ctx, 0, 0, size * 3.4, 'rgba(80,150,255,0.55)', 0.20 * near);
+
+        this.drawFlag(ctx, size, o.variant, near);
+        ctx.restore();
+        ctx.filter = 'none';
+    },
+
+    /** Флаг Windows: 4 квадрата единым полотном, верх и низ «взмывают» волной. */
+    drawFlag(ctx, size, variant, near) {
+        const W = size * 2.0;
+        const H = size * 1.62;
+        const wave = size * 0.42;
+        const x0 = -W * 0.5;
+        const y0 = -H * 0.5;
+
+        const cells = variant
+            ? ['#e8a91a', '#d93a22', '#1cb04e', '#2682cc']
+            : ['#d93a22', '#1cb04e', '#2682cc', '#e8a91a'];
+
+        // Смещение по Y как функция X: слева выше, справа ниже — «полощется»
+        const off = (x) => SS.lerp(-wave, wave, (x - x0) / W);
+
+        ctx.save();
+        // Тень под флагом, чтобы он не тонул в светлом центре
+        ctx.beginPath();
+        ctx.moveTo(x0, y0 + off(x0));
+        ctx.lineTo(x0 + W, y0 + off(x0 + W));
+        ctx.lineTo(x0 + W, y0 + H + off(x0 + W));
+        ctx.lineTo(x0, y0 + H + off(x0));
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(2,6,18,0.55)';
+        ctx.fill();
+
+        for (let i = 0; i < 4; i++) {
+            const col = i % 2;
+            const row = (i / 2) | 0;
+            const cx0 = x0 + col * W * 0.5;
+            const cx1 = cx0 + W * 0.5;
+            const cy0 = y0 + row * H * 0.5;
+            const cy1 = cy0 + H * 0.5;
+
+            // Крошечный зазор между квадратами — узнаваемый крест флага
+            const g = size * 0.045;
+            const ax0 = cx0 + (col === 0 ? 0 : g);
+            const ax1 = cx1 - (col === 1 ? 0 : g);
+            const ay0 = cy0 + (row === 0 ? 0 : g);
+            const ay1 = cy1 - (row === 1 ? 0 : g);
+
+            ctx.beginPath();
+            ctx.moveTo(ax0, ay0 + off(ax0));
+            ctx.lineTo(ax1, ay0 + off(ax1));
+            ctx.lineTo(ax1, ay1 + off(ax1));
+            ctx.lineTo(ax0, ay1 + off(ax0));
+            ctx.closePath();
+
+            const grad = ctx.createLinearGradient(ax0, ay0, ax1, ay1);
+            grad.addColorStop(0, lighten(cells[i], 0.30));
+            grad.addColorStop(0.5, cells[i]);
+            grad.addColorStop(1, lighten(cells[i], -0.42));
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            ctx.strokeStyle = 'rgba(255,255,255,' + (0.26 * near).toFixed(3) + ')';
+            ctx.lineWidth = Math.max(0.5, size * 0.035);
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+});
+
+/** Сдвигает цвет (rgb-hex) к белому (d>0) или к чёрному (d<0). */
+function lighten(hex, d) {
+    const n = parseInt(hex.slice(1), 16);
+    const f = (v) => Math.max(0, Math.min(255, Math.round(d < 0 ? v * (1 + d) : v + (255 - v) * d)));
+    return 'rgb(' + f((n >> 16) & 255) + ',' + f((n >> 8) & 255) + ',' + f(n & 255) + ')';
+}

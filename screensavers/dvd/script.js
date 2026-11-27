@@ -1,118 +1,593 @@
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+/* DVD — логотип, который скачет по экрану.
+ *
+ * Прежняя версия была прямоугольником на чёрном фоне. Идея сохранена
+ * дословно: логотип летит по прямой, отражается от краёв, при каждом
+ * ударе меняет цвет, а попадание в угол — событие. Но теперь у него
+ * есть сцена: домашний кинозал. Тёмная стена, полотно экрана с
+ * тканью и пылью, косой луч проектора из глубины зала, в луче
+ * медленно клубится пыль.
+ *
+ * Физика простая и честная — упругое отражение. Важно, что позиция
+ * считается в пикселях через dt, а не «+2.6 за кадр»: на 144 Гц
+ * логотип не должен лететь в два раза быстрее.
+ *
+ * Удар виден: от точки касания по полотну расходится волна света,
+ * а сам логотип на четверть секунды вспыхивает. Угол — три волны и
+ * фонтан искр.
+ */
+SS.start({
+    title: 'DVD',
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', () => {
-    resize();
-    x = Math.min(x, Math.max(0, canvas.width - LOGO_W));
-    y = Math.min(y, Math.max(0, canvas.height - LOGO_H));
-});
-resize();
+    init(s) {
+        s.random = SS.rng(1997);
+        s._w = 0;
+        s._h = 0;
 
-const LOGO_W = 170;
-const LOGO_H = 95;
+        /* Цвета переходов: не радуга, а сдержанный набор из четырёх
+         * оттенков в одной температурной семье. */
+        s.tones = [
+            { h: 190, s: 88, l: 58 },   // циан
+            { h: 44, s: 92, l: 62 },    // янтарь
+            { h: 340, s: 82, l: 62 },   // роза
+            { h: 268, s: 70, l: 64 }    // фиолет
+        ];
+        s.tone = 0;
+        s.corners = 0;
 
-let x = Math.random() * Math.max(1, canvas.width - LOGO_W);
-let y = Math.random() * Math.max(1, canvas.height - LOGO_H);
-let vx = 2.6;
-let vy = 2.0;
-let hue = 195;
-let cornerHits = 0;
-let cornerCooldown = 0;
+        this.layout(s);
+    },
 
-function drawLogo() {
-    ctx.save();
-    ctx.translate(x, y);
+    layout(s) {
+        const { w, h } = s;
+        if (s._w === w && s._h === h && s.screen) return;
+        s._w = w;
+        s._h = h;
 
-    ctx.fillStyle = `hsl(${hue}, 75%, 52%)`;
-    ctx.fillRect(0, 0, LOGO_W, LOGO_H);
+        /* Полотно экрана: рамка с полями. Внутри неё и летает логотип —
+         * так у сцены есть граница, а у прыжка — смысл. */
+        const padX = w * 0.10;
+        const padY = h * 0.12;
+        s.screen = {
+            x: padX,
+            y: padY,
+            w: w - padX * 2,
+            h: h * 0.72
+        };
 
-    ctx.strokeStyle = `hsl(${hue}, 85%, 72%)`;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(1.5, 1.5, LOGO_W - 3, LOGO_H - 3);
+        /* Размер логотипа — доля полотна, а не константа в пикселях */
+        s.lw = Math.round(s.screen.w * 0.24);
+        s.lh = Math.round(s.lw * 0.545);
 
-    ctx.fillStyle = '#fff';
-    ctx.font = 'italic bold 46px Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('DVD', LOGO_W / 2, LOGO_H / 2 - 6);
+        if (s.x === undefined) {
+            /* Старт ближе к правому верхнему углу: к четвёртой секунде
+             * логотип уже отметится о края, и полотно не будет пустым. */
+            s.x = s.screen.x + s.screen.w * 0.62;
+            s.y = s.screen.y + s.screen.h * 0.30;
+            /* Скорость в долях полотна за секунду */
+            s.vx = s.screen.w * 0.175;
+            s.vy = s.screen.h * 0.115;
+        }
 
-    ctx.font = 'bold 15px Arial, sans-serif';
-    ctx.fillText('VIDEO', LOGO_W / 2, LOGO_H / 2 + 28);
+        /* Волны от ударов и искры */
+        s.waves = [];
+        s.marks = [];
+        s.sparks = [];
+        /* Пыль в луче */
+        s.dust = [];
+        for (let i = 0; i < 70; i++) {
+            s.dust.push({
+                x: s.random(),
+                y: s.random(),
+                z: 0.25 + s.random() * 1.0,
+                ph: s.random() * SS.TAU,
+                sp: 0.012 + s.random() * 0.045
+            });
+        }
+        s.flash = 0;
+    },
 
-    ctx.beginPath();
-    ctx.arc(LOGO_W - 26, LOGO_H / 2, 13, 0, Math.PI * 2);
-    ctx.fillStyle = `hsl(${hue}, 85%, 72%)`;
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(LOGO_W - 26, LOGO_H / 2, 5, 0, Math.PI * 2);
-    ctx.fillStyle = `hsl(${hue}, 75%, 52%)`;
-    ctx.fill();
+    frame(s) {
+        const { ctx, w, h, t, dt } = s;
+        this.layout(s);
 
-    ctx.restore();
-}
+        this.drawHall(s, t);
+        this.updateLogo(s, dt);
+        this.drawScreen(s, t);
+        /* Портьеры поверх полотна: они обрамляют экран и закрывают
+         * его кромки — так кадр получает раму. */
+        this.drawCurtains(s, t);
+        this.drawWaves(s, dt);
+        this.drawLogo(s, t);
+        this.drawSparks(s, dt);
+        this.drawDust(s, t);
+        SS.vignette(ctx, w, h, 0.78);
+    },
 
-function animate() {
-    ctx.fillStyle = '#0a0a12';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    /* ---------------------------------------------------------------- */
+    /* Зал                                                               */
+    /* ---------------------------------------------------------------- */
 
-    let bouncedX = false;
-    let bouncedY = false;
+    drawHall(s, t) {
+        const { ctx, w, h } = s;
 
-    x += vx;
-    y += vy;
+        /* Стена зала: почти чёрная, но с тёплым градиентом от экрана.
+         * Свет от полотна реально заливает комнату — это то, что
+         * отличает «сцену» от «прямоугольника на чёрном». */
+        const wall = ctx.createRadialGradient(
+            w * 0.5, h * 0.42, Math.min(w, h) * 0.1,
+            w * 0.5, h * 0.5, Math.max(w, h) * 0.95
+        );
+        wall.addColorStop(0, 'hsl(220, 22%, 8%)');
+        wall.addColorStop(0.5, 'hsl(222, 26%, 5%)');
+        wall.addColorStop(1, 'hsl(230, 30%, 2%)');
+        ctx.fillStyle = wall;
+        ctx.fillRect(0, 0, w, h);
 
-    if (x <= 0) { x = 0; vx = Math.abs(vx); bouncedX = true; }
-    if (x >= canvas.width - LOGO_W) { x = canvas.width - LOGO_W; vx = -Math.abs(vx); bouncedX = true; }
-    if (y <= 0) { y = 0; vy = Math.abs(vy); bouncedY = true; }
-    if (y >= canvas.height - LOGO_H) { y = canvas.height - LOGO_H; vy = -Math.abs(vy); bouncedY = true; }
+        /* Свет с полотна на стену: широкое пятно за экраном */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, w * 0.5, h * 0.42, Math.min(w, h) * 0.85, 'rgba(120,150,200,0.9)', 0.055);
+        ctx.restore();
 
-    if (bouncedX || bouncedY) {
-        hue = (hue + 47) % 360;
+        /* Проекционный луч — трапеция из глубины зала к полотну.
+         * Рисуем за экраном: он должен просвечивать вокруг рамки. */
+        const lensX = w * 0.5;
+        const lensY = h * 1.02;
+        const sc = s.screen;
+        const spread = 1.06;
+        const cone = ctx.createLinearGradient(lensX, lensY, lensX, sc.y);
+        cone.addColorStop(0, 'rgba(150,190,240,0.020)');
+        cone.addColorStop(0.6, 'rgba(150,190,240,0.045)');
+        cone.addColorStop(1, 'rgba(180,210,255,0.075)');
+        ctx.beginPath();
+        ctx.moveTo(lensX - w * 0.02, lensY);
+        ctx.lineTo(sc.x - sc.w * (spread - 1) * 0.5, sc.y);
+        ctx.lineTo(sc.x + sc.w * (spread + (spread - 1) * 0.5), sc.y);
+        ctx.lineTo(lensX + w * 0.02, lensY);
+        ctx.closePath();
+        ctx.fillStyle = cone;
+        ctx.fill();
+    },
 
-        if (cornerCooldown === 0) {
-            const distToCornerX = Math.min(x, canvas.width - LOGO_W - x);
-            const distToCornerY = Math.min(y, canvas.height - LOGO_H - y);
-            const isCorner = (bouncedX && bouncedY) || (distToCornerX < 16 && distToCornerY < 16);
-            if (isCorner) {
-                cornerHits++;
-                cornerCooldown = 45;
+    /** Портьеры: тёмный бордовый бархат со складками. */
+    drawCurtains(s, t) {
+        const { ctx, w, h } = s;
+        const sc = s.screen;
+        /* Ширина портьеры: от края окна до полотна плюс нахлёст */
+        const cw = sc.x + w * 0.055;
+
+        for (let side = 0; side < 2; side++) {
+            const x0 = side === 0 ? 0 : w - cw;
+
+            /* Основа: градиент от почти чёрного к бордо */
+            const base = ctx.createLinearGradient(x0, 0, x0 + cw, 0);
+            base.addColorStop(0, 'hsl(345, 40%, 5%)');
+            base.addColorStop(1, 'hsl(350, 44%, 11%)');
+            if (side === 1) {
+                base.addColorStop(0, 'hsl(350, 44%, 11%)');
+                base.addColorStop(1, 'hsl(345, 40%, 5%)');
             }
+            ctx.fillStyle = base;
+            ctx.fillRect(x0, 0, cw, h);
+
+            /* Складки: 9 вертикальных полуваликов */
+            const folds = 9;
+            for (let i = 0; i < folds; i++) {
+                const fx = x0 + (i + 0.5) * (cw / folds);
+                const fw = cw / folds * 0.62;
+                const light = 0.14 + 0.05 * Math.sin(t * 0.4 + i * 1.1);
+                const fg = ctx.createLinearGradient(fx - fw, 0, fx + fw, 0);
+                fg.addColorStop(0, 'rgba(0,0,0,0.55)');
+                fg.addColorStop(0.42, SS.hsl(348, 42, 26, light));
+                fg.addColorStop(0.62, SS.hsl(344, 38, 16, light * 0.7));
+                fg.addColorStop(1, 'rgba(0,0,0,0.55)');
+                ctx.fillStyle = fg;
+                ctx.fillRect(fx - fw, 0, fw * 2, h);
+            }
+
+            /* Холодный отсвет от полотна на внутренней кромке портьеры */
+            const rim = ctx.createLinearGradient(
+                side === 0 ? x0 + cw : x0, 0, side === 0 ? x0 + cw - cw * 0.22 : x0 + cw * 0.22, 0
+            );
+            rim.addColorStop(0, 'rgba(150,180,230,0.11)');
+            rim.addColorStop(1, 'rgba(150,180,230,0)');
+            ctx.fillStyle = rim;
+            ctx.fillRect(x0, 0, cw, h);
         }
-    }
+    },
 
-    if (cornerCooldown > 0) cornerCooldown--;
+    /* ---------------------------------------------------------------- */
+    /* Логотип: движение                                                 */
+    /* ---------------------------------------------------------------- */
 
-    drawLogo();
+    updateLogo(s, dt) {
+        const sc = s.screen;
+        const minX = sc.x + 4;
+        const maxX = sc.x + sc.w - s.lw - 4;
+        const minY = sc.y + 4;
+        const maxY = sc.y + sc.h - s.lh - 4;
 
-    ctx.font = '16px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.fillText('углов: ' + cornerHits, canvas.width / 2, 24);
+        /* Отпечатки на полотне гаснут медленно — быстрее, если их много */
+        for (let i = s.marks.length - 1; i >= 0; i--) {
+            s.marks[i].life -= dt * 0.10;
+            if (s.marks[i].life <= 0) s.marks.splice(i, 1);
+        }
+        if (s.marks.length > 12) s.marks.splice(0, s.marks.length - 12);
 
-    requestAnimationFrame(animate);
-}
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
 
-requestAnimationFrame(animate);
+        let hitX = false;
+        let hitY = false;
 
-function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-    } else {
-        document.exitFullscreen();
-    }
-}
+        if (s.x <= minX) { s.x = minX; s.vx = Math.abs(s.vx); hitX = true; }
+        else if (s.x >= maxX) { s.x = maxX; s.vx = -Math.abs(s.vx); hitX = true; }
+        if (s.y <= minY) { s.y = minY; s.vy = Math.abs(s.vy); hitY = true; }
+        else if (s.y >= maxY) { s.y = maxY; s.vy = -Math.abs(s.vy); hitY = true; }
 
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
+        if (!hitX && !hitY) {
+            s.flash = Math.max(0, s.flash - dt * 3.4);
+            return;
+        }
+
+        /* Удар. Смена цвета — по кругу, а не случайно: так соседние
+         * кадры не дают «мерцания» из похожих оттенков. */
+        s.tone = (s.tone + 1) % s.tones.length;
+        s.flash = 1;
+
+        const cx = hitX ? (s.vx > 0 ? s.x : s.x + s.lw) : s.x + s.lw * 0.5;
+        const cy = hitY ? (s.vy > 0 ? s.y : s.y + s.lh) : s.y + s.lh * 0.5;
+
+        const isCorner = hitX && hitY;
+        s.waves.push({ x: cx, y: cy, r: 0, life: 1, power: isCorner ? 1.9 : 1 });
+
+        /* Световой отпечаток на полотне: живёт несколько секунд и
+         * медленно гаснет — по нему видно, где логотип уже был. */
+        s.marks.push({ x: cx, y: cy, r: Math.min(s.screen.w, s.screen.h) * (isCorner ? 0.34 : 0.20), life: 1 });
+
+        if (isCorner) {
+            s.corners++;
+            this.burst(s, cx, cy, 26);
         } else {
-            window.location.href = '../../index.html';
+            this.burst(s, cx, cy, 8);
         }
+    },
+
+    /** Искры: короткий импульс из точки удара, гаснут по закону тяготения. */
+    burst(s, x, y, count) {
+        const r = s.random;
+        const tone = s.tones[s.tone];
+        for (let i = 0; i < count; i++) {
+            const a = r() * SS.TAU;
+            const sp = (0.4 + r() * 1.6) * Math.min(s.w, s.h) * 0.16;
+            s.sparks.push({
+                x: x,
+                y: y,
+                vx: Math.cos(a) * sp,
+                vy: Math.sin(a) * sp,
+                life: 1,
+                decay: 1.1 + r() * 1.5,
+                size: 1 + r() * 2.4,
+                h: tone.h + (r() - 0.5) * 24
+            });
+        }
+        /* Ограничение: длинная серия углов не должна копить искры */
+        if (s.sparks.length > 260) s.sparks.splice(0, s.sparks.length - 260);
+    },
+
+    /* ---------------------------------------------------------------- */
+    /* Полотно экрана                                                    */
+    /* ---------------------------------------------------------------- */
+
+    drawScreen(s, t) {
+        const { ctx } = s;
+        const sc = s.screen;
+        const tone = s.tones[s.tone];
+
+        ctx.save();
+
+        /* Само полотно: не белое, а слегка выцветшее — так логотип
+         * остаётся самым ярким объектом кадра. */
+        const g = ctx.createLinearGradient(sc.x, sc.y, sc.x, sc.y + sc.h);
+        g.addColorStop(0, 'hsl(214, 18%, 21%)');
+        g.addColorStop(0.45, 'hsl(213, 20%, 16%)');
+        g.addColorStop(1, 'hsl(218, 22%, 10%)');
+        ctx.fillStyle = g;
+        ctx.fillRect(sc.x, sc.y, sc.w, sc.h);
+
+        /* Свет проектора на полотне: широкое пятно от объектива.
+         * Настоящий проектор светит неравномерно — центр ярче,
+         * углы проваливаются. Из этого и складывается «ткань». */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const beam = ctx.createRadialGradient(
+            sc.x + sc.w * 0.5, sc.y + sc.h * 0.42, 0,
+            sc.x + sc.w * 0.5, sc.y + sc.h * 0.42, Math.max(sc.w, sc.h) * 0.72
+        );
+        beam.addColorStop(0, 'rgba(200,220,255,0.085)');
+        beam.addColorStop(0.45, 'rgba(170,200,245,0.045)');
+        beam.addColorStop(1, 'rgba(140,175,230,0)');
+        ctx.fillStyle = beam;
+        ctx.fillRect(sc.x, sc.y, sc.w, sc.h);
+        ctx.restore();
+
+        /* Отпечатки прежних ударов: медленно гаснущие пятна по местам
+         * отскоков. Полотно перестаёт быть пустым — на нём видна
+         * история полёта. */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.marks.length; i++) {
+            const mk = s.marks[i];
+            const a = mk.life * 0.13;
+            if (a < 0.002) continue;
+            const sg = ctx.createRadialGradient(mk.x, mk.y, 0, mk.x, mk.y, mk.r);
+            sg.addColorStop(0, SS.hsl(tone.h, tone.s, tone.l, a));
+            sg.addColorStop(1, SS.hsl(tone.h, tone.s, tone.l, 0));
+            ctx.fillStyle = sg;
+            ctx.beginPath();
+            ctx.arc(mk.x, mk.y, mk.r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        /* Внутренний свет полотна от текущего цвета логотипа */
+        ctx.globalCompositeOperation = 'lighter';
+        const wash = ctx.createRadialGradient(
+            s.x + s.lw * 0.5, s.y + s.lh * 0.5, 0,
+            s.x + s.lw * 0.5, s.y + s.lh * 0.5, Math.max(sc.w, sc.h) * 0.62
+        );
+        wash.addColorStop(0, SS.hsl(tone.h, tone.s, tone.l, 0.085));
+        wash.addColorStop(0.45, SS.hsl(tone.h, tone.s * 0.9, tone.l * 0.6, 0.035));
+        wash.addColorStop(1, SS.hsl(tone.h, tone.s * 0.8, 20, 0));
+        ctx.fillStyle = wash;
+        ctx.fillRect(sc.x, sc.y, sc.w, sc.h);
+        ctx.globalCompositeOperation = 'source-over';
+
+        /* Ткань полотна: частые тонкие горизонтальные штрихи.
+         * Рисуем не каждый пиксель, а с шагом — иначе десятки тысяч
+         * линий в кадр. */
+        ctx.globalAlpha = 0.05;
+        ctx.strokeStyle = 'hsl(210, 30%, 70%)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        const step = Math.max(3, Math.round(sc.h / 90));
+        for (let y = sc.y + step; y < sc.y + sc.h; y += step) {
+            ctx.moveTo(sc.x, y);
+            ctx.lineTo(sc.x + sc.w, y);
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+
+        /* Шум проектора: медленные вертикальные светлые полосы.
+         * Их частота гуляет во времени — полотно «дышит». */
+        ctx.globalAlpha = 0.03;
+        for (let i = 0; i < 3; i++) {
+            const bx = sc.x + sc.w * (0.25 + 0.25 * i) + Math.sin(t * 0.13 + i * 2) * sc.w * 0.12;
+            const bw = sc.w * 0.10;
+            const bg = ctx.createLinearGradient(bx - bw, 0, bx + bw, 0);
+            bg.addColorStop(0, 'transparent');
+            bg.addColorStop(0.5, 'hsl(200,40%,90%)');
+            bg.addColorStop(1, 'transparent');
+            ctx.fillStyle = bg;
+            ctx.fillRect(bx - bw, sc.y, bw * 2, sc.h);
+        }
+        ctx.globalAlpha = 1;
+
+        /* Маска проектора: углы полотна чуть темнее, как у настоящего
+         * объектива. Плюс рамка. */
+        const vig = ctx.createRadialGradient(
+            sc.x + sc.w * 0.5, sc.y + sc.h * 0.5, Math.min(sc.w, sc.h) * 0.25,
+            sc.x + sc.w * 0.5, sc.y + sc.h * 0.5, Math.max(sc.w, sc.h) * 0.72
+        );
+        vig.addColorStop(0, 'transparent');
+        vig.addColorStop(1, 'rgba(0,0,0,0.55)');
+        ctx.fillStyle = vig;
+        ctx.fillRect(sc.x, sc.y, sc.w, sc.h);
+
+        /* Кромка рамки: тонкая светлая линия, ловит свет от логотипа */
+        ctx.strokeStyle = SS.hsl(tone.h, tone.s * 0.5, tone.l, 0.20 + s.flash * 0.35);
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(sc.x - 0.5, sc.y - 0.5, sc.w + 1, sc.h + 1);
+
+        /* Мелкое OSD в уголке полотна: счётчик углов. Часть идеи
+         * скринсейвера, но набран так, чтобы не спорить с логотипом. */
+        ctx.font = Math.max(9, Math.round(s.screen.h * 0.022)) + 'px ui-monospace, monospace';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = SS.hsl(tone.h, tone.s * 0.6, tone.l, 0.34);
+        ctx.fillText('углов ' + s.corners, sc.x + sc.w - 12, sc.y + sc.h - 10);
+
+        ctx.restore();
+    },
+
+    /* Волны света от ударов */
+    drawWaves(s, dt) {
+        const { ctx } = s;
+        const tone = s.tones[s.tone];
+
+        for (let i = s.waves.length - 1; i >= 0; i--) {
+            const wv = s.waves[i];
+            wv.r += dt * Math.min(s.w, s.h) * 0.85 * wv.power;
+            wv.life -= dt * 1.15;
+            if (wv.life <= 0) {
+                s.waves.splice(i, 1);
+                continue;
+            }
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.strokeStyle = SS.hsl(tone.h, tone.s, tone.l, wv.life * wv.life * 0.42);
+            ctx.lineWidth = 3 * wv.life + 0.6;
+            ctx.beginPath();
+            ctx.arc(wv.x, wv.y, wv.r, 0, SS.TAU);
+            ctx.stroke();
+            ctx.restore();
+        }
+    },
+
+    /* ---------------------------------------------------------------- */
+    /* Сам логотип                                                       */
+    /* ---------------------------------------------------------------- */
+
+    drawLogo(s, t) {
+        const { ctx } = s;
+        const tone = s.tones[s.tone];
+        const x = s.x;
+        const y = s.y;
+        const lw = s.lw;
+        const lh = s.lh;
+
+        /* Пульс после удара: логотип на миг раздувается */
+        const kick = s.flash * s.flash;
+        const sx = 1 + kick * 0.05;
+        const sy = 1 + kick * 0.05;
+
+        ctx.save();
+        ctx.translate(x + lw * 0.5, y + lh * 0.5);
+        ctx.scale(sx, sy);
+        ctx.translate(-lw * 0.5, -lh * 0.5);
+
+        /* Ореол: три слоя, дальний шире и тусклее. Аддитивно. */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const pulse = 0.5 + 0.5 * Math.sin(t * 1.6);
+        SS.glow(ctx, lw * 0.5, lh * 0.5, lw * 0.95, SS.hsl(tone.h, tone.s, tone.l, 0.9), 0.13 + kick * 0.30);
+        SS.glow(ctx, lw * 0.5, lh * 0.5, lw * 0.58, SS.hsl(tone.h, tone.s * 0.7, tone.l + 10, 0.95), 0.10 + pulse * 0.03);
+        ctx.restore();
+
+        /* Тело: вертикальный градиент от светлой кромки к плотному низу */
+        const body = ctx.createLinearGradient(0, 0, 0, lh);
+        body.addColorStop(0, SS.hsl(tone.h, tone.s * 0.72, tone.l + 8, 0.98));
+        body.addColorStop(0.45, SS.hsl(tone.h, tone.s, tone.l, 0.98));
+        body.addColorStop(1, SS.hsl(tone.h, tone.s, tone.l * 0.62, 0.98));
+        this.roundRect(ctx, 0, 0, lw, lh, lh * 0.14);
+        ctx.fillStyle = body;
+        ctx.fill();
+
+        /* Внутренняя светлая кромка — объём коробки */
+        this.roundRect(ctx, 1.5, 1.5, lw - 3, lh - 3, lh * 0.11);
+        ctx.strokeStyle = SS.hsl(tone.h, tone.s * 0.55, Math.min(96, tone.l + 28), 0.55);
+        ctx.lineWidth = Math.max(1, lh * 0.022);
+        ctx.stroke();
+
+        /* Блик: диагональная полоса света, медленно проезжает по
+         * коробке. Без неё логотип выглядит наклейкой. */
+        ctx.save();
+        this.roundRect(ctx, 0, 0, lw, lh, lh * 0.14);
+        ctx.clip();
+        const shift = ((t * 0.35) % 1.6) - 0.3;
+        const hx = shift * lw * 1.5;
+        const sheen = ctx.createLinearGradient(hx - lw * 0.3, 0, hx + lw * 0.3, lh);
+        sheen.addColorStop(0, 'rgba(255,255,255,0)');
+        sheen.addColorStop(0.5, 'rgba(255,255,255,0.20)');
+        sheen.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = sheen;
+        ctx.fillRect(0, 0, lw, lh);
+        ctx.restore();
+
+        /* Надписи. DVD крупно, VIDEO мелко — узнаваемый силуэт. */
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const fsMain = lh * 0.44;
+        ctx.font = 'italic 900 ' + Math.round(fsMain) + 'px "Arial Black", Arial, sans-serif';
+        ctx.fillStyle = 'rgba(255,255,255,0.96)';
+        ctx.fillText('DVD', lw * 0.40, lh * 0.46);
+
+        const fsSub = lh * 0.16;
+        ctx.font = '700 ' + Math.round(fsSub) + 'px Arial, sans-serif';
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.fillText('VIDEO', lw * 0.40, lh * 0.755);
+
+        /* Диск справа: два кольца, читается как миниатюра болванки */
+        const discR = lh * 0.27;
+        const dcx = lw * 0.845;
+        const dcy = lh * 0.5;
+        const disc = ctx.createRadialGradient(
+            dcx - discR * 0.35, dcy - discR * 0.35, discR * 0.05,
+            dcx, dcy, discR
+        );
+        disc.addColorStop(0, SS.hsl(tone.h, 25, 96, 0.95));
+        disc.addColorStop(0.55, SS.hsl(tone.h + 40, 40, 80, 0.85));
+        disc.addColorStop(1, 'rgba(255,255,255,0.72)');
+        ctx.beginPath();
+        ctx.arc(dcx, dcy, discR, 0, SS.TAU);
+        ctx.fillStyle = disc;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(dcx, dcy, discR * 0.36, 0, SS.TAU);
+        ctx.fillStyle = SS.hsl(tone.h, tone.s, tone.l * 0.55, 0.92);
+        ctx.fill();
+
+        ctx.restore();
+    },
+
+    /** Прямоугольник со скруглёнными углами. */
+    roundRect(ctx, x, y, w, h, r) {
+        const rr = Math.min(r, w * 0.5, h * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(x + rr, y);
+        ctx.lineTo(x + w - rr, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+        ctx.lineTo(x + w, y + h - rr);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+        ctx.lineTo(x + rr, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+        ctx.lineTo(x, y + rr);
+        ctx.quadraticCurveTo(x, y, x + rr, y);
+        ctx.closePath();
+    },
+
+    drawSparks(s, dt) {
+        const { ctx } = s;
+        if (!s.sparks.length) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = s.sparks.length - 1; i >= 0; i--) {
+            const p = s.sparks[i];
+            p.vy += 260 * dt;              // искры падают
+            p.vx *= 1 - 0.9 * dt;          // и тормозят о воздух
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.life -= p.decay * dt;
+            if (p.life <= 0) {
+                s.sparks.splice(i, 1);
+                continue;
+            }
+            const a = p.life * p.life;
+            ctx.fillStyle = SS.hsl(p.h, 90, 70, a * 0.9);
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * (0.4 + p.life * 0.9), 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    drawDust(s, t) {
+        const { ctx, w, h } = s;
+        const sc = s.screen;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.dust.length; i++) {
+            const d = s.dust[i];
+            /* Пылинки медленно всплывают в луче и покачиваются */
+            const y = ((d.y - t * d.sp * d.z) % 1 + 1) % 1;
+            const x = d.x + Math.sin(t * 0.5 + d.ph) * 0.015;
+            /* Пылинка существует только там, где проходит луч:
+             * у краёв экрана гаснет. */
+            const px = x * w;
+            const py = y * h;
+            const inBeam = SS.clamp(1 - Math.abs(px - w * 0.5) / (w * 0.55), 0, 1);
+            const a = 0.06 + inBeam * 0.24 * (0.5 + 0.5 * Math.sin(t * 1.2 + d.ph));
+            ctx.fillStyle = 'rgba(200,225,255,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(px, py, 0.6 + d.z * 1.5, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+        /* Лёгкая засветка от полотна внизу — свет падает на пол зала */
+        const spill = ctx.createLinearGradient(0, sc.y + sc.h, 0, h);
+        spill.addColorStop(0, 'rgba(140,170,220,0.030)');
+        spill.addColorStop(1, 'rgba(120,150,200,0)');
+        ctx.fillStyle = spill;
+        ctx.fillRect(0, sc.y + sc.h, w, h - sc.y - sc.h);
     }
 });

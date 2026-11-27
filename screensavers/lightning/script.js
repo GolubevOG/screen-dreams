@@ -1,93 +1,698 @@
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+/* Lightning — гроза над полем.
+ *
+ * Кадр никогда не пустой: тучи всё время ползут и подсвечиваются изнутри,
+ * между разрядами по облакам пробегают слабые «ползущие» вспышки,
+ * дождь идёт стеной.
+ *
+ * Слои (сзади вперёд):
+ *   1. небо: градиент от почти чёрного вверху к свинцовому у горизонта
+ *   2. тучи: три пласта одной fbm-текстуры, разной скорости и масштаба;
+ *      тёмные тела + аддитивная подсветка объёма
+ *   3. внутренние разряды в облаках — аддитивные пятна
+ *   4. молния: ствол с фрактальным дроблением и ветвями, в offscreen-слое
+ *      половинного разрешения; гало, средний слой, чёткое ядро
+ *   5. земля: дальняя гряда, поле, силуэты деревьев, свет вспышки по траве
+ *   6. дождь: три пласта по глубине, косой
+ *   7. виньетка и зерно
+ */
+SS.start({
+    title: 'Lightning',
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resize);
-resize();
+    init(s) {
+        s.random = SS.rng(31415);
+        s.horizon = Math.round(s.h * 0.745);
+        s.scale = SS.clamp(Math.min(s.w, s.h) / 720, 0.55, 2);
 
-let time = 0;
+        // Слой молнии — половина разрешения: дешевле и мягче при растяжении
+        s.bolt = document.createElement('canvas');
+        s.bolt.width = Math.max(2, Math.round(s.w * 0.5));
+        s.bolt.height = Math.max(2, Math.round(s.h * 0.5));
+        s.boltCtx = s.bolt.getContext('2d');
+        s.boltK = s.bolt.width / s.w;
+        s.boltCtx.setTransform(s.boltK, 0, 0, s.boltK, 0, 0);
 
-function drawLightning(x1, y1, x2, y2, thickness, depth) {
-    if (depth === 0) {
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.strokeStyle = `rgba(150, 150, 255, ${0.5 + Math.random() * 0.5})`;
-        ctx.lineWidth = thickness;
-        ctx.stroke();
+        this.buildClouds(s);
+        this.buildGrain(s);
+        this.buildGround(s);
+        this.buildRain(s);
 
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.strokeStyle = `rgba(200, 200, 255, ${0.3 + Math.random() * 0.3})`;
-        ctx.lineWidth = thickness * 3;
-        ctx.stroke();
+        s.bolts = [];
+        s.inner = [];
+        s.flashLevel = 0;
+        s.nextStrike = 0.9;
+        s.nextInner = 0.2;
 
-        return;
-    }
+        // Первый кадр — уже с молнией
+        this.strike(s, s.w * 0.46, 1.0);
+        s.bolts[0].age = 0.05;
+        for (let i = 0; i < 6; i++) this.innerFlash(s, true, true);
+        s.flashLevel = 1.0;
+    },
 
-    const midX = (x1 + x2) / 2 + (Math.random() - 0.5) * 100;
-    const midY = (y1 + y2) / 2 + (Math.random() - 0.5) * 50;
+    /* ---------------------------------------------------------------- */
+    /* Предрасчёт                                                        */
+    /* ---------------------------------------------------------------- */
 
-    drawLightning(x1, y1, midX, midY, thickness * 0.7, depth - 1);
-    drawLightning(midX, midY, x2, y2, thickness * 0.7, depth - 1);
+    /** Одна fbm-текстура туч; три пласта масштабируют её по-разному. */
+    buildClouds(s) {
+        const cw = 512;
+        const ch = 320;
+        const cv = document.createElement('canvas');
+        cv.width = cw;
+        cv.height = ch;
+        const g = cv.getContext('2d');
+        const img = g.createImageData(cw, ch);
+        const d = img.data;
+        const noise = SS.makeNoise(60607);
 
-    if (Math.random() > 0.7 && depth > 2) {
-        const branchX = midX + (Math.random() - 0.5) * 200;
-        const branchY = midY + Math.random() * 100;
-        drawLightning(midX, midY, branchX, branchY, thickness * 0.5, depth - 2);
-    }
-}
+        for (let y = 0; y < ch; y++) {
+            const ny = y / ch;
+            const edgeY = SS.smoothstep(Math.min(ny, 1 - ny) * 4.2);
+            for (let x = 0; x < cw; x++) {
+                const nx = x / cw;
+                const n = noise.fbm(nx * 3.0, ny * 2.3 + 3.1, 6, 2.14, 0.56);
+                const n2 = noise.fbm(nx * 7.6 + 5.5, ny * 6.0, 4, 2.3, 0.5);
+                const n3 = noise(nx * 19 + 11, ny * 15);
+                let v = (n - 0.38) * 2.3 + (n2 - 0.5) * 0.6 + (n3 - 0.5) * 0.14;
+                v = SS.clamp(v, 0, 1);
+                v = Math.pow(v, 1.2) * edgeY * SS.smoothstep(Math.min(nx, 1 - nx) * 6.5);
 
-function draw() {
-    ctx.fillStyle = 'rgba(10, 10, 26, 0.15)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    if (Math.random() > 0.97) {
-        const startX = Math.random() * canvas.width;
-        const startY = 0;
-        const endX = startX + (Math.random() - 0.5) * 300;
-        const endY = canvas.height;
-
-        ctx.shadowBlur = 20;
-        ctx.shadowColor = '#9696ff';
-
-        drawLightning(startX, startY, endX, endY, 3, 6);
-
-        ctx.shadowBlur = 0;
-
-        ctx.fillStyle = 'rgba(200, 200, 255, 0.1)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-    }
-
-    if (Math.random() > 0.99) {
-        ctx.fillStyle = 'rgba(200, 200, 255, 0.05)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-    }
-
-    time++;
-    requestAnimationFrame(draw);
-}
-
-draw();
-
-function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-    } else {
-        document.exitFullscreen();
-    }
-}
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            window.location.href = '../../index.html';
+                const idx = (y * cw + x) * 4;
+                // Тёмное тело тучи: почти чёрное с синим подтоном
+                const body = 4 + v * 16;
+                d[idx] = body;
+                d[idx + 1] = body + 2 + v * 4;
+                d[idx + 2] = body + 8 + v * 12;
+                d[idx + 3] = Math.min(255, v * 300);
+            }
         }
+        g.putImageData(img, 0, 0);
+        s.cloudTex = cv;
+
+        // Тот же рельеф светлым — для аддитивной подсветки объёма
+        const lit = document.createElement('canvas');
+        lit.width = cw;
+        lit.height = ch;
+        const lg = lit.getContext('2d');
+        const limg = lg.createImageData(cw, ch);
+        const ld = limg.data;
+        for (let i = 0; i < d.length; i += 4) {
+            const v = d[i + 3] / 255;
+            ld[i] = 70 + v * 90;
+            ld[i + 1] = 84 + v * 96;
+            ld[i + 2] = 130 + v * 110;
+            ld[i + 3] = d[i + 3];
+        }
+        lg.putImageData(limg, 0, 0);
+        s.cloudLit = lit;
+    },
+
+    buildGrain(s) {
+        const size = 256;
+        const cv = document.createElement('canvas');
+        cv.width = size;
+        cv.height = size;
+        const g = cv.getContext('2d');
+        const img = g.createImageData(size, size);
+        const d = img.data;
+        const rnd = SS.rng(2718);
+        for (let i = 0; i < d.length; i += 4) {
+            d[i] = 128 + (rnd() - 0.5) * 120;
+            d[i + 1] = 128 + (rnd() - 0.5) * 120;
+            d[i + 2] = 128 + (rnd() - 0.5) * 110;
+            d[i + 3] = 255;
+        }
+        g.putImageData(img, 0, 0);
+        s.grain = cv;
+    },
+
+    buildGround(s) {
+        const noise = SS.makeNoise(5150);
+        s.noise = noise;
+        const step = 5;
+        s.far = [];
+        s.near = [];
+        for (let x = 0; x <= s.w + step; x += step) {
+            const n = noise.fbm(x * 0.0011, 3.3, 4, 2.05, 0.55);
+            s.far.push({ x: x, y: s.horizon - Math.pow(n, 1.4) * s.h * 0.085 });
+            const n2 = noise.fbm(x * 0.0030 + 7.7, 11.1, 4, 2.2, 0.5);
+            s.near.push({ x: x, y: s.horizon + 3 - Math.pow(n2, 1.6) * s.h * 0.055 });
+        }
+
+        // Одинокие деревья на дальнем плане — дают точку опоры для глаза
+        s.trees = [];
+        const rnd = s.random;
+        for (let i = 0; i < 9; i++) {
+            s.trees.push({
+                x: s.w * (0.04 + rnd() * 0.92),
+                y: s.horizon + rnd() * s.h * 0.02,
+                h: s.h * (0.06 + rnd() * 0.10),
+                spread: 0.35 + rnd() * 0.35,
+                lean: (rnd() - 0.5) * 0.25
+            });
+        }
+
+        // Травинки на ближнем плане — их подсвечивает вспышка
+        s.grass = [];
+        for (let i = 0; i < 420; i++) {
+            const gy = s.h * (0.80 + rnd() * 0.22);
+            s.grass.push({
+                x: rnd() * s.w,
+                y: gy,
+                h: (6 + rnd() * 26) * s.scale * (0.5 + (gy / s.h) * 0.8),
+                bend: (rnd() - 0.5) * 0.7,
+                phase: rnd() * SS.TAU
+            });
+        }
+    },
+
+    buildRain(s) {
+        const rnd = s.random;
+        // Три пласта: дальний мелкий, средний, ближний крупный и быстрый
+        s.rainLayers = [
+            { n: 300, len: 11, speed: 950, alpha: 0.10, width: 0.8 },
+            { n: 170, len: 24, speed: 1600, alpha: 0.13, width: 1.1 },
+            { n: 70, len: 44, speed: 2300, alpha: 0.15, width: 1.7 }
+        ];
+        for (let l = 0; l < s.rainLayers.length; l++) {
+            const layer = s.rainLayers[l];
+            layer.drops = [];
+            for (let i = 0; i < layer.n; i++) {
+                layer.drops.push({
+                    x: rnd() * s.w * 1.25 - s.w * 0.12,
+                    y: rnd() * s.h,
+                    k: 0.7 + rnd() * 0.6
+                });
+            }
+        }
+    },
+
+    /* ---------------------------------------------------------------- */
+    /* События                                                           */
+    /* ---------------------------------------------------------------- */
+
+    /** Строит дерево молнии и кладёт отрезки в s.bolts. */
+    strike(s, x, power) {
+        const rnd = s.random;
+        const segs = [];
+        const startY = s.horizon * (0.03 + rnd() * 0.10);
+        const endX = x + (rnd() - 0.5) * s.w * 0.18;
+        const endY = s.horizon - rnd() * s.h * 0.02;
+
+        // Ствол: ломаная с фрактальным смещением середины
+        const chain = [{ x: x, y: startY }];
+        this.subdivide(chain, x, startY, endX, endY, 0, 6, 8, rnd);
+
+        for (let i = 0; i < chain.length - 1; i++) {
+            segs.push({
+                x1: chain[i].x, y1: chain[i].y,
+                x2: chain[i + 1].x, y2: chain[i + 1].y,
+                w: 1, a: 1
+            });
+        }
+
+        // Ветви от середины ствола
+        const branches = 3 + Math.floor(rnd() * 4);
+        for (let b = 0; b < branches; b++) {
+            const src = chain[Math.floor(chain.length * (0.15 + rnd() * 0.55))];
+            const dir = rnd() > 0.5 ? 1 : -1;
+            const blen = (0.12 + rnd() * 0.26) * s.h;
+            const bx = src.x + dir * blen * (0.4 + rnd() * 0.7);
+            const by = src.y + blen * (0.4 + rnd() * 0.8);
+            const sub = [{ x: src.x, y: src.y }];
+            this.subdivide(sub, src.x, src.y, bx, by, 0, 5, 6, rnd);
+            for (let i = 0; i < sub.length - 1; i++) {
+                segs.push({
+                    x1: sub[i].x, y1: sub[i].y,
+                    x2: sub[i + 1].x, y2: sub[i + 1].y,
+                    w: 0.6, a: 0.75
+                });
+            }
+            // Ветвь второго порядка
+            if (rnd() > 0.45) {
+                const s2 = sub[Math.floor(sub.length * 0.5)];
+                const tx = s2.x + dir * blen * 0.55;
+                const ty = s2.y + blen * 0.55;
+                const sub2 = [{ x: s2.x, y: s2.y }];
+                this.subdivide(sub2, s2.x, s2.y, tx, ty, 0, 4, 5, rnd);
+                for (let i = 0; i < sub2.length - 1; i++) {
+                    segs.push({
+                        x1: sub2[i].x, y1: sub2[i].y,
+                        x2: sub2[i + 1].x, y2: sub2[i + 1].y,
+                        w: 0.4, a: 0.55
+                    });
+                }
+            }
+        }
+
+        s.bolts.push({
+            segs: segs,
+            age: 0,
+            life: 1,
+            x: endX,
+            y: endY,
+            power: power
+        });
+        s.flashLevel = Math.min(1.5, s.flashLevel + 0.9 * power);
+    },
+
+    /** Рекурсивное дробление отрезка со случайным смещением середины. */
+    subdivide(out, x1, y1, x2, y2, depth, maxDepth, rough, rnd) {
+        if (depth >= maxDepth) {
+            out.push({ x: x2, y: y2 });
+            return;
+        }
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        // Смещение перпендикулярно отрезку; вместе с rough гаснет с глубиной
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const jitter = (rnd() - 0.5) * len * 0.26 * (rough / 8);
+        const mx = (x1 + x2) * 0.5 + nx * jitter;
+        const my = (y1 + y2) * 0.5 + ny * jitter;
+        this.subdivide(out, x1, y1, mx, my, depth + 1, maxDepth, rough * 0.74, rnd);
+        this.subdivide(out, mx, my, x2, y2, depth + 1, maxDepth, rough * 0.74, rnd);
+    },
+
+    /** Слабая вспышка внутри туч — «ползущий» разряд. */
+    innerFlash(s, instant, wide) {
+        const rnd = s.random;
+        s.inner.push({
+            x: s.w * (0.05 + rnd() * 0.90),
+            y: s.horizon * (0.02 + rnd() * 0.46),
+            r: s.w * (wide ? 0.16 + rnd() * 0.26 : 0.07 + rnd() * 0.17),
+            life: 1,
+            life0: instant ? 0.9 + rnd() * 1.1 : 0.7 + rnd() * 0.8,
+            hue: 232 + rnd() * 46
+        });
+    },
+
+    /* ---------------------------------------------------------------- */
+    /* Кадр                                                              */
+    /* ---------------------------------------------------------------- */
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+        const horizon = s.horizon;
+        const breath = 0.5 + 0.5 * Math.sin(t * 0.21);
+
+        this.update(s);
+
+        /* 1. Небо */
+        const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+        sky.addColorStop(0, '#06070e');
+        sky.addColorStop(0.20, '#0a0d19');
+        sky.addColorStop(0.45, '#121a2c');
+        sky.addColorStop(0.70, '#1d2740');
+        sky.addColorStop(0.88, '#2a3452');
+        sky.addColorStop(1, '#3a4462');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, horizon + 1);
+
+        /* 2. Тучи */
+        this.drawClouds(s, t, breath);
+
+        /* 3. Внутренние разряды */
+        this.drawInner(s, t);
+
+        /* 4. Молнии в offscreen */
+        this.renderBolts(s);
+
+        /* 5. Молнии на экран: гало → свечение → ядро */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(' + Math.round(20 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(s.bolt, 0, 0, s.bolt.width, s.bolt.height, 0, 0, w, h);
+        ctx.filter = 'blur(' + Math.round(6 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(s.bolt, 0, 0, s.bolt.width, s.bolt.height, 0, 0, w, h);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.drawImage(s.bolt, 0, 0, s.bolt.width, s.bolt.height, 0, 0, w, h);
+        ctx.restore();
+
+        /* 6. Земля */
+        this.drawGround(s, t, breath);
+
+        /* 7. Дождь */
+        this.drawRain(s);
+
+        /* 8. Общий свет вспышки на весь кадр */
+        if (s.flashLevel > 0.01) {
+            const f = Math.min(1, s.flashLevel);
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const lit = ctx.createLinearGradient(0, 0, 0, h);
+            lit.addColorStop(0, 'rgba(140,160,225,' + (f * 0.13).toFixed(3) + ')');
+            lit.addColorStop(0.55, 'rgba(110,135,200,' + (f * 0.08).toFixed(3) + ')');
+            lit.addColorStop(1, 'rgba(80,100,160,' + (f * 0.03).toFixed(3) + ')');
+            ctx.fillStyle = lit;
+            ctx.fillRect(0, 0, w, h);
+            ctx.restore();
+        }
+
+        SS.vignette(ctx, w, h, 0.82);
+        this.drawGrain(s, t);
+    },
+
+    update(s) {
+        const dt = s.dt;
+
+        // Молнии часто: каждые 1.2–2.6 с
+        s.nextStrike -= dt;
+        if (s.nextStrike <= 0) {
+            s.nextStrike = 1.2 + s.random() * 1.4;
+            const x = s.w * (0.08 + s.random() * 0.84);
+            this.strike(s, x, 0.7 + s.random() * 0.5);
+            // Иногда второй разряд рядом — «перестук»
+            if (s.random() > 0.5) {
+                this.strike(s, x + (s.random() - 0.5) * s.w * 0.28, 0.45 + s.random() * 0.3);
+            }
+        }
+
+        // Ползущие разряды между молниями
+        s.nextInner -= dt;
+        if (s.nextInner <= 0) {
+            s.nextInner = 0.28 + s.random() * 0.8;
+            this.innerFlash(s, false, false);
+        }
+
+        for (let i = s.bolts.length - 1; i >= 0; i--) {
+            const b = s.bolts[i];
+            b.age += dt;
+            // Импульс: ярко 70 мс, спад, второй всполох, послесвечение до 1 с
+            const a = b.age;
+            if (a < 0.07) b.life = 1;
+            else if (a < 0.18) b.life = 0.30;
+            else if (a < 0.26) b.life = 0.85;
+            else b.life = Math.max(0, 0.62 * (1 - (a - 0.26) / 0.62));
+            if (b.life <= 0.005) s.bolts.splice(i, 1);
+        }
+
+        for (let i = s.inner.length - 1; i >= 0; i--) {
+            s.inner[i].life -= dt;
+            if (s.inner[i].life <= 0) s.inner.splice(i, 1);
+        }
+
+        // Общий уровень света гаснет плавно, но не мгновенно
+        s.flashLevel *= Math.exp(-dt * 5.2);
+    },
+
+    drawClouds(s, t, breath) {
+        const { ctx, w, horizon } = s;
+        const lit = Math.min(1, s.flashLevel * 0.75 + 0.10);
+
+        const layers = [
+            { y: -horizon * 0.16, hh: horizon * 0.86, speed: 4, span: w * 2.6, a: 0.92, litA: 0.26 },
+            { y: -horizon * 0.04, hh: horizon * 0.76, speed: 9, span: w * 2.0, a: 0.80, litA: 0.34 },
+            { y: horizon * 0.14, hh: horizon * 0.56, speed: 16, span: w * 1.7, a: 0.62, litA: 0.40 },
+            { y: horizon * 0.30, hh: horizon * 0.40, speed: 26, span: w * 1.4, a: 0.45, litA: 0.46 }
+        ];
+
+        // Тёмные тела туч — обычный режим, чтобы силуэт был темнее неба
+        for (let i = 0; i < layers.length; i++) {
+            const L = layers[i];
+            const drift = (t * L.speed * s.scale + i * 211) % L.span;
+            ctx.globalAlpha = L.a;
+            ctx.drawImage(s.cloudTex, -drift, L.y, L.span, L.hh);
+            ctx.drawImage(s.cloudTex, L.span - drift, L.y, L.span, L.hh);
+        }
+        ctx.globalAlpha = 1;
+
+        // Объём: тот же рельеф светлым, аддитивно
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < layers.length; i++) {
+            const L = layers[i];
+            const drift = (t * L.speed * s.scale + i * 211) % L.span;
+            ctx.globalAlpha = L.litA * (0.35 + 0.65 * lit);
+            ctx.drawImage(s.cloudLit, -drift, L.y, L.span, L.hh);
+            ctx.drawImage(s.cloudLit, L.span - drift, L.y, L.span, L.hh);
+        }
+        ctx.globalAlpha = 1;
+
+        // Зарево у горизонта — отсвет далёких разрядов
+        const halo = ctx.createLinearGradient(0, horizon * 0.62, 0, horizon);
+        halo.addColorStop(0, 'rgba(50,70,120,0)');
+        halo.addColorStop(1, 'rgba(96,118,175,' + (0.16 + 0.06 * breath).toFixed(3) + ')');
+        ctx.fillStyle = halo;
+        ctx.fillRect(0, horizon * 0.62, w, horizon * 0.38);
+        ctx.restore();
+    },
+
+    drawInner(s, t) {
+        const { ctx } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.inner.length; i++) {
+            const f = s.inner[i];
+            const a = SS.clamp(f.life / f.life0, 0, 1);
+            // Ползущий разряд мерцает — он живой, а не просто пятно
+            const flick = 0.7 + 0.3 * Math.sin(t * 15 + i * 3.3);
+            SS.glow(ctx, f.x, f.y, f.r, SS.hsl(f.hue, 68, 60, 0.55), 0.22 * a * a * flick);
+            SS.glow(ctx, f.x, f.y, f.r * 0.42, SS.hsl(f.hue + 18, 74, 76, 0.5), 0.18 * a * flick);
+        }
+        ctx.restore();
+    },
+
+    renderBolts(s) {
+        const fx = s.boltCtx;
+        fx.clearRect(0, 0, s.w, s.h);
+        if (!s.bolts.length) return;
+
+        fx.globalCompositeOperation = 'lighter';
+        fx.lineCap = 'round';
+        fx.lineJoin = 'round';
+
+        for (let b = 0; b < s.bolts.length; b++) {
+            const bolt = s.bolts[b];
+            const k = bolt.life;
+            if (k <= 0.01) continue;
+
+            // Три прохода: фиолетовое гало, голубое свечение, белое ядро
+            const passes = [
+                { wide: 9, alpha: 0.16, color: 'rgba(120,140,255,' },
+                { wide: 4.0, alpha: 0.42, color: 'rgba(185,205,255,' },
+                { wide: 1.5, alpha: 1.00, color: 'rgba(250,252,255,' }
+            ];
+            for (let p = 0; p < passes.length; p++) {
+                const ps = passes[p];
+                for (let i = 0; i < bolt.segs.length; i++) {
+                    const sg = bolt.segs[i];
+                    const a = ps.alpha * sg.a * k;
+                    if (a < 0.012) continue;
+                    fx.strokeStyle = ps.color + a.toFixed(3) + ')';
+                    fx.lineWidth = ps.wide * sg.w * (1 + 0.35 * s.scale);
+                    fx.beginPath();
+                    fx.moveTo(sg.x1, sg.y1);
+                    fx.lineTo(sg.x2, sg.y2);
+                    fx.stroke();
+                }
+            }
+
+            // Точка удара — небольшой яркий ореол
+            const halo = 0.5 * k;
+            if (halo > 0.03) {
+                const g = fx.createRadialGradient(bolt.x, bolt.y, 0, bolt.x, bolt.y, 70 * s.scale);
+                g.addColorStop(0, 'rgba(220,232,255,' + halo.toFixed(3) + ')');
+                g.addColorStop(0.4, 'rgba(130,160,255,' + (halo * 0.4).toFixed(3) + ')');
+                g.addColorStop(1, 'rgba(90,110,220,0)');
+                fx.fillStyle = g;
+                fx.beginPath();
+                fx.arc(bolt.x, bolt.y, 70 * s.scale, 0, SS.TAU);
+                fx.fill();
+            }
+        }
+
+        fx.globalCompositeOperation = 'source-over';
+    },
+
+    drawGround(s, t, breath) {
+        const { ctx, w, h, horizon } = s;
+        const f = Math.min(1, s.flashLevel);
+
+        // Дальняя гряда
+        ctx.beginPath();
+        ctx.moveTo(0, horizon + 2);
+        for (let i = 0; i < s.far.length; i++) ctx.lineTo(s.far[i].x, s.far[i].y);
+        ctx.lineTo(w, horizon + 2);
+        ctx.closePath();
+        const farG = ctx.createLinearGradient(0, horizon - s.h * 0.10, 0, horizon + 2);
+        farG.addColorStop(0, '#131b2a');
+        farG.addColorStop(1, '#080c15');
+        ctx.fillStyle = farG;
+        ctx.fill();
+
+        // Кромка гряды ловит свет
+        ctx.strokeStyle = 'rgba(120,145,205,' + (0.10 + f * 0.35).toFixed(3) + ')';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        for (let i = 0; i < s.far.length; i++) {
+            if (i === 0) ctx.moveTo(s.far[i].x, s.far[i].y);
+            else ctx.lineTo(s.far[i].x, s.far[i].y);
+        }
+        ctx.stroke();
+
+        // Поле
+        const ground = ctx.createLinearGradient(0, horizon, 0, h);
+        ground.addColorStop(0, '#0a1019');
+        ground.addColorStop(0.30, '#060a12');
+        ground.addColorStop(1, '#010308');
+        ctx.fillStyle = ground;
+        ctx.fillRect(0, horizon, w, h - horizon);
+
+        // Деревья: тёмные силуэты с подсвеченной кромкой
+        for (let i = 0; i < s.trees.length; i++) {
+            const tr = s.trees[i];
+            this.drawTree(s, tr, f);
+        }
+
+        // Ближний гребень с травой
+        ctx.beginPath();
+        ctx.moveTo(0, horizon + s.h * 0.02);
+        for (let i = 0; i < s.near.length; i++) ctx.lineTo(s.near[i].x, s.near[i].y);
+        ctx.lineTo(w, s.h);
+        ctx.lineTo(0, s.h);
+        ctx.closePath();
+        const nearG = ctx.createLinearGradient(0, horizon, 0, h);
+        nearG.addColorStop(0, '#05080f');
+        nearG.addColorStop(1, '#000205');
+        ctx.fillStyle = nearG;
+        ctx.fill();
+
+        // Трава: медленно качается, вспышка её подсвечивает
+        ctx.save();
+        ctx.lineCap = 'round';
+        const sway = Math.sin(t * 0.9) * 0.35 + Math.sin(t * 2.7) * 0.12;
+        for (let i = 0; i < s.grass.length; i++) {
+            const gr = s.grass[i];
+            const tilt = gr.bend * 0.5 + sway * 0.5;
+            const a = 0.10 + f * (0.30 + 0.2 * (gr.y / h));
+            ctx.strokeStyle = 'rgba(112,150,175,' + a.toFixed(3) + ')';
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.moveTo(gr.x, gr.y);
+            ctx.quadraticCurveTo(
+                gr.x + tilt * gr.h * 0.6, gr.y - gr.h * 0.6,
+                gr.x + tilt * gr.h, gr.y - gr.h
+            );
+            ctx.stroke();
+        }
+        ctx.restore();
+
+        // Свет вспышки по земле
+        if (f > 0.02) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const lit = ctx.createLinearGradient(0, horizon, 0, h);
+            lit.addColorStop(0, 'rgba(100,125,180,' + (f * 0.16).toFixed(3) + ')');
+            lit.addColorStop(0.3, 'rgba(64,84,135,' + (f * 0.06).toFixed(3) + ')');
+            lit.addColorStop(1, 'rgba(40,60,110,0)');
+            ctx.fillStyle = lit;
+            ctx.fillRect(0, horizon, w, h - horizon);
+            ctx.restore();
+        }
+
+        // Туман над полем
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const fog = ctx.createLinearGradient(0, horizon - 4, 0, horizon + h * 0.11);
+        fog.addColorStop(0, 'rgba(64,84,132,' + (0.18 + 0.05 * breath).toFixed(3) + ')');
+        fog.addColorStop(1, 'rgba(40,55,95,0)');
+        ctx.fillStyle = fog;
+        ctx.fillRect(0, horizon - 4, w, h * 0.11);
+        ctx.restore();
+    },
+
+    drawTree(s, tr, f) {
+        const { ctx } = s;
+        const topY = tr.y - tr.h;
+        ctx.save();
+        // Ствол
+        ctx.strokeStyle = 'rgba(3,6,11,0.98)';
+        ctx.lineWidth = Math.max(1.2, tr.h * 0.055);
+        ctx.beginPath();
+        ctx.moveTo(tr.x, tr.y);
+        ctx.quadraticCurveTo(tr.x + tr.lean * tr.h * 0.3, tr.y - tr.h * 0.6, tr.x + tr.lean * tr.h * 0.6, topY);
+        ctx.stroke();
+
+        // Крона: несколько округлых сгустков
+        ctx.fillStyle = 'rgba(2,5,10,0.97)';
+        for (let i = 0; i < 5; i++) {
+            const a = (i / 5) * SS.TAU + tr.x * 0.01;
+            const cx = tr.x + tr.lean * tr.h * 0.5 + Math.cos(a) * tr.h * tr.spread * 0.6;
+            const cy = topY + tr.h * 0.18 + Math.sin(a) * tr.h * tr.spread * 0.45;
+            const r = tr.h * (0.22 + (i % 3) * 0.07);
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, SS.TAU);
+            ctx.fill();
+        }
+
+        // Кромка кроны отвечает на вспышку
+        if (f > 0.03) {
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.strokeStyle = 'rgba(120,155,205,' + (f * 0.30).toFixed(3) + ')';
+            ctx.lineWidth = 1.1;
+            for (let i = 0; i < 5; i++) {
+                const a = (i / 5) * SS.TAU + tr.x * 0.01;
+                const cx = tr.x + tr.lean * tr.h * 0.5 + Math.cos(a) * tr.h * tr.spread * 0.6;
+                const cy = topY + tr.h * 0.18 + Math.sin(a) * tr.h * tr.spread * 0.45;
+                const r = tr.h * (0.22 + (i % 3) * 0.07);
+                ctx.beginPath();
+                ctx.arc(cx, cy, r, -Math.PI * 0.9, -Math.PI * 0.1);
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+    },
+
+    drawRain(s) {
+        const { ctx, w, h } = s;
+        const slant = 0.30;   // наклон: дождь косой
+        const lit = 0.6 + Math.min(0.8, s.flashLevel * 0.7);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+
+        for (let l = 0; l < s.rainLayers.length; l++) {
+            const layer = s.rainLayers[l];
+            ctx.strokeStyle = 'rgba(175,195,240,' + (layer.alpha * lit).toFixed(3) + ')';
+            ctx.lineWidth = layer.width;
+            ctx.beginPath();
+            for (let i = 0; i < layer.drops.length; i++) {
+                const d = layer.drops[i];
+                d.y += layer.speed * d.k * s.dt;
+                d.x -= layer.speed * d.k * slant * s.dt;
+                if (d.y > h + 20) {
+                    d.y = -20 - s.random() * h * 0.3;
+                    d.x = s.random() * w * 1.25 - w * 0.12;
+                }
+                if (d.x < -20) d.x += w * 1.2;
+                const len = layer.len * d.k;
+                ctx.moveTo(d.x, d.y);
+                ctx.lineTo(d.x - len * slant, d.y - len);
+            }
+            ctx.stroke();
+        }
+        ctx.restore();
+    },
+
+    drawGrain(s, t) {
+        const { ctx, w, h } = s;
+        const g = s.grain;
+        const size = g.width;
+        // Сдвиг тайла каждый кадр — статичное зерно читается как грязь
+        const ox = (Math.sin(t * 91.7) * 0.5 + 0.5) * size;
+        const oy = (Math.cos(t * 63.1) * 0.5 + 0.5) * size;
+        ctx.save();
+        ctx.globalCompositeOperation = 'overlay';
+        ctx.globalAlpha = 0.75;
+        ctx.translate(-ox, -oy);
+        ctx.fillStyle = ctx.createPattern(g, 'repeat');
+        ctx.fillRect(0, 0, w + size, h + size);
+        ctx.restore();
     }
 });

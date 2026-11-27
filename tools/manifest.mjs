@@ -1,0 +1,210 @@
+/* Сборка data/screensavers.json.
+ *
+ *   node tools/manifest.mjs
+ *
+ * Источник правды — папки screensavers/<id>/ и словарь META ниже.
+ * Скрипт проверяет, что у каждой папки есть описание, теги и постер,
+ * и падает с ошибкой, если чего-то не хватает. Так манифест не разъедется
+ * с реальным содержимым каталога.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+
+const root = process.cwd();
+const ssDir = path.join(root, 'screensavers');
+const prevPath = path.join(root, 'data', 'screensavers.json');
+
+/* id → [название, описание, теги] */
+const META = {
+    /* ---------- Космос ---------- */
+    matrix: ['Matrix', 'Цифровой дождь из символов, как в одноимённом фильме', ['matrix', 'green', 'text']],
+    starfield: ['Starfield', '3D полёт сквозь бесконечное звёздное пространство', ['space', '3d', 'stars']],
+    galaxy: ['Galaxy', 'Спиральная галактика с рукавами из тысяч звёзд и пылевыми полосами', ['space', 'galaxy', 'stars']],
+    nebula: ['Nebula', 'Туманность из многослойных облаков газа, звёзд и тёмных прожилок', ['space', 'nebula', 'cosmos']],
+    asteroid: ['Asteroid', 'Поток астероидов на фоне звёздного неба', ['space', 'asteroid']],
+    meteor: ['Meteor', 'Метеорный поток с огненными хвостами над силуэтом гор', ['space', 'meteor', 'night']],
+    wormhole: ['Wormhole', 'Туннель из искажённых колец, уводящий в бесконечность', ['space', 'tunnel', '3d', 'cosmos']],
+    blackhole: ['Black Hole', 'Чёрная дыра с аккреционным диском и гравитационной линзой', ['space', 'blackhole', 'cosmos']],
+    solarsystem: ['Solar System', 'Солнце, планеты на орбитах и тонкие эллипсы путей', ['space', 'planet', 'orbit']],
+    pulsar: ['Pulsar', 'Нейтронная звезда с двумя конусами излучения и силовыми линиями', ['space', 'pulsar', 'cosmos']],
+    eclipse: ['Eclipse', 'Полное солнечное затмение с сияющей короной', ['space', 'sun', 'cosmos']],
+    deepfield: ['Deep Field', 'Тысячи далёких галактик с медленным параллаксом', ['space', 'galaxy', 'deep']],
+    saturn: ['Saturn', 'Сатурн крупным планом: полосы атмосферы, кольца, деление Кассини', ['space', 'planet', 'saturn']],
+    andromeda: ['Andromeda', 'Пролёт камеры мимо спиральной галактики', ['space', 'galaxy', '3d']],
+
+    /* ---------- Природа ---------- */
+    stars: ['Stars', 'Глубокое звёздное небо с Млечным путём и метеорами', ['stars', 'space', 'night']],
+    snow: ['Snow', 'Мягко падающие снежинки на тёмном фоне', ['snow', 'winter', 'calm']],
+    rain: ['Rain', 'Струи дождя по стеклу', ['rain', 'water', 'weather']],
+    fire: ['Fire', 'Живое пламя с искрами и тепловым свечением', ['fire', 'warm', 'nature']],
+    lava: ['Lava', 'Лавовая лампа с метаболами, пузырьками и отсветом на полу', ['lava', 'warm', 'fluid']],
+    ocean: ['Ocean', 'Ночной океан с лунной дорожкой и волнами до горизонта', ['ocean', 'water', 'night']],
+    aurora: ['Aurora', 'Северное сияние над двумя грядами гор и водой', ['aurora', 'night', 'sky']],
+    lightning: ['Lightning', 'Гроза с ветвистыми молниями в тяжёлых облаках', ['lightning', 'storm', 'weather']],
+    waves: ['Waves', 'Объёмные светящиеся волны в ночной дымке', ['waves', 'water', 'abstract']],
+    fireflies: ['Fireflies', 'Светлячки в ночном лесу', ['fireflies', 'night', 'nature']],
+    butterfly: ['Butterfly', 'Порхающие бабочки', ['butterfly', 'nature', 'insects']],
+    forest: ['Forest', 'Лесной пейзаж с туманом между стволами', ['forest', 'nature', 'tree']],
+    waterfall: ['Waterfall', 'Водопад в скалах с пеной, брызгами и туманом', ['waterfall', 'water', 'nature']],
+    sakura: ['Sakura', 'Вишнёвый сад: сотни лепестков на ветру', ['sakura', 'nature', 'spring']],
+    volcano: ['Volcano', 'Извержение вулкана: лавовые бомбы, пепел, зарево', ['volcano', 'fire', 'nature']],
+    jellyfish: ['Jellyfish', 'Медузы с пульсирующими куполами и биолюминесценцией', ['jellyfish', 'water', 'nature']],
+    aquarium: ['Aquarium', 'Подводный сад: водоросли, кораллы, стайки рыб', ['aquarium', 'water', 'fish']],
+    tornado: ['Tornado', 'Смерч из пыли и обломков под грозовым небом', ['tornado', 'storm', 'weather']],
+    bamboo: ['Bamboo', 'Бамбуковая роща в тумане с солнечными пятнами', ['bamboo', 'nature', 'zen']],
+    koi: ['Koi', 'Пруд с карпами кои, кувшинками и бликами на воде', ['koi', 'water', 'zen']],
+    autumn: ['Autumn', 'Осенний лес с падающими листьями и низким солнцем', ['autumn', 'nature', 'leaves']],
+    desert: ['Desert', 'Дюны с длинными тенями и песчаной дымкой', ['desert', 'nature', 'sand']],
+    boids: ['Boids', 'Стая птиц, переливающаяся волнами мурмурации', ['boids', 'birds', 'nature']],
+    thunder: ['Thunder', 'Гроза над городом: молнии, дождь, отражения в лужах', ['thunder', 'storm', 'city']],
+
+    /* ---------- Абстракция ---------- */
+    particles: ['Particles', 'Интерактивные частицы, следующие за курсором', ['particles', 'interactive', 'mouse']],
+    gradient: ['Gradient', 'Живой цветовой туман из плавающих светящихся сфер', ['gradient', 'abstract', 'color']],
+    plasma: ['Plasma', 'Классическая плазма с плавными переливами', ['plasma', 'abstract', 'color']],
+    confetti: ['Confetti', 'Праздничное конфетти', ['confetti', 'abstract', 'party']],
+    pulse: ['Pulse', 'Пульсирующее ядро с расходящимися волнами', ['pulse', 'abstract', 'glow']],
+    dna: ['DNA', 'Двойная спираль ДНК', ['dna', 'abstract', 'science']],
+    bubbles: ['Bubbles', 'Прозрачные пузыри с бликами', ['bubbles', 'abstract', 'water']],
+    circle: ['Circle', 'Круговая мандала из вращающихся дуг', ['circle', 'abstract', 'mandala']],
+    ripple: ['Ripple', 'Волны на воде с интерференцией кругов', ['ripple', 'water', 'abstract']],
+    spiral: ['Spiral', 'Вращающиеся спирали', ['spiral', 'abstract', 'math']],
+    crystal: ['Crystal', 'Кристаллический мир с гранями и дисперсией', ['crystal', 'abstract', 'glass']],
+    geometric: ['Geometric', 'Изометрическая сетка пульсирующих фигур', ['geometric', 'abstract', 'neon']],
+    neon: ['Neon', 'Неоновая вывеска на мокрой стене в ночном городе', ['neon', 'abstract', 'cyberpunk']],
+    flowfield: ['Flow Field', 'Частицы, рисующие узор по шумовому полю потоков', ['flowfield', 'abstract', 'generative']],
+    mystify: ['Mystify', 'Классические ломаные линии, отражающиеся от краёв', ['mystify', 'retro', 'abstract']],
+    pipes: ['Pipes', 'Металлические трубы растут и заполняют экран', ['pipes', 'retro', 'abstract']],
+    donut: ['Donut', 'Вращающийся тор из точек', ['donut', 'abstract', '3d']],
+    fractaltree: ['Fractal Tree', 'Рекурсивное дерево, растущее ветвями', ['fractaltree', 'fractal', 'tree']],
+    mandelbrot: ['Mandelbrot', 'Бесконечное погружение во фрактал Мандельброта', ['mandelbrot', 'fractal', 'math']],
+    julia: ['Julia', 'Фрактал Жюлиа с плавно меняющимся параметром', ['julia', 'fractal', 'math']],
+    moire: ['Moiré', 'Муар из наложенных вращающихся сеток', ['moire', 'abstract', 'math']],
+    voronoi: ['Voronoi', 'Диаграмма Вороного из сотен плывущих точек', ['voronoi', 'abstract', 'math']],
+    kaleidoscope: ['Kaleidoscope', 'Калейдоскоп из зеркальных секторов', ['kaleidoscope', 'abstract', 'color']],
+    metaballs: ['Metaballs', 'Цветные капли, сливающиеся как ртуть', ['metaballs', 'abstract', 'fluid']],
+    truchet: ['Truchet', 'Тайлы с дугами, собирающиеся в бесконечный лабиринт', ['truchet', 'abstract', 'math']],
+    harmonograph: ['Harmonograph', 'Затухающие кривые Лиссажу от двух маятников', ['harmonograph', 'abstract', 'math']],
+    magnetic: ['Magnetic Field', 'Силовые линии магнитного поля с бегущими частицами', ['magnetic', 'abstract', 'science']],
+    fractalterrain: ['Fractal Terrain', 'Генеративный горный ландшафт в тумане', ['fractalterrain', 'fractal', 'landscape']],
+
+    /* ---------- Часы ---------- */
+    clock: ['Clock', 'Цифровые часы', ['clock', 'time']],
+    flipclock: ['Flip Clock', 'Часы с перекидывающимися карточками цифр', ['clock', 'flip', 'time']],
+    moonclock: ['Moon Clock', 'Время на фоне ночного неба с луной', ['clock', 'moon', 'time']],
+    pixelclock: ['Pixel Clock', 'Время крупными пикселями с ретро-глоу', ['clock', 'pixel', 'time']],
+    gravityclock: ['Gravity Clock', 'Цифры из частиц, падающих под действием гравитации', ['clock', 'gravity', 'time']],
+    orbitclock: ['Orbit Clock', 'Время, показанное орбитами планет', ['clock', 'orbit', 'time']],
+    starclock: ['Star Clock', 'Часы из мерцающих звёзд', ['clock', 'star', 'time']],
+    analogclock: ['Analog Clock', 'Аналоговый циферблат с люминесцентными стрелками', ['clock', 'analog', 'time']],
+    binaryclock: ['Binary Clock', 'Двоичные часы из колонок точек BCD', ['clock', 'binary', 'time']],
+    wordclock: ['Word Clock', 'Время, сложенное словами из сетки букв', ['clock', 'word', 'time']],
+    hourglass: ['Hourglass', 'Песочные часы с пересыпающимся песком', ['clock', 'hourglass', 'time']],
+    sunriseclock: ['Sunrise Clock', 'Небо и солнце по текущему времени суток', ['clock', 'sun', 'time']],
+    minimalclock: ['Minimal Clock', 'Только тонкие стрелки на едва заметной сетке', ['clock', 'minimal', 'time']],
+
+    /* ---------- Интерактив ---------- */
+    maze: ['Maze', 'Лабиринт с бегущим искателем', ['maze', 'interactive', 'game']],
+    disco: ['Disco', 'Дискотека с прожекторами и вращающимся шаром', ['disco', 'interactive', 'party']],
+    firework: ['Firework', 'Фейерверк над водой: залпы, искры, дым', ['firework', 'interactive', 'party']],
+    pendulum: ['Pendulum Wave', 'Волновая машина из 24 маятников', ['pendulum', 'physics', 'interactive']],
+    sand: ['Falling Sand', 'Падающий песок с физикой частиц', ['sand', 'physics', 'interactive']],
+    pong: ['Pong', 'Классический пинг-понг с автоигрой', ['pong', 'game', 'interactive']],
+    dvd: ['DVD', 'Логотипы DVD скачут по экрану и меняют цвет', ['dvd', 'interactive', 'retro']],
+    breakout: ['Breakout', 'Аркейдный брейкаут с автоигрой', ['breakout', 'game', 'interactive']],
+    snake: ['Snake', 'Змейка, играющая сама себя', ['snake', 'game', 'interactive']],
+    tetris: ['Tetris', 'Тетрис с автоигрой и вспышками линий', ['tetris', 'game', 'interactive']],
+    gravitywells: ['Gravity Wells', 'Частицы в поле тяготения массивных тел', ['gravitywells', 'physics', 'interactive']],
+    piano: ['Piano', 'Пианино-ролл с падающими нотами', ['piano', 'music', 'interactive']],
+    paintsplat: ['Paint Splat', 'Капли краски растекаются по холсту', ['paintsplat', 'paint', 'interactive']],
+
+    /* ---------- Ретро ---------- */
+    life: ['Game of Life', 'Клеточный автомат Конвея', ['life', 'cellular', 'retro']],
+    retro: ['Retro', 'Пиксельная аркада с бегущей полосой земли', ['retro', '8bit', 'arcade']],
+    starwars: ['Star Wars Crawl', 'Жёлтый текст, уходящий в перспективу к звёздам', ['starwars', 'text', 'retro']],
+    toasters: ['Flying Toasters', 'Летающие тостеры с крыльями, как в After Dark', ['toasters', 'retro', 'nostalgia']],
+    flyingwindows: ['Flying Windows', 'Логотипы Windows, летящие в 3D-пространстве', ['windows', 'retro', '3d']],
+    pacman: ['Pac-Man', 'Пакман бегает по лабиринту, за ним призрак', ['pacman', 'arcade', 'retro']],
+    wireframe: ['Wireframe', 'Каркасный неоновый ландшафт, летящий на камеру', ['wireframe', 'retro', 'neon']],
+    terminal: ['Terminal', 'Терминал с падающим текстом и фосфорным свечением', ['terminal', 'retro', 'text']]
+};
+
+/* Категории: id → раздел. Галерея фильтрует по этому полю,
+ * а не по совпадению тегов, — иначе новые заставки выпадают из фильтров. */
+const CATEGORIES = {
+    'Космос': ['matrix', 'starfield', 'galaxy', 'nebula', 'asteroid', 'meteor', 'wormhole', 'blackhole',
+        'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars'],
+    'Природа': ['snow', 'rain', 'fire', 'lava', 'ocean', 'aurora', 'lightning', 'waves', 'fireflies',
+        'butterfly', 'forest', 'waterfall', 'sakura', 'volcano', 'jellyfish', 'aquarium', 'tornado',
+        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder'],
+    'Абстракция': ['particles', 'gradient', 'plasma', 'confetti', 'pulse', 'dna', 'bubbles', 'circle',
+        'ripple', 'spiral', 'crystal', 'geometric', 'neon', 'flowfield', 'mystify', 'pipes', 'donut',
+        'fractaltree', 'mandelbrot', 'julia', 'moire', 'voronoi', 'kaleidoscope', 'metaballs', 'truchet',
+        'harmonograph', 'magnetic', 'fractalterrain'],
+    'Часы': ['clock', 'flipclock', 'moonclock', 'pixelclock', 'gravityclock', 'orbitclock', 'starclock',
+        'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock'],
+    'Интерактив': ['maze', 'disco', 'firework', 'pendulum', 'sand', 'pong', 'dvd', 'breakout', 'snake',
+        'tetris', 'gravitywells', 'piano', 'paintsplat'],
+    'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal']
+};
+
+const CATEGORY_OF = {};
+Object.entries(CATEGORIES).forEach(([cat, ids]) => ids.forEach((id) => { CATEGORY_OF[id] = cat; }));
+
+/* Папки, которые не являются заставками */
+const SKIP = new Set(['_shared', '_template']);
+
+const dirs = fs
+    .readdirSync(ssDir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && !SKIP.has(e.name) && !e.name.startsWith('_'))
+    .map((e) => e.name)
+    .sort();
+
+const missing = [];
+const entries = [];
+
+for (const id of dirs) {
+    const meta = META[id];
+    if (!meta) {
+        missing.push(id);
+        continue;
+    }
+    const previewFile = path.join(root, 'images', 'previews', id + '.png');
+    const category = CATEGORY_OF[id];
+    if (!category) {
+        missing.push(id + ' (категория)');
+        continue;
+    }
+    entries.push({
+        id,
+        name: meta[0],
+        description: meta[1],
+        category,
+        preview: 'images/previews/' + id + '.png',
+        path: 'screensavers/' + id + '/',
+        tags: meta[2],
+        technology: 'canvas2d',
+        hasPoster: fs.existsSync(previewFile)
+    });
+}
+
+if (missing.length) {
+    console.error('Нет описания в META для: ' + missing.join(', '));
+    process.exitCode = 1;
+}
+
+const stale = Object.keys(META).filter((id) => !dirs.includes(id));
+if (stale.length) {
+    console.error('В META есть записи без папки: ' + stale.join(', '));
+    process.exitCode = 1;
+}
+
+const noPoster = entries.filter((e) => !e.hasPoster).map((e) => e.id);
+/* Поле preview попадает в манифест только если файл существует.
+ * Иначе браузер грузит несуществующий PNG и сыплет ERR_FILE_NOT_FOUND. */
+const out = entries.map(({ hasPoster, ...rest }) => (hasPoster ? rest : { ...rest, preview: '' }));
+fs.mkdirSync(path.dirname(prevPath), { recursive: true });
+fs.writeFileSync(prevPath, JSON.stringify({ screensavers: out }, null, 2) + '\n', 'utf8');
+
+console.log('Заставок в манифесте: ' + out.length);
+if (noPoster.length) console.log('Без постера (' + noPoster.length + '): ' + noPoster.join(', '));

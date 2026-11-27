@@ -1,516 +1,1402 @@
 {
   "screensavers": [
     {
+      "id": "analogclock",
+      "name": "Analog Clock",
+      "description": "Аналоговый циферблат с люминесцентными стрелками",
+      "category": "Часы",
+      "preview": "images/previews/analogclock.png",
+      "path": "screensavers/analogclock/",
+      "tags": [
+        "clock",
+        "analog",
+        "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "andromeda",
+      "name": "Andromeda",
+      "description": "Пролёт камеры мимо спиральной галактики",
+      "category": "Космос",
+      "preview": "images/previews/andromeda.png",
+      "path": "screensavers/andromeda/",
+      "tags": [
+        "space",
+        "galaxy",
+        "3d"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "aquarium",
+      "name": "Aquarium",
+      "description": "Подводный сад: водоросли, кораллы, стайки рыб",
+      "category": "Природа",
+      "preview": "images/previews/aquarium.png",
+      "path": "screensavers/aquarium/",
+      "tags": [
+        "aquarium",
+        "water",
+        "fish"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "asteroid",
+      "name": "Asteroid",
+      "description": "Поток астероидов на фоне звёздного неба",
+      "category": "Космос",
+      "preview": "images/previews/asteroid.png",
+      "path": "screensavers/asteroid/",
+      "tags": [
+        "space",
+        "asteroid"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "aurora",
+      "name": "Aurora",
+      "description": "Северное сияние над двумя грядами гор и водой",
+      "category": "Природа",
+      "preview": "images/previews/aurora.png",
+      "path": "screensavers/aurora/",
+      "tags": [
+        "aurora",
+        "night",
+        "sky"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "autumn",
+      "name": "Autumn",
+      "description": "Осенний лес с падающими листьями и низким солнцем",
+      "category": "Природа",
+      "preview": "images/previews/autumn.png",
+      "path": "screensavers/autumn/",
+      "tags": [
+        "autumn",
+        "nature",
+        "leaves"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "bamboo",
+      "name": "Bamboo",
+      "description": "Бамбуковая роща в тумане с солнечными пятнами",
+      "category": "Природа",
+      "preview": "images/previews/bamboo.png",
+      "path": "screensavers/bamboo/",
+      "tags": [
+        "bamboo",
+        "nature",
+        "zen"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "binaryclock",
+      "name": "Binary Clock",
+      "description": "Двоичные часы из колонок точек BCD",
+      "category": "Часы",
+      "preview": "images/previews/binaryclock.png",
+      "path": "screensavers/binaryclock/",
+      "tags": [
+        "clock",
+        "binary",
+        "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "blackhole",
+      "name": "Black Hole",
+      "description": "Чёрная дыра с аккреционным диском и гравитационной линзой",
+      "category": "Космос",
+      "preview": "images/previews/blackhole.png",
+      "path": "screensavers/blackhole/",
+      "tags": [
+        "space",
+        "blackhole",
+        "cosmos"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "boids",
+      "name": "Boids",
+      "description": "Стая птиц, переливающаяся волнами мурмурации",
+      "category": "Природа",
+      "preview": "images/previews/boids.png",
+      "path": "screensavers/boids/",
+      "tags": [
+        "boids",
+        "birds",
+        "nature"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "breakout",
+      "name": "Breakout",
+      "description": "Аркейдный брейкаут с автоигрой",
+      "category": "Интерактив",
+      "preview": "images/previews/breakout.png",
+      "path": "screensavers/breakout/",
+      "tags": [
+        "breakout",
+        "game",
+        "interactive"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "bubbles",
+      "name": "Bubbles",
+      "description": "Прозрачные пузыри с бликами",
+      "category": "Абстракция",
+      "preview": "images/previews/bubbles.png",
+      "path": "screensavers/bubbles/",
+      "tags": [
+        "bubbles",
+        "abstract",
+        "water"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "butterfly",
+      "name": "Butterfly",
+      "description": "Порхающие бабочки",
+      "category": "Природа",
+      "preview": "images/previews/butterfly.png",
+      "path": "screensavers/butterfly/",
+      "tags": [
+        "butterfly",
+        "nature",
+        "insects"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "circle",
+      "name": "Circle",
+      "description": "Круговая мандала из вращающихся дуг",
+      "category": "Абстракция",
+      "preview": "images/previews/circle.png",
+      "path": "screensavers/circle/",
+      "tags": [
+        "circle",
+        "abstract",
+        "mandala"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "clock",
+      "name": "Clock",
+      "description": "Цифровые часы",
+      "category": "Часы",
+      "preview": "images/previews/clock.png",
+      "path": "screensavers/clock/",
+      "tags": [
+        "clock",
+        "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "confetti",
+      "name": "Confetti",
+      "description": "Праздничное конфетти",
+      "category": "Абстракция",
+      "preview": "images/previews/confetti.png",
+      "path": "screensavers/confetti/",
+      "tags": [
+        "confetti",
+        "abstract",
+        "party"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "crystal",
+      "name": "Crystal",
+      "description": "Кристаллический мир с гранями и дисперсией",
+      "category": "Абстракция",
+      "preview": "images/previews/crystal.png",
+      "path": "screensavers/crystal/",
+      "tags": [
+        "crystal",
+        "abstract",
+        "glass"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "deepfield",
+      "name": "Deep Field",
+      "description": "Тысячи далёких галактик с медленным параллаксом",
+      "category": "Космос",
+      "preview": "images/previews/deepfield.png",
+      "path": "screensavers/deepfield/",
+      "tags": [
+        "space",
+        "galaxy",
+        "deep"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "desert",
+      "name": "Desert",
+      "description": "Дюны с длинными тенями и песчаной дымкой",
+      "category": "Природа",
+      "preview": "images/previews/desert.png",
+      "path": "screensavers/desert/",
+      "tags": [
+        "desert",
+        "nature",
+        "sand"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "disco",
+      "name": "Disco",
+      "description": "Дискотека с прожекторами и вращающимся шаром",
+      "category": "Интерактив",
+      "preview": "images/previews/disco.png",
+      "path": "screensavers/disco/",
+      "tags": [
+        "disco",
+        "interactive",
+        "party"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "dna",
+      "name": "DNA",
+      "description": "Двойная спираль ДНК",
+      "category": "Абстракция",
+      "preview": "images/previews/dna.png",
+      "path": "screensavers/dna/",
+      "tags": [
+        "dna",
+        "abstract",
+        "science"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "donut",
+      "name": "Donut",
+      "description": "Вращающийся тор из точек",
+      "category": "Абстракция",
+      "preview": "images/previews/donut.png",
+      "path": "screensavers/donut/",
+      "tags": [
+        "donut",
+        "abstract",
+        "3d"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "dvd",
+      "name": "DVD",
+      "description": "Логотипы DVD скачут по экрану и меняют цвет",
+      "category": "Интерактив",
+      "preview": "images/previews/dvd.png",
+      "path": "screensavers/dvd/",
+      "tags": [
+        "dvd",
+        "interactive",
+        "retro"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "eclipse",
+      "name": "Eclipse",
+      "description": "Полное солнечное затмение с сияющей короной",
+      "category": "Космос",
+      "preview": "images/previews/eclipse.png",
+      "path": "screensavers/eclipse/",
+      "tags": [
+        "space",
+        "sun",
+        "cosmos"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "fire",
+      "name": "Fire",
+      "description": "Живое пламя с искрами и тепловым свечением",
+      "category": "Природа",
+      "preview": "images/previews/fire.png",
+      "path": "screensavers/fire/",
+      "tags": [
+        "fire",
+        "warm",
+        "nature"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "fireflies",
+      "name": "Fireflies",
+      "description": "Светлячки в ночном лесу",
+      "category": "Природа",
+      "preview": "images/previews/fireflies.png",
+      "path": "screensavers/fireflies/",
+      "tags": [
+        "fireflies",
+        "night",
+        "nature"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "firework",
+      "name": "Firework",
+      "description": "Фейерверк над водой: залпы, искры, дым",
+      "category": "Интерактив",
+      "preview": "images/previews/firework.png",
+      "path": "screensavers/firework/",
+      "tags": [
+        "firework",
+        "interactive",
+        "party"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "flipclock",
+      "name": "Flip Clock",
+      "description": "Часы с перекидывающимися карточками цифр",
+      "category": "Часы",
+      "preview": "images/previews/flipclock.png",
+      "path": "screensavers/flipclock/",
+      "tags": [
+        "clock",
+        "flip",
+        "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "flowfield",
+      "name": "Flow Field",
+      "description": "Частицы, рисующие узор по шумовому полю потоков",
+      "category": "Абстракция",
+      "preview": "images/previews/flowfield.png",
+      "path": "screensavers/flowfield/",
+      "tags": [
+        "flowfield",
+        "abstract",
+        "generative"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "flyingwindows",
+      "name": "Flying Windows",
+      "description": "Логотипы Windows, летящие в 3D-пространстве",
+      "category": "Ретро",
+      "preview": "images/previews/flyingwindows.png",
+      "path": "screensavers/flyingwindows/",
+      "tags": [
+        "windows",
+        "retro",
+        "3d"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "forest",
+      "name": "Forest",
+      "description": "Лесной пейзаж с туманом между стволами",
+      "category": "Природа",
+      "preview": "images/previews/forest.png",
+      "path": "screensavers/forest/",
+      "tags": [
+        "forest",
+        "nature",
+        "tree"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "fractalterrain",
+      "name": "Fractal Terrain",
+      "description": "Генеративный горный ландшафт в тумане",
+      "category": "Абстракция",
+      "preview": "images/previews/fractalterrain.png",
+      "path": "screensavers/fractalterrain/",
+      "tags": [
+        "fractalterrain",
+        "fractal",
+        "landscape"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "fractaltree",
+      "name": "Fractal Tree",
+      "description": "Рекурсивное дерево, растущее ветвями",
+      "category": "Абстракция",
+      "preview": "images/previews/fractaltree.png",
+      "path": "screensavers/fractaltree/",
+      "tags": [
+        "fractaltree",
+        "fractal",
+        "tree"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "galaxy",
+      "name": "Galaxy",
+      "description": "Спиральная галактика с рукавами из тысяч звёзд и пылевыми полосами",
+      "category": "Космос",
+      "preview": "images/previews/galaxy.png",
+      "path": "screensavers/galaxy/",
+      "tags": [
+        "space",
+        "galaxy",
+        "stars"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "geometric",
+      "name": "Geometric",
+      "description": "Изометрическая сетка пульсирующих фигур",
+      "category": "Абстракция",
+      "preview": "images/previews/geometric.png",
+      "path": "screensavers/geometric/",
+      "tags": [
+        "geometric",
+        "abstract",
+        "neon"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "gradient",
+      "name": "Gradient",
+      "description": "Живой цветовой туман из плавающих светящихся сфер",
+      "category": "Абстракция",
+      "preview": "images/previews/gradient.png",
+      "path": "screensavers/gradient/",
+      "tags": [
+        "gradient",
+        "abstract",
+        "color"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "gravityclock",
+      "name": "Gravity Clock",
+      "description": "Цифры из частиц, падающих под действием гравитации",
+      "category": "Часы",
+      "preview": "images/previews/gravityclock.png",
+      "path": "screensavers/gravityclock/",
+      "tags": [
+        "clock",
+        "gravity",
+        "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "gravitywells",
+      "name": "Gravity Wells",
+      "description": "Частицы в поле тяготения массивных тел",
+      "category": "Интерактив",
+      "preview": "images/previews/gravitywells.png",
+      "path": "screensavers/gravitywells/",
+      "tags": [
+        "gravitywells",
+        "physics",
+        "interactive"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "harmonograph",
+      "name": "Harmonograph",
+      "description": "Затухающие кривые Лиссажу от двух маятников",
+      "category": "Абстракция",
+      "preview": "images/previews/harmonograph.png",
+      "path": "screensavers/harmonograph/",
+      "tags": [
+        "harmonograph",
+        "abstract",
+        "math"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "hourglass",
+      "name": "Hourglass",
+      "description": "Песочные часы с пересыпающимся песком",
+      "category": "Часы",
+      "preview": "images/previews/hourglass.png",
+      "path": "screensavers/hourglass/",
+      "tags": [
+        "clock",
+        "hourglass",
+        "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "jellyfish",
+      "name": "Jellyfish",
+      "description": "Медузы с пульсирующими куполами и биолюминесценцией",
+      "category": "Природа",
+      "preview": "images/previews/jellyfish.png",
+      "path": "screensavers/jellyfish/",
+      "tags": [
+        "jellyfish",
+        "water",
+        "nature"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "julia",
+      "name": "Julia",
+      "description": "Фрактал Жюлиа с плавно меняющимся параметром",
+      "category": "Абстракция",
+      "preview": "images/previews/julia.png",
+      "path": "screensavers/julia/",
+      "tags": [
+        "julia",
+        "fractal",
+        "math"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "kaleidoscope",
+      "name": "Kaleidoscope",
+      "description": "Калейдоскоп из зеркальных секторов",
+      "category": "Абстракция",
+      "preview": "images/previews/kaleidoscope.png",
+      "path": "screensavers/kaleidoscope/",
+      "tags": [
+        "kaleidoscope",
+        "abstract",
+        "color"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "koi",
+      "name": "Koi",
+      "description": "Пруд с карпами кои, кувшинками и бликами на воде",
+      "category": "Природа",
+      "preview": "images/previews/koi.png",
+      "path": "screensavers/koi/",
+      "tags": [
+        "koi",
+        "water",
+        "zen"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "lava",
+      "name": "Lava",
+      "description": "Лавовая лампа с метаболами, пузырьками и отсветом на полу",
+      "category": "Природа",
+      "preview": "images/previews/lava.png",
+      "path": "screensavers/lava/",
+      "tags": [
+        "lava",
+        "warm",
+        "fluid"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "life",
+      "name": "Game of Life",
+      "description": "Клеточный автомат Конвея",
+      "category": "Ретро",
+      "preview": "images/previews/life.png",
+      "path": "screensavers/life/",
+      "tags": [
+        "life",
+        "cellular",
+        "retro"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "lightning",
+      "name": "Lightning",
+      "description": "Гроза с ветвистыми молниями в тяжёлых облаках",
+      "category": "Природа",
+      "preview": "images/previews/lightning.png",
+      "path": "screensavers/lightning/",
+      "tags": [
+        "lightning",
+        "storm",
+        "weather"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "magnetic",
+      "name": "Magnetic Field",
+      "description": "Силовые линии магнитного поля с бегущими частицами",
+      "category": "Абстракция",
+      "preview": "images/previews/magnetic.png",
+      "path": "screensavers/magnetic/",
+      "tags": [
+        "magnetic",
+        "abstract",
+        "science"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "mandelbrot",
+      "name": "Mandelbrot",
+      "description": "Бесконечное погружение во фрактал Мандельброта",
+      "category": "Абстракция",
+      "preview": "images/previews/mandelbrot.png",
+      "path": "screensavers/mandelbrot/",
+      "tags": [
+        "mandelbrot",
+        "fractal",
+        "math"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "matrix",
       "name": "Matrix",
-      "description": "Зелёные символы падают вниз, как в одноимённом фильме",
+      "description": "Цифровой дождь из символов, как в одноимённом фильме",
+      "category": "Космос",
       "preview": "images/previews/matrix.png",
       "path": "screensavers/matrix/",
-      "tags": ["matrix", "green", "text"],
+      "tags": [
+        "matrix",
+        "green",
+        "text"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "maze",
+      "name": "Maze",
+      "description": "Лабиринт с бегущим искателем",
+      "category": "Интерактив",
+      "preview": "images/previews/maze.png",
+      "path": "screensavers/maze/",
+      "tags": [
+        "maze",
+        "interactive",
+        "game"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "metaballs",
+      "name": "Metaballs",
+      "description": "Цветные капли, сливающиеся как ртуть",
+      "category": "Абстракция",
+      "preview": "images/previews/metaballs.png",
+      "path": "screensavers/metaballs/",
+      "tags": [
+        "metaballs",
+        "abstract",
+        "fluid"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "meteor",
+      "name": "Meteor",
+      "description": "Метеорный поток с огненными хвостами над силуэтом гор",
+      "category": "Космос",
+      "preview": "images/previews/meteor.png",
+      "path": "screensavers/meteor/",
+      "tags": [
+        "space",
+        "meteor",
+        "night"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "minimalclock",
+      "name": "Minimal Clock",
+      "description": "Только тонкие стрелки на едва заметной сетке",
+      "category": "Часы",
+      "preview": "images/previews/minimalclock.png",
+      "path": "screensavers/minimalclock/",
+      "tags": [
+        "clock",
+        "minimal",
+        "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "moire",
+      "name": "Moiré",
+      "description": "Муар из наложенных вращающихся сеток",
+      "category": "Абстракция",
+      "preview": "images/previews/moire.png",
+      "path": "screensavers/moire/",
+      "tags": [
+        "moire",
+        "abstract",
+        "math"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "moonclock",
+      "name": "Moon Clock",
+      "description": "Время на фоне ночного неба с луной",
+      "category": "Часы",
+      "preview": "images/previews/moonclock.png",
+      "path": "screensavers/moonclock/",
+      "tags": [
+        "clock",
+        "moon",
+        "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "mystify",
+      "name": "Mystify",
+      "description": "Классические ломаные линии, отражающиеся от краёв",
+      "category": "Абстракция",
+      "preview": "images/previews/mystify.png",
+      "path": "screensavers/mystify/",
+      "tags": [
+        "mystify",
+        "retro",
+        "abstract"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "nebula",
+      "name": "Nebula",
+      "description": "Туманность из многослойных облаков газа, звёзд и тёмных прожилок",
+      "category": "Космос",
+      "preview": "images/previews/nebula.png",
+      "path": "screensavers/nebula/",
+      "tags": [
+        "space",
+        "nebula",
+        "cosmos"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "neon",
+      "name": "Neon",
+      "description": "Неоновая вывеска на мокрой стене в ночном городе",
+      "category": "Абстракция",
+      "preview": "images/previews/neon.png",
+      "path": "screensavers/neon/",
+      "tags": [
+        "neon",
+        "abstract",
+        "cyberpunk"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "ocean",
+      "name": "Ocean",
+      "description": "Ночной океан с лунной дорожкой и волнами до горизонта",
+      "category": "Природа",
+      "preview": "images/previews/ocean.png",
+      "path": "screensavers/ocean/",
+      "tags": [
+        "ocean",
+        "water",
+        "night"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "orbitclock",
+      "name": "Orbit Clock",
+      "description": "Время, показанное орбитами планет",
+      "category": "Часы",
+      "preview": "images/previews/orbitclock.png",
+      "path": "screensavers/orbitclock/",
+      "tags": [
+        "clock",
+        "orbit",
+        "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "pacman",
+      "name": "Pac-Man",
+      "description": "Пакман бегает по лабиринту, за ним призрак",
+      "category": "Ретро",
+      "preview": "images/previews/pacman.png",
+      "path": "screensavers/pacman/",
+      "tags": [
+        "pacman",
+        "arcade",
+        "retro"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "paintsplat",
+      "name": "Paint Splat",
+      "description": "Капли краски растекаются по холсту",
+      "category": "Интерактив",
+      "preview": "images/previews/paintsplat.png",
+      "path": "screensavers/paintsplat/",
+      "tags": [
+        "paintsplat",
+        "paint",
+        "interactive"
+      ],
       "technology": "canvas2d"
     },
     {
       "id": "particles",
       "name": "Particles",
-      "description": "Интерактивные частицы, которые следуют за курсором мыши",
+      "description": "Интерактивные частицы, следующие за курсором",
+      "category": "Абстракция",
       "preview": "images/previews/particles.png",
       "path": "screensavers/particles/",
-      "tags": ["particles", "interactive", "mouse"],
+      "tags": [
+        "particles",
+        "interactive",
+        "mouse"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "pendulum",
+      "name": "Pendulum Wave",
+      "description": "Волновая машина из 24 маятников",
+      "category": "Интерактив",
+      "preview": "images/previews/pendulum.png",
+      "path": "screensavers/pendulum/",
+      "tags": [
+        "pendulum",
+        "physics",
+        "interactive"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "piano",
+      "name": "Piano",
+      "description": "Пианино-ролл с падающими нотами",
+      "category": "Интерактив",
+      "preview": "images/previews/piano.png",
+      "path": "screensavers/piano/",
+      "tags": [
+        "piano",
+        "music",
+        "interactive"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "pipes",
+      "name": "Pipes",
+      "description": "Металлические трубы растут и заполняют экран",
+      "category": "Абстракция",
+      "preview": "images/previews/pipes.png",
+      "path": "screensavers/pipes/",
+      "tags": [
+        "pipes",
+        "retro",
+        "abstract"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "pixelclock",
+      "name": "Pixel Clock",
+      "description": "Время крупными пикселями с ретро-глоу",
+      "category": "Часы",
+      "preview": "images/previews/pixelclock.png",
+      "path": "screensavers/pixelclock/",
+      "tags": [
+        "clock",
+        "pixel",
+        "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "plasma",
+      "name": "Plasma",
+      "description": "Классическая плазма с плавными переливами",
+      "category": "Абстракция",
+      "preview": "images/previews/plasma.png",
+      "path": "screensavers/plasma/",
+      "tags": [
+        "plasma",
+        "abstract",
+        "color"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "pong",
+      "name": "Pong",
+      "description": "Классический пинг-понг с автоигрой",
+      "category": "Интерактив",
+      "preview": "images/previews/pong.png",
+      "path": "screensavers/pong/",
+      "tags": [
+        "pong",
+        "game",
+        "interactive"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "pulsar",
+      "name": "Pulsar",
+      "description": "Нейтронная звезда с двумя конусами излучения и силовыми линиями",
+      "category": "Космос",
+      "preview": "images/previews/pulsar.png",
+      "path": "screensavers/pulsar/",
+      "tags": [
+        "space",
+        "pulsar",
+        "cosmos"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "pulse",
+      "name": "Pulse",
+      "description": "Пульсирующее ядро с расходящимися волнами",
+      "category": "Абстракция",
+      "preview": "images/previews/pulse.png",
+      "path": "screensavers/pulse/",
+      "tags": [
+        "pulse",
+        "abstract",
+        "glow"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "rain",
+      "name": "Rain",
+      "description": "Струи дождя по стеклу",
+      "category": "Природа",
+      "preview": "images/previews/rain.png",
+      "path": "screensavers/rain/",
+      "tags": [
+        "rain",
+        "water",
+        "weather"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "retro",
+      "name": "Retro",
+      "description": "Пиксельная аркада с бегущей полосой земли",
+      "category": "Ретро",
+      "preview": "images/previews/retro.png",
+      "path": "screensavers/retro/",
+      "tags": [
+        "retro",
+        "8bit",
+        "arcade"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "ripple",
+      "name": "Ripple",
+      "description": "Волны на воде с интерференцией кругов",
+      "category": "Абстракция",
+      "preview": "images/previews/ripple.png",
+      "path": "screensavers/ripple/",
+      "tags": [
+        "ripple",
+        "water",
+        "abstract"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "sakura",
+      "name": "Sakura",
+      "description": "Вишнёвый сад: сотни лепестков на ветру",
+      "category": "Природа",
+      "preview": "images/previews/sakura.png",
+      "path": "screensavers/sakura/",
+      "tags": [
+        "sakura",
+        "nature",
+        "spring"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "sand",
+      "name": "Falling Sand",
+      "description": "Падающий песок с физикой частиц",
+      "category": "Интерактив",
+      "preview": "images/previews/sand.png",
+      "path": "screensavers/sand/",
+      "tags": [
+        "sand",
+        "physics",
+        "interactive"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "saturn",
+      "name": "Saturn",
+      "description": "Сатурн крупным планом: полосы атмосферы, кольца, деление Кассини",
+      "category": "Космос",
+      "preview": "images/previews/saturn.png",
+      "path": "screensavers/saturn/",
+      "tags": [
+        "space",
+        "planet",
+        "saturn"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "snake",
+      "name": "Snake",
+      "description": "Змейка, играющая сама себя",
+      "category": "Интерактив",
+      "preview": "images/previews/snake.png",
+      "path": "screensavers/snake/",
+      "tags": [
+        "snake",
+        "game",
+        "interactive"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "snow",
+      "name": "Snow",
+      "description": "Мягко падающие снежинки на тёмном фоне",
+      "category": "Природа",
+      "preview": "images/previews/snow.png",
+      "path": "screensavers/snow/",
+      "tags": [
+        "snow",
+        "winter",
+        "calm"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "solarsystem",
+      "name": "Solar System",
+      "description": "Солнце, планеты на орбитах и тонкие эллипсы путей",
+      "category": "Космос",
+      "preview": "images/previews/solarsystem.png",
+      "path": "screensavers/solarsystem/",
+      "tags": [
+        "space",
+        "planet",
+        "orbit"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "spiral",
+      "name": "Spiral",
+      "description": "Вращающиеся спирали",
+      "category": "Абстракция",
+      "preview": "images/previews/spiral.png",
+      "path": "screensavers/spiral/",
+      "tags": [
+        "spiral",
+        "abstract",
+        "math"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "starclock",
+      "name": "Star Clock",
+      "description": "Часы из мерцающих звёзд",
+      "category": "Часы",
+      "preview": "images/previews/starclock.png",
+      "path": "screensavers/starclock/",
+      "tags": [
+        "clock",
+        "star",
+        "time"
+      ],
       "technology": "canvas2d"
     },
     {
       "id": "starfield",
       "name": "Starfield",
       "description": "3D полёт сквозь бесконечное звёздное пространство",
+      "category": "Космос",
       "preview": "images/previews/starfield.png",
       "path": "screensavers/starfield/",
-      "tags": ["space", "3d", "stars"],
-      "technology": "threejs"
-    },
-    {
-      "id": "snow",
-      "name": "Snow",
-      "description": "Мягко падающие снежинки на тёмном фоне",
-      "preview": "images/previews/snow.png",
-      "path": "screensavers/snow/",
-      "tags": ["snow", "winter", "calm"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "rain",
-      "name": "Rain",
-      "description": "Вертикальный дождь с эффектом размытия",
-      "preview": "images/previews/rain.png",
-      "path": "screensavers/rain/",
-      "tags": ["rain", "water", "relax"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "gradient",
-      "name": "Gradient",
-      "description": "Плавно меняющиеся цветовые градиенты",
-      "preview": "images/previews/gradient.png",
-      "path": "screensavers/gradient/",
-      "tags": ["gradient", "color", "smooth"],
-      "technology": "css"
-    },
-    {
-      "id": "fire",
-      "name": "Fire",
-      "description": "Реалистичный эффект горящего пламени",
-      "preview": "images/previews/fire.png",
-      "path": "screensavers/fire/",
-      "tags": ["fire", "flame", "warm"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "nebula",
-      "name": "Nebula",
-      "description": "Цветная туманность с мерцающими частицами",
-      "preview": "images/previews/nebula.png",
-      "path": "screensavers/nebula/",
-      "tags": ["nebula", "space", "particles"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "lava",
-      "name": "Lava",
-      "description": "Раскалённая лава с поднимающимися пузырьками",
-      "preview": "images/previews/lava.png",
-      "path": "screensavers/lava/",
-      "tags": ["lava", "fire", "hot"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "ocean",
-      "name": "Ocean",
-      "description": "Спокойные волны океана с пузырьками",
-      "preview": "images/previews/ocean.png",
-      "path": "screensavers/ocean/",
-      "tags": ["ocean", "water", "waves"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "aurora",
-      "name": "Aurora",
-      "description": "Северное сияние с мерцающими звёздами",
-      "preview": "images/previews/aurora.png",
-      "path": "screensavers/aurora/",
-      "tags": ["aurora", "sky", "stars"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "plasma",
-      "name": "Plasma",
-      "description": "Психоделический эффект плазмы",
-      "preview": "images/previews/plasma.png",
-      "path": "screensavers/plasma/",
-      "tags": ["plasma", "psychedelic", "color"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "confetti",
-      "name": "Confetti",
-      "description": "Разноцветные конфетти, падающие сверху",
-      "preview": "images/previews/confetti.png",
-      "path": "screensavers/confetti/",
-      "tags": ["confetti", "party", "colorful"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "maze",
-      "name": "Maze",
-      "description": "Автоматическая генерация лабиринтов",
-      "preview": "images/previews/maze.png",
-      "path": "screensavers/maze/",
-      "tags": ["maze", "generator", "puzzle"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "pulse",
-      "name": "Pulse",
-      "description": "Пульсирующие цветные круги",
-      "preview": "images/previews/pulse.png",
-      "path": "screensavers/pulse/",
-      "tags": ["pulse", "circles", "minimal"],
-      "technology": "css"
-    },
-    {
-      "id": "dna",
-      "name": "DNA",
-      "description": "Двойная спираль ДНК с цветными связями",
-      "preview": "images/previews/dna.png",
-      "path": "screensavers/dna/",
-      "tags": ["dna", "helix", "biology"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "galaxy",
-      "name": "Galaxy",
-      "description": "Вращающаяся спиральная галактика",
-      "preview": "images/previews/galaxy.png",
-      "path": "screensavers/galaxy/",
-      "tags": ["galaxy", "space", "3d"],
-      "technology": "threejs"
-    },
-    {
-      "id": "bubbles",
-      "name": "Bubbles",
-      "description": "Мыльные пузыри, поднимающиеся вверх",
-      "preview": "images/previews/bubbles.png",
-      "path": "screensavers/bubbles/",
-      "tags": ["bubbles", "soap", "float"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "lightning",
-      "name": "Lightning",
-      "description": "Молнии, бьющие в ночном небе",
-      "preview": "images/previews/lightning.png",
-      "path": "screensavers/lightning/",
-      "tags": ["lightning", "storm", "electric"],
+      "tags": [
+        "space",
+        "3d",
+        "stars"
+      ],
       "technology": "canvas2d"
     },
     {
       "id": "stars",
       "name": "Stars",
-      "description": "Мерцающие звёзды на тёмном небе",
+      "description": "Глубокое звёздное небо с Млечным путём и метеорами",
+      "category": "Космос",
       "preview": "images/previews/stars.png",
       "path": "screensavers/stars/",
-      "tags": ["stars", "sky", "twinkle"],
-      "technology": "css"
-    },
-    {
-      "id": "waves",
-      "name": "Waves",
-      "description": "Абстрактные волны с светящимися частицами",
-      "preview": "images/previews/waves.png",
-      "path": "screensavers/waves/",
-      "tags": ["waves", "abstract", "flow"],
+      "tags": [
+        "stars",
+        "space",
+        "night"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "circle",
-      "name": "Circle",
-      "description": "Вращающиеся разноцветные круги",
-      "preview": "images/previews/circle.png",
-      "path": "screensavers/circle/",
-      "tags": ["circle", "rotate", "minimal"],
-      "technology": "css"
-    },
-    {
-      "id": "fireflies",
-      "name": "Fireflies",
-      "description": "Светлячки, летающие в ночном лесу",
-      "preview": "images/previews/fireflies.png",
-      "path": "screensavers/fireflies/",
-      "tags": ["fireflies", "night", "glow"],
+      "id": "starwars",
+      "name": "Star Wars Crawl",
+      "description": "Жёлтый текст, уходящий в перспективу к звёздам",
+      "category": "Ретро",
+      "preview": "images/previews/starwars.png",
+      "path": "screensavers/starwars/",
+      "tags": [
+        "starwars",
+        "text",
+        "retro"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "ripple",
-      "name": "Ripple",
-      "description": "Расходящиеся круги от клика мышью",
-      "preview": "images/previews/ripple.png",
-      "path": "screensavers/ripple/",
-      "tags": ["ripple", "click", "interactive"],
+      "id": "sunriseclock",
+      "name": "Sunrise Clock",
+      "description": "Небо и солнце по текущему времени суток",
+      "category": "Часы",
+      "preview": "images/previews/sunriseclock.png",
+      "path": "screensavers/sunriseclock/",
+      "tags": [
+        "clock",
+        "sun",
+        "time"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "spiral",
-      "name": "Spiral",
-      "description": "Вращающаяся цветная спираль",
-      "preview": "images/previews/spiral.png",
-      "path": "screensavers/spiral/",
-      "tags": ["spiral", "color", "rotate"],
+      "id": "terminal",
+      "name": "Terminal",
+      "description": "Терминал с падающим текстом и фосфорным свечением",
+      "category": "Ретро",
+      "preview": "images/previews/terminal.png",
+      "path": "screensavers/terminal/",
+      "tags": [
+        "terminal",
+        "retro",
+        "text"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "disco",
-      "name": "Disco",
-      "description": "Дискотечные огни с переливами",
-      "preview": "images/previews/disco.png",
-      "path": "screensavers/disco/",
-      "tags": ["disco", "party", "lights"],
-      "technology": "css"
-    },
-    {
-      "id": "asteroid",
-      "name": "Asteroid",
-      "description": "Полёт среди астероидов в космосе",
-      "preview": "images/previews/asteroid.png",
-      "path": "screensavers/asteroid/",
-      "tags": ["asteroid", "space", "flight"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "firework",
-      "name": "Firework",
-      "description": "Праздничные фейерверки с искрами",
-      "preview": "images/previews/firework.png",
-      "path": "screensavers/firework/",
-      "tags": ["firework", "celebration", "spark"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "clock",
-      "name": "Clock",
-      "description": "Жидкие цифры часов с радужным эффектом",
-      "preview": "images/previews/clock.png",
-      "path": "screensavers/clock/",
-      "tags": ["clock", "time", "rainbow"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "butterfly",
-      "name": "Butterfly",
-      "description": "Парящие бабочки с мерцающими крыльями",
-      "preview": "images/previews/butterfly.png",
-      "path": "screensavers/butterfly/",
-      "tags": ["butterfly", "nature", "fly"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "flipclock",
-      "name": "FlipClock",
-      "description": "Перекидные часы в стиле аэропорта с анимацией переворота",
-      "preview": "images/previews/flipclock.png",
-      "path": "screensavers/flipclock/",
-      "tags": ["flip", "clock", "airport"],
-      "technology": "html"
-    },
-    {
-      "id": "moonclock",
-      "name": "MoonClock",
-      "description": "Часы с фазой луны и мерцающими звёздами",
-      "preview": "images/previews/moonclock.png",
-      "path": "screensavers/moonclock/",
-      "tags": ["moon", "clock", "stars"],
-      "technology": "html"
-    },
-    {
-      "id": "pixelclock",
-      "name": "PixelClock",
-      "description": "Ретро-пиксельные часы в стиле 8-bit игр",
-      "preview": "images/previews/pixelclock.png",
-      "path": "screensavers/pixelclock/",
-      "tags": ["pixel", "retro", "8bit"],
-      "technology": "html"
-    },
-    {
-      "id": "gravityclock",
-      "name": "GravityClock",
-      "description": "Часы, где цифры падают под действием гравитации",
-      "preview": "images/previews/gravityclock.png",
-      "path": "screensavers/gravityclock/",
-      "tags": ["gravity", "physics", "fall"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "orbitclock",
-      "name": "OrbitClock",
-      "description": "Часы-орбиты планет Солнечной системы",
-      "preview": "images/previews/orbitclock.png",
-      "path": "screensavers/orbitclock/",
-      "tags": ["orbit", "planets", "solar"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "starclock",
-      "name": "StarClock",
-      "description": "Часы, где числа складываются из мерцающих звёзд",
-      "preview": "images/previews/starclock.png",
-      "path": "screensavers/starclock/",
-      "tags": ["star", "clock", "twinkle"],
-      "technology": "html"
-    },
-    {
-      "id": "analogclock",
-      "name": "AnalogClock",
-      "description": "Благородные стрелочные часы с золотистыми деталями",
-      "preview": "images/previews/analogclock.png",
-      "path": "screensavers/analogclock/",
-      "tags": ["analog", "classic", "elegant"],
-      "technology": "html"
-    },
-    {
-      "id": "forest",
-      "name": "Forest",
-      "description": "Лес с туманом и мерцающими огоньками",
-      "preview": "images/previews/forest.png",
-      "path": "screensavers/forest/",
-      "tags": ["forest", "nature", "fog"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "meteor",
-      "name": "Meteor",
-      "description": "Метеоритный дождь в космосе с огненными хвостами",
-      "preview": "images/previews/meteor.png",
-      "path": "screensavers/meteor/",
-      "tags": ["meteor", "space", "flight"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "waterfall",
-      "name": "Waterfall",
-      "description": "Водопад с брызгами и спокойным бассейном",
-      "preview": "images/previews/waterfall.png",
-      "path": "screensavers/waterfall/",
-      "tags": ["waterfall", "water", "nature"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "neon",
-      "name": "Neon",
-      "description": "Неоновые полосы, пульсирующие в темноте",
-      "preview": "images/previews/neon.png",
-      "path": "screensavers/neon/",
-      "tags": ["neon", "glow", "lines"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "geometric",
-      "name": "Geometric",
-      "description": "Вращающиеся геометрические фигуры с градиентами",
-      "preview": "images/previews/geometric.png",
-      "path": "screensavers/geometric/",
-      "tags": ["geometric", "shapes", "rotate"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "pendulum",
-      "name": "Pendulum",
-      "description": "Физический маятник с золотистыми следами",
-      "preview": "images/previews/pendulum.png",
-      "path": "screensavers/pendulum/",
-      "tags": ["pendulum", "physics", "swing"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "retro",
-      "name": "Retro",
-      "description": "Падающие пиксели в стиле 8-bit игр",
-      "preview": "images/previews/retro.png",
-      "path": "screensavers/retro/",
-      "tags": ["retro", "8bit", "pixels"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "crystal",
-      "name": "Crystal",
-      "description": "Кристаллы с преломлением и мерцанием",
-      "preview": "images/previews/crystal.png",
-      "path": "screensavers/crystal/",
-      "tags": ["crystal", "sparkle", "折射"],
+      "id": "tetris",
+      "name": "Tetris",
+      "description": "Тетрис с автоигрой и вспышками линий",
+      "category": "Интерактив",
+      "preview": "images/previews/tetris.png",
+      "path": "screensavers/tetris/",
+      "tags": [
+        "tetris",
+        "game",
+        "interactive"
+      ],
       "technology": "canvas2d"
     },
     {
       "id": "thunder",
       "name": "Thunder",
-      "description": "Гроза с молниями и дождём",
+      "description": "Гроза над городом: молнии, дождь, отражения в лужах",
+      "category": "Природа",
       "preview": "images/previews/thunder.png",
       "path": "screensavers/thunder/",
-      "tags": ["thunder", "storm", "rain"],
+      "tags": [
+        "thunder",
+        "storm",
+        "city"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "sakura",
-      "name": "Sakura",
-      "description": "Лепестки сакуры, плывущие в ветру",
-      "preview": "images/previews/sakura.png",
-      "path": "screensavers/sakura/",
-      "tags": ["sakura", "petals", "spring"],
+      "id": "toasters",
+      "name": "Flying Toasters",
+      "description": "Летающие тостеры с крыльями, как в After Dark",
+      "category": "Ретро",
+      "preview": "images/previews/toasters.png",
+      "path": "screensavers/toasters/",
+      "tags": [
+        "toasters",
+        "retro",
+        "nostalgia"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "dvd",
-      "name": "DVD",
-      "description": "Летающий логотип DVD из знаменитой заставки-мема. Отскакивает от краёв, меняет цвет и считает попадания в угол",
-      "preview": "images/previews/dvd.png",
-      "path": "screensavers/dvd/",
-      "tags": ["dvd", "retro", "bounce"],
+      "id": "tornado",
+      "name": "Tornado",
+      "description": "Смерч из пыли и обломков под грозовым небом",
+      "category": "Природа",
+      "preview": "images/previews/tornado.png",
+      "path": "screensavers/tornado/",
+      "tags": [
+        "tornado",
+        "storm",
+        "weather"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "pipes",
-      "name": "Pipes",
-      "description": "Классические 3D-трубы из заставки Windows 95. Цветные трубопроводы растут по сетке с фланцами на стыках",
-      "preview": "images/previews/pipes.png",
-      "path": "screensavers/pipes/",
-      "tags": ["pipes", "classic", "abstract"],
+      "id": "truchet",
+      "name": "Truchet",
+      "description": "Тайлы с дугами, собирающиеся в бесконечный лабиринт",
+      "category": "Абстракция",
+      "preview": "images/previews/truchet.png",
+      "path": "screensavers/truchet/",
+      "tags": [
+        "truchet",
+        "abstract",
+        "math"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "mystify",
-      "name": "Mystify",
-      "description": "Mystify из классических заставок Windows. Разноцветные ломаные летают по экрану, оставляя светящиеся хвосты траекторий",
-      "preview": "images/previews/mystify.png",
-      "path": "screensavers/mystify/",
-      "tags": ["mystify", "classic", "lines"],
+      "id": "volcano",
+      "name": "Volcano",
+      "description": "Извержение вулкана: лавовые бомбы, пепел, зарево",
+      "category": "Природа",
+      "preview": "images/previews/volcano.png",
+      "path": "screensavers/volcano/",
+      "tags": [
+        "volcano",
+        "fire",
+        "nature"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "boids",
-      "name": "Boids",
-      "description": "Стая птиц по алгоритму Крейга Рейнольдса: разделение, выравнивание и сплочение. Живая симуляция роения",
-      "preview": "images/previews/boids.png",
-      "path": "screensavers/boids/",
-      "tags": ["boids", "birds", "simulation"],
+      "id": "voronoi",
+      "name": "Voronoi",
+      "description": "Диаграмма Вороного из сотен плывущих точек",
+      "category": "Абстракция",
+      "preview": "images/previews/voronoi.png",
+      "path": "screensavers/voronoi/",
+      "tags": [
+        "voronoi",
+        "abstract",
+        "math"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "life",
-      "name": "Game of Life",
-      "description": "Клеточный автомат Конвея. Колонии рождаются, живут и погибают по трём простым правилам, а новые клетки светятся зелёным",
-      "preview": "images/previews/life.png",
-      "path": "screensavers/life/",
-      "tags": ["life", "cells", "simulation"],
+      "id": "waterfall",
+      "name": "Waterfall",
+      "description": "Водопад в скалах с пеной, брызгами и туманом",
+      "category": "Природа",
+      "preview": "images/previews/waterfall.png",
+      "path": "screensavers/waterfall/",
+      "tags": [
+        "waterfall",
+        "water",
+        "nature"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "sand",
-      "name": "Falling Sand",
-      "description": "Физическая песочница: сыпьте песок мышью и смотрите, как песчинки стекают в горки. Автоматические источники работают сами",
-      "preview": "images/previews/sand.png",
-      "path": "screensavers/sand/",
-      "tags": ["sand", "interactive", "physics"],
+      "id": "waves",
+      "name": "Waves",
+      "description": "Объёмные светящиеся волны в ночной дымке",
+      "category": "Природа",
+      "preview": "images/previews/waves.png",
+      "path": "screensavers/waves/",
+      "tags": [
+        "waves",
+        "water",
+        "abstract"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "flowfield",
-      "name": "Flow Field",
-      "description": "Генеративный арт: сотни частиц движутся по невидимому полю потоков, рисуя светящиеся линии тока",
-      "preview": "images/previews/flowfield.png",
-      "path": "screensavers/flowfield/",
-      "tags": ["flowfield", "particles", "noise"],
+      "id": "wireframe",
+      "name": "Wireframe",
+      "description": "Каркасный неоновый ландшафт, летящий на камеру",
+      "category": "Ретро",
+      "preview": "images/previews/wireframe.png",
+      "path": "screensavers/wireframe/",
+      "tags": [
+        "wireframe",
+        "retro",
+        "neon"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "donut",
-      "name": "Donut",
-      "description": "Легендарный вращающийся ASCII-пончик по мотивам donut.c. Трёхмерная фигура из символов с настоящим z-буфером",
-      "preview": "images/previews/donut.png",
-      "path": "screensavers/donut/",
-      "tags": ["donut", "ascii", "retro"],
+      "id": "wordclock",
+      "name": "Word Clock",
+      "description": "Время, сложенное словами из сетки букв",
+      "category": "Часы",
+      "preview": "images/previews/wordclock.png",
+      "path": "screensavers/wordclock/",
+      "tags": [
+        "clock",
+        "word",
+        "time"
+      ],
       "technology": "canvas2d"
     },
     {
-      "id": "fractaltree",
-      "name": "Fractal Tree",
-      "description": "Живое фрактальное дерево: рекурсивные ветви глубиной 9 уровней качаются от виртуального ветра, на концах — розовые листья",
-      "preview": "images/previews/fractaltree.png",
-      "path": "screensavers/fractaltree/",
-      "tags": ["tree", "fractal", "nature"],
-      "technology": "canvas2d"
-    },
-    {
-      "id": "pong",
-      "name": "Pong",
-      "description": "Ретро-теннис 1972 года: ИИ против ИИ. Ракетки ошибаются, мяч ускоряется, счёт идёт до 11 очков",
-      "preview": "images/previews/pong.png",
-      "path": "screensavers/pong/",
-      "tags": ["pong", "game", "retro"],
+      "id": "wormhole",
+      "name": "Wormhole",
+      "description": "Туннель из искажённых колец, уводящий в бесконечность",
+      "category": "Космос",
+      "preview": "images/previews/wormhole.png",
+      "path": "screensavers/wormhole/",
+      "tags": [
+        "space",
+        "tunnel",
+        "3d",
+        "cosmos"
+      ],
       "technology": "canvas2d"
     }
   ]

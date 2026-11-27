@@ -1,0 +1,437 @@
+/* Word Clock — часы словами по-русски на сетке букв.
+ *
+ * Сцена — «доска поиска слов»: всё поле заполнено буквами в сетке.
+ * Внутри спрятаны все слова, которые нужны часам. Каждую минуту
+ * подсвечивается только актуальная фраза:
+ *   СЕЙЧАС  ДЕВЯТЬ  ЧАСОВ  ДВАДЦАТЬ  МИНУТ
+ * Остальные буквы остаются тусклыми — они и есть фон.
+ *
+ * Слои (сзади вперёд):
+ *   1. фон: тёплый радиальный градиент, дышащий ореол, мелкое зерно
+ *   2. тусклые буквы сетки
+ *   3. свечение подсвеченных слов (offscreen половинного разрешения)
+ *   4. резкие буквы подсвеченных слов
+ *   5. дата мелко и виньетка
+ *
+ * Падежи: ЧАС / ЧАСА / ЧАСОВ и МИНУТА / МИНУТЫ / МИНУТ выбираются по числу.
+ */
+SS.start({
+    title: 'Word Clock',
+
+    init(s) {
+        s.random = SS.rng(771100);
+        s.noise = SS.makeNoise(31337);
+
+        // Словарь. Роли — ключи, по которым потом подсвечиваем.
+        // Часы: именительный падеж, 12-часовой круг.
+        const hourWords = [
+            ['ДВЕНАДЦАТЬ', 'h12'], ['ОДИННАДЦАТЬ', 'h11'], ['ДЕСЯТЬ', 'h10'],
+            ['ДЕВЯТЬ', 'h9'], ['ВОСЕМЬ', 'h8'], ['СЕМЬ', 'h7'], ['ШЕСТЬ', 'h6'],
+            ['ПЯТЬ', 'h5'], ['ЧЕТЫРЕ', 'h4'], ['ТРИ', 'h3'], ['ДВА', 'h2'], ['ОДИН', 'h1']
+        ];
+        // Склонение слова «час»
+        const hourPlural = [['ЧАСОВ', 'hp3'], ['ЧАСА', 'hp2'], ['ЧАС', 'hp1']];
+        // Десятки минут
+        const tens = [
+            ['ПЯТЬДЕСЯТ', 't5'], ['СОРОК', 't4'], ['ТРИДЦАТЬ', 't3'], ['ДВАДЦАТЬ', 't2']
+        ];
+        // Подростковые минуты (11–19). Десять уже есть в часах.
+        const teens = [
+            ['ДЕВЯТНАДЦАТЬ', 'm19'], ['ВОСЕМНАДЦАТЬ', 'm18'], ['СЕМНАДЦАТЬ', 'm17'],
+            ['ШЕСТНАДЦАТЬ', 'm16'], ['ПЯТНАДЦАТЬ', 'm15'], ['ЧЕТЫРНАДЦАТЬ', 'm14'],
+            ['ТРИНАДЦАТЬ', 'm13']
+        ];
+        // Единицы минут (3–9 повторяют слова часов, но здесь — отдельные
+        // ячейки: так подсвеченная фраза читается сверху вниз, а не прыгает).
+        const units = [
+            ['ДЕВЯТЬ', 'u9'], ['ВОСЕМЬ', 'u8'], ['СЕМЬ', 'u7'], ['ШЕСТЬ', 'u6'],
+            ['ПЯТЬ', 'u5'], ['ЧЕТЫРЕ', 'u4'], ['ТРИ', 'u3'], ['ДВЕ', 'u2'], ['ОДНА', 'u1']
+        ];
+        const minPlural = [['МИНУТ', 'mp3'], ['МИНУТЫ', 'mp2'], ['МИНУТА', 'mp1']];
+
+        // Полосы (band) — смысловые блоки в порядке чтения фразы.
+        // Каждая начинается с новой строки, поэтому подсвеченная фраза
+        // всегда читается сверху вниз: час → «ЧАСОВ» → десятки → единицы → «МИНУТ».
+        const bands = [
+            { items: [['СЕЙЧАС', 'prefix']] },
+            { items: hourWords },
+            { items: hourPlural },
+            { items: tens },
+            { items: teens },
+            { items: units },
+            { items: minPlural }
+        ];
+
+        this.buildBoard(s, bands);
+        // Пылинки — ближний слой
+        s.dust = [];
+        for (let i = 0; i < 70; i++) {
+            s.dust.push({
+                x: s.random() * s.w,
+                y: s.random() * s.h,
+                r: 0.5 + s.random() * 1.5,
+                speed: 3 + s.random() * 11,
+                phase: s.random() * SS.TAU
+            });
+        }
+
+        // Слой свечения — половинное разрешение
+        s.glowCv = document.createElement('canvas');
+        s.glowW = Math.max(2, Math.round(s.w / 2));
+        s.glowH = Math.max(2, Math.round(s.h / 2));
+        s.glowCv.width = s.glowW;
+        s.glowCv.height = s.glowH;
+        s.glowCtx = s.glowCv.getContext('2d');
+
+        // Зерно фона: цветные узлы туманности, каждый тянет оттенок к себе
+        const tw = 320;
+        const th = 180;
+        s.grain = document.createElement('canvas');
+        s.grain.width = tw;
+        s.grain.height = th;
+        const gc = s.grain.getContext('2d');
+        const gimg = gc.createImageData(tw, th);
+        const nodes = [
+            { x: 0.28, y: 0.30, hue: 32, r: 0.62, p: 1.0 },
+            { x: 0.80, y: 0.22, hue: 14, r: 0.48, p: 0.75 },
+            { x: 0.62, y: 0.82, hue: 268, r: 0.55, p: 0.85 },
+            { x: 0.10, y: 0.88, hue: 44, r: 0.46, p: 0.70 }
+        ];
+        for (let y = 0; y < th; y++) {
+            for (let x = 0; x < tw; x++) {
+                const u = x / tw;
+                const v = y / th;
+                const n = s.noise.fbm(u * 5.2, v * 4.4, 4, 2.2, 0.56);
+                const m = s.noise(u * 38, v * 34);
+                let sr = 0;
+                let sg = 0;
+                let sb = 0;
+                let wsum = 0;
+                for (let k = 0; k < nodes.length; k++) {
+                    const nd = nodes[k];
+                    const dx = u - nd.x;
+                    const dy = v - nd.y;
+                    const d2 = (dx * dx + dy * dy) / (nd.r * nd.r);
+                    const wt = Math.exp(-d2 * 2.1) * nd.p;
+                    const hue = (nd.hue * Math.PI) / 180;
+                    sr += Math.cos(hue) * wt;
+                    sg += Math.cos(hue - 2.094) * wt;
+                    sb += Math.cos(hue - 4.188) * wt;
+                    wsum += wt;
+                }
+                if (wsum < 1e-4) wsum = 1;
+                const cr = 0.5 + 0.5 * (sr / wsum);
+                const cg = 0.5 + 0.5 * (sg / wsum);
+                const cb = 0.5 + 0.5 * (sb / wsum);
+                const lum = Math.pow(n, 1.55) * 76 + m * 26 + 3;
+                const i = (y * tw + x) * 4;
+                gimg.data[i] = Math.min(255, lum * cr * 1.06);
+                gimg.data[i + 1] = Math.min(255, lum * cg * 1.02);
+                gimg.data[i + 2] = Math.min(255, lum * cb * 1.02);
+                gimg.data[i + 3] = 255;
+            }
+        }
+        gc.putImageData(gimg, 0, 0);
+
+        // Дизеринг: мелкое случайное зерно, убивает бандинг и обогащает цвет
+        const dw = Math.max(64, Math.round(s.w / 2));
+        const dh = Math.max(36, Math.round(s.h / 2));
+        s.dither = document.createElement('canvas');
+        s.dither.width = dw;
+        s.dither.height = dh;
+        const dc = s.dither.getContext('2d');
+        const dimg = dc.createImageData(dw, dh);
+        for (let i = 0; i < dimg.data.length; i += 4) {
+            dimg.data[i] = Math.floor(s.random() * 256);
+            dimg.data[i + 1] = Math.floor(s.random() * 256);
+            dimg.data[i + 2] = Math.floor(s.random() * 256);
+            dimg.data[i + 3] = 255;
+        }
+        dc.putImageData(dimg, 0, 0);
+    },
+
+    /* ------------------------------------------------------------------ */
+    /* Раскладка доски                                                     */
+    /* ------------------------------------------------------------------ */
+
+    buildBoard(s, bands) {
+        const COLS = 24;
+        const pool = 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЭЮЯ';
+
+        const rows = [];
+        const placements = [];
+
+        // Укладывает слова одной полосы в строки COLS шириной
+        for (let b = 0; b < bands.length; b++) {
+            const items = bands[b].items;
+            let line = [];
+            let linePlace = [];
+
+            const flush = () => {
+                if (line.length === 0) return;
+                // добиваем строку случайными буквами до полной ширины
+                while (line.length < COLS) {
+                    line.push(pool[Math.floor(s.random() * pool.length)]);
+                    linePlace.push(-1);
+                }
+                rows.push({ chars: line, place: linePlace });
+                line = [];
+                linePlace = [];
+            };
+
+            for (let i = 0; i < items.length; i++) {
+                const text = items[i][0];
+                const key = items[i][1];
+
+                if (line.length + text.length + 1 > COLS && line.length > 0) flush();
+
+                const idx = placements.length;
+                placements.push({ key: key, row: rows.length, start: line.length, len: text.length, text: text, band: b });
+
+                for (let c = 0; c < text.length; c++) {
+                    line.push(text[c]);
+                    linePlace.push(idx);
+                }
+                if (line.length < COLS) {
+                    line.push(pool[Math.floor(s.random() * pool.length)]);
+                    linePlace.push(-1);
+                }
+            }
+            flush();
+        }
+
+        s.rows = rows;
+        s.placements = placements;
+        s.cols = COLS;
+        s.alphas = new Float32Array(placements.length);
+
+        // Ключ → индекс размещения (для подсветки)
+        s.byKey = {};
+        for (let i = 0; i < placements.length; i++) s.byKey[placements[i].key] = i;
+
+        // Геометрия сетки
+        const cellW = (s.w * 0.90) / COLS;
+        const cellH = (s.h * 0.86) / rows.length;
+        s.cell = Math.min(cellW, cellH);
+        s.gridW = s.cell * COLS;
+        s.gridH = s.cell * rows.length;
+        s.gridX = (s.w - s.gridW) * 0.5;
+        s.gridY = (s.h - s.gridH) * 0.5 - s.h * 0.012;
+        s.fontSize = s.cell * 0.78;
+    },
+
+    /* ------------------------------------------------------------------ */
+    /* Кадр                                                                */
+    /* ------------------------------------------------------------------ */
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+        const now = new Date();
+        const breath = 0.5 + 0.5 * Math.sin(t * 0.262);
+
+        const hours = now.getHours() % 12;
+        const minutes = now.getMinutes();
+
+        this.drawBackground(s, breath);
+
+        // Активные ключи текущей фразы
+        const active = this.activeKeys(s, hours, minutes);
+
+        // Плавное разгорание/затухание каждого слова
+        const k = Math.min(1, s.dt * 6);
+        for (let i = 0; i < s.placements.length; i++) {
+            const target = active[i] ? 1 : 0;
+            s.alphas[i] += (target - s.alphas[i]) * k;
+        }
+
+        this.drawGrid(s, breath);
+        this.drawDust(s, breath);
+
+        // Дата мелко под доской
+        const df = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', day: 'numeric', month: 'long' });
+        let dateText = df.format(now);
+        dateText = dateText.charAt(0).toUpperCase() + dateText.slice(1);
+        ctx.font = '400 ' + (s.cell * 0.36).toFixed(1) + 'px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(226,186,126,' + (0.22 + 0.10 * breath).toFixed(3) + ')';
+        ctx.fillText(dateText, w * 0.5, s.gridY + s.gridH + s.cell * 1.15);
+
+        SS.vignette(ctx, w, h, 0.62);
+    },
+
+    /** Массив флагов: какие размещения светятся в эту минуту. */
+    activeKeys(s, hours, minutes) {
+        const flags = new Uint8Array(s.placements.length);
+        const mark = (key) => {
+            const idx = s.byKey[key];
+            if (idx !== undefined) flags[idx] = 1;
+        };
+
+        mark('prefix');
+
+        // Час
+        const hh = hours === 0 ? 12 : hours;
+        mark('h' + hh);
+        mark('hp' + this.pluralForm(hh));
+
+        // Минуты
+        if (minutes > 0) {
+            if (minutes <= 9) {
+                mark('u' + minutes);
+            } else if (minutes <= 19) {
+                // 10 — это ДЕСЯТЬ из блока часов, 11–12 — тоже оттуда
+                const map = { 10: 'h10', 11: 'h11', 12: 'h12' };
+                mark(map[minutes] || 'm' + minutes);
+            } else if (minutes >= 20) {
+                mark('t' + Math.floor(minutes / 10));
+                const rem = minutes % 10;
+                if (rem > 0) mark('u' + rem);
+            }
+            mark('mp' + this.pluralForm(minutes));
+        }
+        return flags;
+    },
+
+    /** 1 → форма «один», 2–4 → «два», остальное → «пять». Возвращает 1|2|3. */
+    pluralForm(n) {
+        const a = Math.abs(n) % 100;
+        const b = a % 10;
+        if (a > 10 && a < 20) return 3;
+        if (b === 1) return 1;
+        if (b >= 2 && b <= 4) return 2;
+        return 3;
+    },
+
+    /* ------------------------------------------------------------------ */
+    /* Отрисовка                                                           */
+    /* ------------------------------------------------------------------ */
+
+    drawBackground(s, breath) {
+        const { ctx, w, h, t } = s;
+
+        const bg = ctx.createRadialGradient(w * 0.5, h * 0.42, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.82);
+        bg.addColorStop(0, '#241d14');
+        bg.addColorStop(0.36, '#1a150f');
+        bg.addColorStop(0.70, '#100c09');
+        bg.addColorStop(1, '#050404');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Тёпло-холодная туманность: перетекает медленно, ломает плоскость
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.72 + 0.14 * breath;
+        const ox = Math.sin(t * 0.019) * w * 0.05;
+        const oy = Math.cos(t * 0.015) * h * 0.04;
+        ctx.drawImage(s.grain, ox - w * 0.02, oy - h * 0.02, w * 1.04, h * 1.04);
+
+        // Дышащий ореол за доской
+        const cx = w * (0.5 + 0.03 * Math.sin(t * 0.058));
+        const cy = h * (0.47 + 0.025 * Math.cos(t * 0.049));
+        SS.glow(ctx, cx, cy, Math.max(w, h) * 0.60, 'rgba(158,100,30,1)', 0.15 + 0.05 * breath);
+        // Холодный контрпункт в углу — третья краска палитры
+        SS.glow(ctx, w * 0.14, h * 0.90, Math.max(w, h) * 0.34, 'rgba(72,58,140,1)', 0.11);
+
+        // Дизеринг поверх
+        ctx.globalAlpha = 0.10;
+        ctx.drawImage(s.dither, 0, 0, w, h);
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    },
+
+    /** Вся сетка: тусклые буквы, свечение активных, поверх — резкие активные. */
+    drawGrid(s, breath) {
+        const { ctx, w, h } = s;
+        const cell = s.cell;
+        const fs = s.fontSize;
+        const font = '600 ' + fs.toFixed(1) + 'px ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace';
+
+        // --- 1. Тусклые буквы ---
+        ctx.font = font;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const dimA = 0.115 + 0.03 * breath;
+        for (let r = 0; r < s.rows.length; r++) {
+            const row = s.rows[r];
+            const y = s.gridY + (r + 0.5) * cell;
+            for (let c = 0; c < s.cols; c++) {
+                const pi = row.place[c];
+                // буквы активных слов рисуются ниже, ярко
+                if (pi >= 0 && s.alphas[pi] > 0.55) continue;
+                ctx.fillStyle = 'rgba(214,176,124,' + dimA.toFixed(3) + ')';
+                ctx.fillText(row.chars[c], s.gridX + (c + 0.5) * cell, y);
+            }
+        }
+
+        // --- 2. Свечение активных на половинном слое ---
+        const gc = s.glowCtx;
+        gc.clearRect(0, 0, s.glowW, s.glowH);
+        gc.save();
+        gc.scale(0.5, 0.5);
+        gc.font = font;
+        gc.textAlign = 'center';
+        gc.textBaseline = 'middle';
+        for (let pi = 0; pi < s.placements.length; pi++) {
+            const a = s.alphas[pi];
+            if (a < 0.01) continue;
+            const p = s.placements[pi];
+            const y = s.gridY + (p.row + 0.5) * cell;
+            gc.fillStyle = 'rgba(255,180,86,' + a.toFixed(3) + ')';
+            for (let c = 0; c < p.len; c++) {
+                gc.fillText(p.text[c], s.gridX + (p.start + c + 0.5) * cell, y);
+            }
+        }
+        gc.restore();
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(' + Math.round(16 * s.quality).toFixed(0) + 'px)';
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(s.glowCv, 0, 0, w, h);
+        ctx.filter = 'blur(' + Math.round(5 * s.quality).toFixed(0) + 'px)';
+        ctx.globalAlpha = 0.42;
+        ctx.drawImage(s.glowCv, 0, 0, w, h);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        // --- 3. Резкие буквы активных слов ---
+        ctx.font = font;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let pi = 0; pi < s.placements.length; pi++) {
+            const a = s.alphas[pi];
+            if (a < 0.01) continue;
+            const p = s.placements[pi];
+            const y = s.gridY + (p.row + 0.5) * cell;
+            // от тёплого янтаря к почти белому по мере разгорания
+            const l = 0.62 + 0.30 * a;
+            ctx.fillStyle = 'rgba(255,' + Math.round(196 + 40 * a) + ',' + Math.round(120 + 80 * a) + ',' + l.toFixed(3) + ')';
+            for (let c = 0; c < p.len; c++) {
+                ctx.fillText(p.text[c], s.gridX + (p.start + c + 0.5) * cell, y);
+            }
+        }
+    },
+
+    drawDust(s, breath) {
+        const { ctx, w, h, t, dt } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.dust.length; i++) {
+            const d = s.dust[i];
+            d.y -= d.speed * dt;
+            d.x += Math.sin(t * 0.3 + d.phase) * 5 * dt;
+            if (d.y < -8) {
+                d.y = h + 8;
+                d.x = s.random() * w;
+            }
+            const a = 0.06 + 0.11 * (0.5 + 0.5 * Math.sin(t * 0.65 + d.phase));
+            ctx.fillStyle = 'rgba(255,206,140,' + (a * (0.6 + 0.4 * breath)).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(d.x, d.y, d.r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    }
+});

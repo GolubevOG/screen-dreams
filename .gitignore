@@ -7,3 +7,7 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Node
+node_modules/
+npm-debug.log*

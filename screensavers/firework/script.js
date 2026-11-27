@@ -1,146 +1,893 @@
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+/* Firework — залпы над ночным городом у воды.
+ *
+ * Слои (сзади вперёд):
+ *   1. небо с градиентом, звёзды, дымка у горизонта
+ *   2. подсветка фона от взрывов (аддитивные пятна света)
+ *   3. силуэт города с окнами
+ *   4. вода: градиент по глубине, блики, отражение залпов полосами с рябью
+ *   5. дым от разрывов (медленно всплывает, расширяется)
+ *   6. сами частицы залпа и искры ракет — на offscreen-слое половинного
+ *      разрешения, поверх кадра и размытым слоем для гало
+ *
+ * Ракеты взлетают с кромки воды, тянут дрожащий хвост искр и на вершине
+ * разрываются одним из пяти типов: пион, хризантема, кольцо, палма, ива.
+ */
+SS.start({
+    title: 'Firework',
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resize);
-resize();
+    init(s) {
+        s.random = SS.rng(4711);
+        s.noise = SS.makeNoise(90210);
 
-const fireworks = [];
-const particles = [];
-const colors = ['#ff0066', '#00ff66', '#6600ff', '#ffff00', '#00ffff', '#ff6600', '#ff00ff'];
+        s.horizon = Math.round(s.h * 0.735);
+        s.scale = SS.clamp(Math.min(s.w, s.h) / 720, 0.55, 2);
 
-function hexToRgb(hex) {
-    const n = parseInt(hex.slice(1), 16);
-    return ((n >> 16) & 255) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255);
-}
+        // Все яркие объекты рисуются в половинном разрешении: дешевле и
+        // даёт естественное мягкое свечение при растяжении
+        s.fx = document.createElement('canvas');
+        s.fx.width = Math.max(2, Math.round(s.w * 0.5));
+        s.fx.height = Math.max(2, Math.round(s.h * 0.5));
+        s.fxCtx = s.fx.getContext('2d');
+        s.fxK = s.fx.width / s.w;
+        s.fxCtx.setTransform(s.fxK, 0, 0, s.fxK, 0, 0);
 
-class Firework {
-    constructor() {
-        this.x = Math.random() * canvas.width;
-        this.y = canvas.height;
-        this.targetY = 100 + Math.random() * (canvas.height * 0.4);
-        this.speed = 5 + Math.random() * 5;
-        this.color = colors[Math.floor(Math.random() * colors.length)];
-        this.rgb = hexToRgb(this.color);
-        this.trail = [];
-    }
+        s.particles = [];
+        s.rockets = [];
+        s.smoke = [];
+        s.flashes = [];
+        s.flash = 0;
+        s.spawnTimer = 0.5;
 
-    update() {
-        this.trail.push({ x: this.x, y: this.y });
-        if (this.trail.length > 10) this.trail.shift();
+        this.buildStars(s);
+        this.buildCity(s);
+        this.buildGlints(s);
+        this.buildClouds(s);
+        this.buildGrain(s);
 
-        this.y -= this.speed;
-
-        if (this.y <= this.targetY) {
-            this.explode();
-            return true;
+        // Сцена стартует «уже идущей»: несколько залпов в воздухе
+        for (let i = 0; i < 5; i++) {
+            const x = s.w * (0.14 + 0.72 * s.random());
+            const y = s.horizon * (0.24 + 0.26 * s.random());
+            this.spawnBurst(s, x, y, 0.30 + s.random() * 0.85);
         }
-        return false;
-    }
+        for (let i = 0; i < 3; i++) {
+            const r = this.launchRocket(s, true);
+            this.advanceRocket(s, r, 0.35 + s.random() * 0.75);
+        }
+    },
 
-    draw() {
-        this.trail.forEach((point, i) => {
-            ctx.beginPath();
-            ctx.arc(point.x, point.y, 2, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(${this.rgb}, ${i / this.trail.length})`;
-            ctx.fill();
+    /* ---------------------------------------------------------------- */
+    /* Предрасчёт статики                                                */
+    /* ---------------------------------------------------------------- */
+
+    buildStars(s) {
+        s.stars = [];
+        const count = Math.round((s.w * s.horizon) / 4200);
+        for (let i = 0; i < count; i++) {
+            s.stars.push({
+                x: s.random() * s.w,
+                y: s.random() * s.horizon * 0.82,
+                r: 0.3 + s.random() * 1.5,
+                phase: s.random() * SS.TAU,
+                speed: 0.5 + s.random() * 1.9
+            });
+        }
+    },
+
+    buildCity(s) {
+        const rnd = s.random;
+        const noise = s.noise;
+        s.buildings = [];
+        s.windows = [];
+
+        let x = -20;
+        while (x < s.w + 40) {
+            const bw = (30 + rnd() * 70) * s.scale;
+            const tall = noise.fbm(x * 0.0018 + 4.2, 7.7, 3, 2.1, 0.55);
+            const bh = (26 + Math.pow(tall, 1.5) * 190 + rnd() * 40) * s.scale;
+            const top = s.horizon - bh;
+            s.buildings.push({ x: x, w: bw, top: top });
+
+            // Окна: часть горит, часть подмигивает
+            const cols = Math.max(1, Math.floor(bw / (10 * s.scale)));
+            const rows = Math.max(1, Math.floor(bh / (13 * s.scale)));
+            for (let c = 0; c < cols; c++) {
+                for (let r = 0; r < rows; r++) {
+                    if (rnd() > 0.34) continue;
+                    s.windows.push({
+                        x: x + (c + 0.32) * (bw / cols),
+                        y: top + (r + 0.28) * (bh / rows),
+                        w: 2.2 * s.scale,
+                        h: 3.4 * s.scale,
+                        a: 0.3 + rnd() * 0.6,
+                        warm: rnd() > 0.24,
+                        phase: rnd() * SS.TAU,
+                        speed: 0.4 + rnd() * 2.2
+                    });
+                }
+            }
+            x += bw + (2 + rnd() * 6) * s.scale;
+        }
+    },
+
+    buildGlints(s) {
+        const rnd = s.random;
+        s.glints = [];
+        const n = Math.round(s.w / 5);
+        for (let i = 0; i < n; i++) {
+            s.glints.push({
+                x: rnd() * s.w,
+                y: s.horizon + 2 + Math.pow(rnd(), 1.35) * (s.h - s.horizon),
+                len: (8 + rnd() * 52) * s.scale,
+                phase: rnd() * SS.TAU,
+                speed: 0.5 + rnd() * 1.6,
+                base: 0.035 + rnd() * 0.11,
+                hue: 190 + rnd() * 50
+            });
+        }
+
+        // Длинные полосы ряби: двигаются волной, дают «тело» воде
+        s.ripples = [];
+        for (let i = 0; i < 70; i++) {
+            s.ripples.push({
+                y: s.horizon + 3 + Math.pow(rnd(), 1.2) * (s.h - s.horizon),
+                len: (60 + rnd() * 320) * s.scale,
+                phase: rnd() * SS.TAU,
+                speed: 0.25 + rnd() * 0.8,
+                a: 0.02 + rnd() * 0.05
+            });
+        }
+    },
+
+    /** Тучи: текстура считается один раз из fbm, потом ползёт по небу. */
+    buildClouds(s) {
+        const cw = 512;
+        const ch = 256;
+        const cv = document.createElement('canvas');
+        cv.width = cw;
+        cv.height = ch;
+        const g = cv.getContext('2d');
+        const img = g.createImageData(cw, ch);
+        const d = img.data;
+        const noise = SS.makeNoise(8801);
+
+        for (let y = 0; y < ch; y++) {
+            const ny = y / ch;
+            // Края текстуры гаснут, чтобы не было видно прямоугольника
+            const edgeY = SS.smoothstep(Math.min(ny, 1 - ny) * 5.5);
+            for (let x = 0; x < cw; x++) {
+                const nx = x / cw;
+                const edgeX = SS.smoothstep(Math.min(nx, 1 - nx) * 6.5);
+                const n = noise.fbm(nx * 3.6, ny * 2.6 + 5.5, 5, 2.15, 0.55);
+                const n2 = noise.fbm(nx * 9.0 + 2.2, ny * 6.4, 3, 2.3, 0.5);
+                let v = (n - 0.45) * 2.6 + (n2 - 0.5) * 0.6;
+                v = SS.clamp(v, 0, 1);
+                v = Math.pow(v, 1.45) * edgeX * edgeY;
+                const idx = (y * cw + x) * 4;
+                // Холодный синий с фиолетовым подтоном
+                d[idx] = 74 + v * 46 + n2 * 20;
+                d[idx + 1] = 92 + v * 36 + n2 * 10;
+                d[idx + 2] = 140 + v * 44 + n2 * 34;
+                d[idx + 3] = v * 205;
+            }
+        }
+        g.putImageData(img, 0, 0);
+        s.cloudTex = cv;
+    },
+
+    /** Зерно-дизеринг: снимает полосы на тёмных градиентах и оживляет кадр. */
+    buildGrain(s) {
+        const size = 256;
+        const cv = document.createElement('canvas');
+        cv.width = size;
+        cv.height = size;
+        const g = cv.getContext('2d');
+        const img = g.createImageData(size, size);
+        const d = img.data;
+        const rnd = SS.rng(20260101);
+        for (let i = 0; i < d.length; i += 4) {
+            // Разные каналы считаются независимо: тонкое цветное зерно.
+            // Диапазон симметричен вокруг 128, чтобы overlay не сдвигал яркость.
+            d[i] = 128 + (rnd() - 0.5) * 130;
+            d[i + 1] = 128 + (rnd() - 0.5) * 130;
+            d[i + 2] = 128 + (rnd() - 0.5) * 118;
+            d[i + 3] = 255;
+        }
+        g.putImageData(img, 0, 0);
+        s.grain = cv;
+    },
+
+    drawGrain(s, t) {
+        const { ctx, w, h } = s;
+        const g = s.grain;
+        const size = g.width;
+        // Сдвиг тайла каждый кадр — статичное зерно читается как грязь
+        const ox = (Math.sin(t * 91.7) * 0.5 + 0.5) * size;
+        const oy = (Math.cos(t * 63.1) * 0.5 + 0.5) * size;
+        ctx.save();
+        // overlay не поднимает среднюю яркость, но даёт сотни оттенков
+        ctx.globalCompositeOperation = 'overlay';
+        ctx.globalAlpha = 0.85;
+        ctx.translate(-ox, -oy);
+        ctx.fillStyle = ctx.createPattern(g, 'repeat');
+        ctx.fillRect(0, 0, w + size, h + size);
+        ctx.restore();
+    },
+
+    /* ---------------------------------------------------------------- */
+    /* Ракеты                                                            */
+    /* ---------------------------------------------------------------- */
+
+    launchRocket(s, anywhere) {
+        const rnd = s.random;
+        const startY = s.horizon - 4;
+        s.rockets.push({
+            x: 0, y: 0, vx: 0, vy: 0
         });
+        const r = s.rockets[s.rockets.length - 1];
 
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
-        ctx.fillStyle = this.color;
-        ctx.fill();
-    }
+        // Точка старта ближе к центру города, разлёт — по всему небу
+        r.x = s.w * (0.12 + rnd() * 0.76);
+        r.y = startY;
+        const targetY = s.horizon * (0.36 + rnd() * 0.26);
+        const grav = 260 * s.scale;
+        r.grav = grav;
+        r.vx = (rnd() - 0.5) * 46 * s.scale;
+        r.vy = -Math.sqrt(2 * grav * Math.max(30, startY - targetY));
 
-    explode() {
-        for (let i = 0; i < 80; i++) {
-            const angle = (i / 80) * Math.PI * 2;
-            const speed = 2 + Math.random() * 4;
-            particles.push(new Particle(this.x, this.y, angle, speed, this.rgb));
+        if (!anywhere) return r;
+
+        // Для предпрогрева поднимаем ракету на случайную высоту
+        r.y = startY - (startY - targetY) * (0.2 + rnd() * 0.55);
+        return r;
+    },
+
+    advanceRocket(s, r, time) {
+        const step = 1 / 60;
+        for (let t = 0; t < time; t += step) {
+            if (!this.stepRocket(s, r, step)) break;
         }
-    }
-}
+    },
 
-class Particle {
-    constructor(x, y, angle, speed, rgb) {
-        this.x = x;
-        this.y = y;
-        this.vx = Math.cos(angle) * speed;
-        this.vy = Math.sin(angle) * speed;
-        this.rgb = rgb;
-        this.alpha = 1;
-        this.decay = 0.01 + Math.random() * 0.02;
-        this.size = 2 + Math.random() * 2;
-    }
+    stepRocket(s, r, dt) {
+        r.vy += r.grav * dt;
+        r.x += r.vx * dt;
+        r.y += r.vy * dt;
+        return r.vy < -14;
+    },
 
-    update() {
-        this.x += this.vx;
-        this.y += this.vy;
-        this.vy += 0.05;
-        this.alpha -= this.decay;
-    }
+    /* ---------------------------------------------------------------- */
+    /* Взрывы                                                            */
+    /* ---------------------------------------------------------------- */
 
-    draw() {
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${this.rgb}, ${Math.max(this.alpha, 0)})`;
-        ctx.fill();
-    }
+    /** Создаёт залп и прокручивает его вперёд на age секунд. */
+    spawnBurst(s, x, y, age) {
+        const rnd = s.random;
+        const kinds = ['peony', 'chrysanthemum', 'ring', 'palm', 'willow'];
+        const kind = kinds[Math.floor(rnd() * kinds.length)];
+        // Палитра залпа: янтарь → маджента → ледяной голубой
+        const hues = [40, 46, 335, 200, 24, 348];
+        const hue = hues[Math.floor(rnd() * hues.length)] + (rnd() - 0.5) * 12;
 
-    isDead() {
-        return this.alpha <= 0;
-    }
-}
+        const R = (78 + rnd() * 96) * s.scale;   // желаемый радиус разлёта
+        const list = s.particles;
+        const q = s.quality;
 
-let lastSpawn = 0;
+        const push = (dx, dy, speedMul, life, size, extra) => {
+            const sp = speedMul;
+            list.push({
+                x: x,
+                y: y,
+                vx: dx * sp,
+                vy: dy * sp,
+                life: life,
+                life0: life,
+                grav: extra.grav,
+                drag: extra.drag,
+                hue: hue + (rnd() - 0.5) * extra.spread,
+                sat: 96 + rnd() * 4,
+                light: 58 + rnd() * 14,
+                size: size,
+                tail: extra.tail,
+                sparkle: extra.sparkle,
+                flick: rnd() * SS.TAU,
+                col: ''
+            });
+        };
 
-function draw(timestamp) {
-    if (timestamp - lastSpawn >= 800) {
-        fireworks.push(new Firework());
-        lastSpawn = timestamp;
-    }
-
-    ctx.fillStyle = 'rgba(10, 10, 26, 0.2)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    for (let i = fireworks.length - 1; i >= 0; i--) {
-        if (fireworks[i].update()) {
-            fireworks.splice(i, 1);
+        if (kind === 'peony' || kind === 'chrysanthemum') {
+            const crisp = kind === 'peony';
+            const n = Math.round((crisp ? 190 + rnd() * 110 : 230 + rnd() * 140) * q);
+            const base = {
+                grav: (crisp ? 190 : 150) * s.scale,
+                drag: crisp ? 1.95 : 1.25,
+                tail: crisp ? 0.020 : 0.036,
+                spread: crisp ? 26 : 40,
+                sparkle: !crisp
+            };
+            for (let i = 0; i < n; i++) {
+                // Равномерное распределение по сфере
+                const u = rnd() * 2 - 1;
+                const phi = rnd() * SS.TAU;
+                const rxy = Math.sqrt(1 - u * u);
+                const v = R * base.drag * (0.86 + rnd() * 0.26);
+                push(rxy * Math.cos(phi), u, v, 1.5 + rnd() * (crisp ? 0.5 : 1.1),
+                    (crisp ? 1.7 : 1.35) * s.scale, base);
+            }
+        } else if (kind === 'ring') {
+            const n = Math.round((170 + rnd() * 90) * q);
+            const rot = (rnd() - 0.5) * 0.5;
+            const tilt = 0.16 + rnd() * 0.16;
+            const cr = Math.cos(rot);
+            const sr = Math.sin(rot);
+            const base = {
+                grav: 170 * s.scale,
+                drag: 1.7,
+                tail: 0.026,
+                spread: 34,
+                sparkle: false
+            };
+            for (let i = 0; i < n; i++) {
+                const a = (i / n) * SS.TAU;
+                const ex = Math.cos(a);
+                const ey = Math.sin(a) * tilt;
+                const v = R * base.drag * 0.72 * (0.94 + rnd() * 0.12);
+                // Плоское кольцо поворачиваем в плоскости экрана
+                push(ex * cr - ey * sr, ex * sr + ey * cr, v,
+                    1.6 + rnd() * 0.6, 1.6 * s.scale, base);
+            }
+        } else if (kind === 'palm') {
+            const arms = 9 + Math.floor(rnd() * 6);
+            const base = {
+                grav: 235 * s.scale,
+                drag: 1.55,
+                tail: 0.032,
+                spread: 18,
+                sparkle: true
+            };
+            const perArm = Math.round((13 + rnd() * 6) * q);
+            for (let a = 0; a < arms; a++) {
+                const ang = (a / arms) * SS.TAU + rnd() * 0.18;
+                const dx = Math.cos(ang);
+                const dy = Math.sin(ang);
+                const v = R * base.drag * (0.9 + rnd() * 0.3);
+                for (let k = 0; k < perArm; k++) {
+                    const j = 0.05 + k * 0.02;
+                    push(dx + (rnd() - 0.5) * j * 2, dy + (rnd() - 0.5) * j * 2,
+                        v * (0.9 + rnd() * 0.25), 2.1 + rnd() * 0.9,
+                        1.5 * s.scale, base);
+                }
+            }
         } else {
-            fireworks[i].draw();
+            // Ива: медленные тяжёлые капли, долго висят и стекают вниз
+            const n = Math.round((190 + rnd() * 110) * q);
+            const base = {
+                grav: 330 * s.scale,
+                drag: 1.05,
+                tail: 0.058,
+                spread: 22,
+                sparkle: true
+            };
+            for (let i = 0; i < n; i++) {
+                const u = rnd() * 2 - 1;
+                const phi = rnd() * SS.TAU;
+                const rxy = Math.sqrt(1 - u * u);
+                const v = R * base.drag * (0.55 + rnd() * 0.5);
+                push(rxy * Math.cos(phi), u * 0.8 + 0.25, v,
+                    2.6 + rnd() * 1.1, 1.45 * s.scale, base);
+            }
         }
-    }
 
-    for (let i = particles.length - 1; i >= 0; i--) {
-        particles[i].update();
-        particles[i].draw();
-        if (particles[i].isDead()) {
-            particles.splice(i, 1);
+        // Свет и дым от разрыва
+        s.flashes.push({ x: x, y: y, life: 1.0, life0: 1.0, hue: hue });
+        s.flash = Math.min(1, s.flash + 0.55);
+        for (let i = 0; i < 7; i++) {
+            s.smoke.push({
+                x: x + (rnd() - 0.5) * 40 * s.scale,
+                y: y + (rnd() - 0.5) * 40 * s.scale,
+                r: (18 + rnd() * 26) * s.scale,
+                vr: (16 + rnd() * 26) * s.scale,
+                vx: (rnd() - 0.5) * 9 * s.scale,
+                vy: -(3 + rnd() * 9) * s.scale,
+                life: 4 + rnd() * 4,
+                life0: 4 + rnd() * 4
+            });
         }
-    }
 
-    requestAnimationFrame(draw);
-}
-
-draw(0);
-
-function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-    } else {
-        document.exitFullscreen();
-    }
-}
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            window.location.href = '../../index.html';
+        // Прокрутка вперёд для предпрогрева
+        if (age > 0) {
+            const step = 1 / 60;
+            for (let t = 0; t < age; t += step) {
+                for (let i = list.length - 1; i >= 0; i--) {
+                    const p = list[i];
+                    this.stepParticle(p, step);
+                }
+                for (let i = s.flashes.length - 1; i >= 0; i--) s.flashes[i].life -= step;
+                for (let i = s.smoke.length - 1; i >= 0; i--) {
+                    const sm = s.smoke[i];
+                    sm.life -= step;
+                    sm.r += sm.vr * step;
+                    sm.x += sm.vx * step;
+                    sm.y += sm.vy * step;
+                }
+            }
+            s.particles = list.filter((p) => p.life > 0);
         }
+    },
+
+    stepParticle(p, dt) {
+        p.vy += p.grav * dt;
+        const f = Math.exp(-p.drag * dt);
+        p.vx *= f;
+        p.vy *= f;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+    },
+
+    /* ---------------------------------------------------------------- */
+    /* Кадр                                                              */
+    /* ---------------------------------------------------------------- */
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+        const horizon = s.horizon;
+        const breath = 0.5 + 0.5 * Math.sin(t * 0.24);
+
+        this.update(s);
+
+        /* 1. Небо */
+        const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+        sky.addColorStop(0, '#05060f');
+        sky.addColorStop(0.22, '#08101f');
+        sky.addColorStop(0.46, '#0b1a2c');
+        sky.addColorStop(0.66, '#0f2136');
+        sky.addColorStop(0.84, '#152a3e');
+        sky.addColorStop(1, '#1c2f45');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, horizon + 1);
+
+        // Цветные пятна в небе — небо не должно быть одним синим полем
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const neb = 0.5 + 0.5 * Math.sin(t * 0.11);
+        SS.glow(ctx, w * 0.24, horizon * 0.30, w * 0.42, 'rgba(46,52,120,0.5)', 0.16 + 0.05 * neb);
+        SS.glow(ctx, w * 0.78, horizon * 0.52, w * 0.36, 'rgba(30,86,110,0.5)', 0.14 + 0.05 * (1 - neb));
+        SS.glow(ctx, w * 0.52, horizon * 0.86, w * 0.55, 'rgba(96,64,120,0.4)', 0.10);
+        ctx.restore();
+
+        // Дымка у горизонта — тёплая, от города
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const haze = ctx.createLinearGradient(0, horizon - h * 0.26, 0, horizon);
+        haze.addColorStop(0, 'rgba(40,70,110,0)');
+        haze.addColorStop(1, 'rgba(72,96,132,' + (0.13 + 0.05 * breath).toFixed(3) + ')');
+        ctx.fillStyle = haze;
+        ctx.fillRect(0, horizon - h * 0.26, w, h * 0.26);
+        ctx.restore();
+
+        /* Звёзды */
+        ctx.save();
+        for (let i = 0; i < s.stars.length; i++) {
+            const st = s.stars[i];
+            const tw = 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(t * st.speed + st.phase));
+            ctx.fillStyle = 'rgba(215,230,255,' + (tw * 0.8).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(st.x, st.y, st.r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        /* Тучи — два слоя с разной скоростью, для параллакса */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const span = s.w * 1.9;
+        const drift = (t * 7 * s.scale) % span;
+        ctx.globalAlpha = 0.5;
+        ctx.drawImage(s.cloudTex, -drift, horizon * 0.10, span, horizon * 0.62);
+        ctx.drawImage(s.cloudTex, span - drift, horizon * 0.10, span, horizon * 0.62);
+        ctx.globalAlpha = 0.34;
+        const drift2 = (t * 12 * s.scale) % span;
+        ctx.drawImage(s.cloudTex, -drift2, horizon * 0.34, span, horizon * 0.5);
+        ctx.drawImage(s.cloudTex, span - drift2, horizon * 0.34, span, horizon * 0.5);
+        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        /* 2. Свет взрывов на фоне — до города, чтобы силуэт читался */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.flashes.length; i++) {
+            const f = s.flashes[i];
+            const a = f.life / f.life0;
+            if (a <= 0) continue;
+            SS.glow(ctx, f.x, f.y, h * (0.35 + 0.25 * a),
+                SS.hsl(f.hue, 90, 62, 0.55), 0.30 * a * a);
+            SS.glow(ctx, f.x, f.y + h * 0.12, h * 0.42,
+                'rgba(120,160,255,0.4)', 0.06 * a);
+        }
+        ctx.restore();
+
+        /* 3. Город */
+        this.drawCity(s, breath);
+
+        /* 4. Вода */
+        this.drawWater(s, t, breath);
+
+        /* 5. Дым */
+        this.drawSmoke(s);
+
+        /* 6. Частицы на offscreen-слое */
+        this.renderFx(s, t);
+
+        /* 7. Отражение залпов в воде */
+        this.drawReflection(s, t);
+
+        /* 8. Сами частицы и их гало */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Мягкое широкое гало
+        ctx.filter = 'blur(' + Math.round(16 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.50;
+        ctx.drawImage(s.fx, 0, 0, s.fx.width, s.fx.height, 0, 0, w, h);
+
+        // Умеренное свечение
+        ctx.filter = 'blur(' + Math.round(5 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.75;
+        ctx.drawImage(s.fx, 0, 0, s.fx.width, s.fx.height, 0, 0, w, h);
+
+        // Чёткие точки поверх
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.drawImage(s.fx, 0, 0, s.fx.width, s.fx.height, 0, 0, w, h);
+        ctx.restore();
+
+        /* 9. Общая вспышка */
+        if (s.flash > 0.01) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.fillStyle = 'rgba(150,170,220,' + (s.flash * 0.10).toFixed(3) + ')';
+            ctx.fillRect(0, 0, w, h);
+            ctx.restore();
+        }
+
+        /* 10. Смахивающая полоса дымки для «дыхания» */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const bandY = horizon - h * 0.20 + Math.sin(t * 0.18) * h * 0.03;
+        const band = ctx.createLinearGradient(0, bandY - h * 0.09, 0, bandY + h * 0.09);
+        band.addColorStop(0, 'rgba(90,120,200,0)');
+        band.addColorStop(0.5, 'rgba(90,120,200,0.035)');
+        band.addColorStop(1, 'rgba(90,120,200,0)');
+        ctx.fillStyle = band;
+        ctx.fillRect(0, bandY - h * 0.09, w, h * 0.18);
+        ctx.restore();
+
+        SS.vignette(ctx, w, h, 0.88);
+        this.drawGrain(s, t);
+    },
+
+    update(s) {
+        const { dt } = s;
+
+        // Новые ракеты: залпы идут потоком
+        s.spawnTimer -= dt;
+        if (s.spawnTimer <= 0) {
+            s.spawnTimer = 1.0 + s.random() * 1.1;
+            const n = s.random() > 0.72 ? 2 : 1;
+            for (let i = 0; i < n; i++) this.launchRocket(s, false);
+        }
+
+        // Ракеты
+        for (let i = s.rockets.length - 1; i >= 0; i--) {
+            const r = s.rockets[i];
+            if (!this.stepRocket(s, r, dt)) {
+                this.spawnBurst(s, r.x, r.y, 0);
+                s.rockets.splice(i, 1);
+                continue;
+            }
+            // Дрожащий хвост искр
+            const emit = s.random() > 0.35 ? 2 : 1;
+            for (let k = 0; k < emit; k++) {
+                const life = 0.22 + s.random() * 0.4;
+                s.particles.push({
+                    x: r.x + (s.random() - 0.5) * 4,
+                    y: r.y + 2 + s.random() * 3,
+                    vx: (s.random() - 0.5) * 46 * s.scale,
+                    vy: 22 + s.random() * 40 * s.scale,
+                    life: life,
+                    life0: life,
+                    grav: 130 * s.scale,
+                    drag: 0.6,
+                    hue: 30 + s.random() * 20,
+                    sat: 96,
+                    light: 66,
+                    size: 1.1 * s.scale,
+                    tail: 0.012,
+                    sparkle: false,
+                    flick: 0,
+                    col: ''
+                });
+            }
+        }
+
+        // Частицы
+        const list = s.particles;
+        for (let i = list.length - 1; i >= 0; i--) {
+            const p = list[i];
+            this.stepParticle(p, dt);
+            if (p.life <= 0) list.splice(i, 1);
+        }
+
+        // Дым
+        for (let i = s.smoke.length - 1; i >= 0; i--) {
+            const sm = s.smoke[i];
+            sm.life -= dt;
+            if (sm.life <= 0) { s.smoke.splice(i, 1); continue; }
+            sm.r += sm.vr * dt;
+            sm.x += sm.vx * dt;
+            sm.y += sm.vy * dt;
+            sm.vx += Math.sin(s.t * 0.5 + i) * 1.2 * dt;
+        }
+
+        // Вспышки
+        for (let i = s.flashes.length - 1; i >= 0; i--) {
+            s.flashes[i].life -= dt * 1.5;
+            if (s.flashes[i].life <= 0) s.flashes.splice(i, 1);
+        }
+        s.flash *= Math.exp(-dt * 4.5);
+    },
+
+    drawCity(s, breath) {
+        const { ctx, w } = s;
+
+        for (let i = 0; i < s.buildings.length; i++) {
+            const b = s.buildings[i];
+            const g = ctx.createLinearGradient(0, b.top, 0, s.horizon);
+            g.addColorStop(0, '#0a1420');
+            g.addColorStop(1, '#03080e');
+            ctx.fillStyle = g;
+            ctx.fillRect(b.x, b.top, b.w, s.horizon - b.top + 1);
+        }
+
+        // Кромка города чуть светлее — подсвечена снизу
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.buildings.length; i++) {
+            const b = s.buildings[i];
+            ctx.fillStyle = 'rgba(90,120,170,' + (0.05 + 0.03 * breath).toFixed(3) + ')';
+            ctx.fillRect(b.x, b.top, b.w, 1.2);
+        }
+        ctx.restore();
+
+        // Окна
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.windows.length; i++) {
+            const win = s.windows[i];
+            const tw = 0.65 + 0.35 * Math.sin(s.t * win.speed + win.phase);
+            ctx.fillStyle = win.warm
+                ? 'rgba(255,205,130,' + (win.a * tw * 0.85).toFixed(3) + ')'
+                : 'rgba(180,220,255,' + (win.a * tw * 0.55).toFixed(3) + ')';
+            ctx.fillRect(win.x, win.y, win.w, win.h);
+        }
+        ctx.restore();
+    },
+
+    drawWater(s, t, breath) {
+        const { ctx, w, h, horizon } = s;
+        const waterH = h - horizon;
+
+        const water = ctx.createLinearGradient(0, horizon, 0, h);
+        water.addColorStop(0, '#123049');
+        water.addColorStop(0.10, '#0c2136');
+        water.addColorStop(0.34, '#061626');
+        water.addColorStop(0.70, '#030c15');
+        water.addColorStop(1, '#01060c');
+        ctx.fillStyle = water;
+        ctx.fillRect(0, horizon, w, waterH + 1);
+
+        // Дорожка света от города у самой кромки
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const glowLine = ctx.createLinearGradient(0, horizon, 0, horizon + waterH * 0.30);
+        glowLine.addColorStop(0, 'rgba(255,190,120,' + (0.22 + 0.05 * breath).toFixed(3) + ')');
+        glowLine.addColorStop(0.25, 'rgba(190,150,110,' + (0.08 + 0.02 * breath).toFixed(3) + ')');
+        glowLine.addColorStop(1, 'rgba(120,90,60,0)');
+        ctx.fillStyle = glowLine;
+        ctx.fillRect(0, horizon, w, waterH * 0.30);
+
+        // Медленные цветовые пятна на воде: синева слева, фиолет справа,
+        // они же дают плавные переходы оттенка вместо ровной заливки
+        const ph = t * 0.13;
+        SS.glow(ctx, w * (0.30 + 0.06 * Math.sin(ph)), horizon + waterH * 0.55,
+            w * 0.55, 'rgba(60,110,190,0.55)', 0.10 + 0.03 * breath);
+        SS.glow(ctx, w * (0.72 + 0.06 * Math.sin(ph + 2.1)), horizon + waterH * 0.72,
+            w * 0.45, 'rgba(96,68,160,0.55)', 0.08 + 0.03 * (1 - breath));
+        SS.glow(ctx, w * 0.5, horizon + waterH * 0.98,
+            w * 0.6, 'rgba(30,90,120,0.5)', 0.10);
+
+        // Блики-штрихи
+        for (let i = 0; i < s.glints.length; i++) {
+            const g = s.glints[i];
+            const a = g.base * (0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * g.speed + g.phase)));
+            const depth = (g.y - horizon) / waterH;
+            ctx.fillStyle = 'hsla(' + g.hue.toFixed(0) + ',70%,72%,' + a.toFixed(3) + ')';
+            ctx.fillRect(g.x, g.y, g.len * (0.5 + depth * 0.9), 1);
+        }
+
+        // Полосы ряби
+        for (let i = 0; i < s.ripples.length; i++) {
+            const rp = s.ripples[i];
+            const depth = (rp.y - horizon) / waterH;
+            const a = rp.a * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * rp.speed + rp.phase)));
+            const x = (Math.sin(t * rp.speed * 0.4 + rp.phase) * 0.5 + 0.5) * (w - rp.len);
+            const grad = ctx.createLinearGradient(x, 0, x + rp.len, 0);
+            grad.addColorStop(0, 'rgba(150,195,240,0)');
+            grad.addColorStop(0.4, 'rgba(150,195,240,' + a.toFixed(3) + ')');
+            grad.addColorStop(0.6, 'rgba(150,195,240,' + a.toFixed(3) + ')');
+            grad.addColorStop(1, 'rgba(150,195,240,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(x, rp.y, rp.len, 1 + depth * 2.2);
+        }
+
+        // Отражения окон города: короткие дрожащие штрихи под городом
+        for (let i = 0; i < s.windows.length; i += 14) {
+            const win = s.windows[i];
+            const depth = 0.02 + ((i * 37) % 100) / 100 * 0.10;
+            const y = horizon + depth * waterH;
+            const wob = Math.sin(t * 1.1 + i * 0.7) * 3 * s.scale;
+            const a = 0.055 * (0.4 + 0.6 * (0.5 + 0.5 * Math.sin(t * win.speed * 0.6 + win.phase)));
+            ctx.fillStyle = win.warm
+                ? 'rgba(255,195,125,' + a.toFixed(3) + ')'
+                : 'rgba(170,210,255,' + (a * 0.7).toFixed(3) + ')';
+            ctx.fillRect(win.x + wob, y, win.w * 0.9, 2 + depth * waterH * 0.35);
+        }
+        ctx.restore();
+
+        // Кромка воды
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const edge = ctx.createLinearGradient(0, horizon - 2, 0, horizon + 3);
+        edge.addColorStop(0, 'rgba(120,170,230,0)');
+        edge.addColorStop(0.5, 'rgba(170,205,245,' + (0.22 + 0.06 * breath).toFixed(3) + ')');
+        edge.addColorStop(1, 'rgba(120,170,230,0)');
+        ctx.fillStyle = edge;
+        ctx.fillRect(0, horizon - 2, w, 5);
+        ctx.restore();
+    },
+
+    drawSmoke(s) {
+        const { ctx } = s;
+        ctx.save();
+        for (let i = 0; i < s.smoke.length; i++) {
+            const sm = s.smoke[i];
+            const a = Math.sin((sm.life / sm.life0) * Math.PI) * 0.13;
+            if (a < 0.005) continue;
+            const g = ctx.createRadialGradient(sm.x, sm.y, 0, sm.x, sm.y, sm.r);
+            g.addColorStop(0, 'rgba(38,46,66,' + a.toFixed(3) + ')');
+            g.addColorStop(0.6, 'rgba(26,32,48,' + (a * 0.5).toFixed(3) + ')');
+            g.addColorStop(1, 'rgba(18,22,34,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(sm.x, sm.y, sm.r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    renderFx(s, t) {
+        const fx = s.fxCtx;
+        const horizon = s.horizon;
+        fx.clearRect(0, 0, s.w, s.h);
+        fx.globalCompositeOperation = 'lighter';
+
+        const list = s.particles;
+        for (let i = 0; i < list.length; i++) {
+            const p = list[i];
+            if (p.y > horizon + 2) continue;
+            const rel = p.life / p.life0;
+            let a = Math.pow(rel, 0.85);
+            if (p.sparkle) {
+                // Мерцание «звёздочек» — ближе к концу жизни частица мигает
+                a *= 0.55 + 0.45 * Math.sin(t * 22 + p.flick);
+            }
+            if (a < 0.012) continue;
+
+            fx.globalAlpha = a > 1 ? 1 : a;
+            fx.strokeStyle = p.col ||
+                (p.col = 'hsl(' + p.hue.toFixed(0) + ',' + p.sat.toFixed(0) + '%,' + p.light.toFixed(0) + '%)');
+            fx.lineWidth = p.size * (0.55 + 0.7 * rel);
+            fx.lineCap = 'round';
+            fx.beginPath();
+            fx.moveTo(p.x - p.vx * p.tail, p.y - p.vy * p.tail);
+            fx.lineTo(p.x, p.y);
+            fx.stroke();
+
+            // Голова — короткий яркий штрих поверх
+            if (p.size > 1.4) {
+                fx.globalAlpha = Math.min(1, a * 1.3);
+                fx.strokeStyle = '#fff8e8';
+                fx.lineWidth = p.size * 0.55;
+                fx.beginPath();
+                fx.moveTo(p.x - p.vx * p.tail * 0.35, p.y - p.vy * p.tail * 0.35);
+                fx.lineTo(p.x, p.y);
+                fx.stroke();
+            }
+        }
+
+        // Ракеты: яркая точка с хвостом
+        for (let i = 0; i < s.rockets.length; i++) {
+            const r = s.rockets[i];
+            fx.globalAlpha = 1;
+            fx.strokeStyle = 'rgba(255,214,150,0.95)';
+            fx.lineWidth = 2.2 * s.scale;
+            fx.lineCap = 'round';
+            fx.beginPath();
+            fx.moveTo(r.x - r.vx * 0.03, r.y - r.vy * 0.03);
+            fx.lineTo(r.x, r.y);
+            fx.stroke();
+            fx.fillStyle = '#fffdf2';
+            fx.beginPath();
+            fx.arc(r.x, r.y, 1.9 * s.scale, 0, SS.TAU);
+            fx.fill();
+        }
+
+        fx.globalAlpha = 1;
+        fx.globalCompositeOperation = 'source-over';
+    },
+
+    drawReflection(s, t) {
+        const { ctx, w, h, horizon } = s;
+        const waterH = h - horizon;
+        const fxHorizon = horizon * s.fxK;
+        const strips = 44;
+        // Берём полосу неба над горизонтом и растягиваем её на воду:
+        // отражение должно занимать всю воду, а не только верхнюю треть
+        const srcSpan = fxHorizon * 0.80;
+        const srcStep = srcSpan / strips;
+        const dstSpan = waterH * 0.94;
+        const dstStep = dstSpan / strips;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(' + Math.round(1.6 * s.quality) + 'px)';
+
+        for (let i = 0; i < strips; i++) {
+            const p = i / strips;
+            const srcBottom = fxHorizon - srcStep * i;
+            const srcTop = srcBottom - srcStep;
+            if (srcBottom <= 0) break;
+            const dstY = horizon + p * dstSpan;
+            const sway = Math.sin(t * 1.6 + p * 8.5) * (1 + p * 9) * s.scale;
+            const alpha = 1.05 * Math.pow(1 - p, 0.85);
+            if (alpha < 0.01) continue;
+            ctx.globalAlpha = alpha > 1 ? 1 : alpha;
+            ctx.drawImage(
+                s.fx,
+                0, Math.max(0, srcTop), s.fx.width, Math.max(1, srcBottom - Math.max(0, srcTop)),
+                sway, dstY, w, dstStep + 1.2
+            );
+        }
+
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        // Крупные вспышки дают на воде размытое пятно цвета залпа
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.flashes.length; i++) {
+            const f = s.flashes[i];
+            const a = SS.clamp(f.life / f.life0, 0, 1);
+            if (a <= 0.05) continue;
+            const py = horizon + (horizon - f.y) * 0.16;
+            ctx.save();
+            ctx.translate(f.x, py);
+            ctx.scale(1.0, 0.35);
+            SS.glow(ctx, 0, 0, w * 0.10, SS.hsl(f.hue, 92, 62, 0.5), 0.30 * a * a);
+            ctx.restore();
+        }
+        ctx.restore();
     }
 });

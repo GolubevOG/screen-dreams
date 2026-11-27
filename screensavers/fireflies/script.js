@@ -1,94 +1,709 @@
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+/* Fireflies — светлячки над лесной поляной в июльскую ночь.
+ *
+ * Прежняя версия — 50 точек в прямоугольнике, которые отражались от
+ * стенок экрана. Отскок от невидимой стены выдаёт искусственность
+ * мгновенно: живое насекомое так не летает.
+ *
+ * Здесь светлячок — не точка, а поведение.
+ *
+ * Полёт. Светлячок идёт по полю шума: направление его движения берётся
+ * из плавного двумерного шума, поэтому траектория не повторяется и не
+ * распадается на прямые. Скорость непостоянна — он то зависает, то
+ * перелетает. Никаких отскоков: у поляны есть мягкий центр, к которому
+ * его тянет, и потому он сам возвращается, облетая край.
+ *
+ * Свечение. Светлячок вспыхивает не по синусоиде, а импульсами: тьма,
+ * короткий подъём, яркая вспышка, медленное затухание. Именно так
+ * работает его лампирида: пигмент окисляется рывком. Синусоида даёт
+ * «дыхание», а нужен «мигнул».
+ *
+ * Цвет. Не жёлтый светофор, а холодный зеленовато-лаймовый в тени и
+ * тёплый в ядре вспышки. Ядро почти белое — там свет максимальной
+ * плотности.
+ *
+ * Сцена: мокрая трава с росой, стволы на разной глубине, звёзды в
+ * прогалине. Каждый светлячок освещает крошечный пятачок вокруг себя —
+ * поэтому он виден, а не просто висит в воздухе.
+ */
+SS.start({
+    title: 'Fireflies',
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resize);
-resize();
+    init(s) {
+        s.rnd = SS.rng(2718);
+        s.noise = SS.makeNoise(1618);
+        this.layout(s);
+    },
 
-const fireflies = [];
+    layout(s) {
+        const { w, h } = s;
+        const r = s.rnd;
 
-class Firefly {
-    constructor() {
-        this.x = Math.random() * canvas.width;
-        this.y = Math.random() * canvas.height;
-        this.size = 2 + Math.random() * 3;
-        this.speedX = (Math.random() - 0.5) * 0.5;
-        this.speedY = (Math.random() - 0.5) * 0.5;
-        this.glow = Math.random() * Math.PI * 2;
-        this.glowSpeed = 0.02 + Math.random() * 0.03;
+        s.groundY = h * 0.735;
 
-        this.gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, this.size * 4);
-        this.gradient.addColorStop(0, 'rgba(255, 255, 100, 0.8)');
-        this.gradient.addColorStop(0.5, 'rgba(255, 255, 0, 0.3)');
-        this.gradient.addColorStop(1, 'transparent');
-    }
+        /* --- Светлячки ---
+         * depth 0 далеко, 1 близко. Дальние мельче, тусклее и медленнее:
+         * воздушная перспектива и в этом кадре. */
+        s.bugs = [];
+        for (let i = 0; i < 58; i++) {
+            const depth = Math.pow(r(), 0.85);
+            s.bugs.push({
+                x: r() * w,
+                y: h * (0.28 + r() * 0.62),
+                depth: depth,
+                /* Скорость в пикселях в секунду: ближний быстрее */
+                speed: 10 + depth * 38,
+                /* Направление — угол, который ведёт шумовое поле */
+                ang: r() * SS.TAU,
+                /* Свой сдвиг в поле шума: у каждого свой коридор */
+                seed: r() * 200,
+                size: 1.1 + depth * 2.6,
+                /* Фаза вспышки и её период. Периоды несоизмеримы —
+                 * светлячки не мигают в такт, как гирлянда. */
+                flashPh: r(),
+                flashSp: 0.14 + r() * 0.34,
+                /* Часть светлячков «спит» в кадре — это естественно.
+                 * Слишком много спящих оставляло кадр пустым. */
+                asleep: r() < 0.10,
+                hue: 74 + r() * 28,
+                /* Насколько близко к центру поляны он держится */
+                pull: 0.3 + r() * 0.7
+            });
+        }
 
-    update() {
-        this.x += this.speedX;
-        this.y += this.speedY;
-        this.glow += this.glowSpeed;
+        /* --- Лес ---
+         *
+         * Хвойная стена: перекрывающиеся треугольники разной высоты.
+         * Низкие частоты шума задают рельеф всей стены (настоящий лес
+         * редко стоит ровно), высокие — отдельные ели.
+         *
+         * Треугольник, а не купол: у ели прямые ветви. Купола давали
+         * силуэт, похожий на воздушные шары или холмы. */
+        s.trunks = [];
+        s.conifers = [];
+        {
+            let cx = -w * 0.04;
+            let i = 0;
+            while (cx < w * 1.05) {
+                /* Ширина ели: от мелкой до крупной, но в разумных
+                 * пределах — иначе одна ель съедает полкадра */
+                const bw = w * (0.046 + r() * 0.070);
+                /* Высота: медленная волна рельефа + случайный разброс.
+                 * Так лес идёт уступами, а не по линейке. */
+                const swell = s.noise(cx / w * 4.2 + 2.1, 1.7);
+                const local = s.noise(cx / w * 13.0 + 7.4, 5.1);
+                const topY = h * (0.335 + swell * 0.085 + local * 0.055 - r() * 0.030);
 
-        if (this.x < 0 || this.x > canvas.width) this.speedX *= -1;
-        if (this.y < 0 || this.y > canvas.height) this.speedY *= -1;
-    }
+                s.conifers.push({
+                    x: cx,
+                    halfW: bw * 0.5,
+                    top: topY,
+                    /* Ель чуть наклонена — ветер и неровный рост */
+                    lean: (r() - 0.5) * 0.10,
+                    /* Тон: дальние ели светлее от дымки */
+                    tone: 0.80 + r() * 0.40,
+                    /* Ярусы: у ели ветви идут ступенями, но на таком
+                     * расстоянии достаточно лёгкой зубчатости края */
+                    tiers: 3 + Math.floor(r() * 3),
+                    phase: r() * SS.TAU
+                });
+                /* Перекрытие: ели стоят густо, между ними нет земли */
+                cx += bw * (0.34 + r() * 0.28);
+                i++;
+            }
+        }
+        /* Рисуем от дальних (высоких) к ближним — передние перекрывают */
+        s.conifers.sort((a, b) => a.top - b.top);
 
-    draw() {
-        const alpha = (Math.sin(this.glow) + 1) / 2;
+        /* Ближние стволы-рамы: по одному с каждого края. Они обрезаны
+         * кадром, поэтому читаются как деревья рядом со зрителем. */
+        s.trunks.push({
+            x: -w * 0.008,
+            w: Math.min(w, h) * 0.115,
+            topY: -h * 0.06,
+            lean: 0.016,
+            dark: 1.0,
+            clumps: []
+        });
+        s.trunks.push({
+            x: w * 1.008,
+            w: Math.min(w, h) * 0.092,
+            topY: -h * 0.08,
+            lean: -0.013,
+            dark: 1.0,
+            clumps: []
+        });
+
+        /* Стена леса: непрерывная масса с рваным верхним краем.
+         *
+         * Профиль берём из фрактального шума, а не из случайных зубцов:
+         * зубцы равной ширины читались как шестерёнка. Шум даёт кроны
+         * разной ширины и высоты, а редкие острые пики — ели. */
+        s.treelineTop = (nx) => {
+            /* Три октавы: крупные холмы крон, средние группы, мелкая рябь */
+            const n = s.noise;
+            const h1 = n(nx * 3.4 + 11, 2.7);
+            const h2 = n(nx * 9.1 + 31, 7.3);
+            const h3 = n(nx * 24.0 + 5, 13.1);
+
+            let top = 0.485 - (h1 - 0.5) * 0.135 - (h2 - 0.5) * 0.055 - (h3 - 0.5) * 0.018;
+
+            /* Ели: узкие острые пики там, где шум это позволяет */
+            const spike = n(nx * 15.3 + 77, 41);
+            if (spike > 0.72) {
+                top -= (spike - 0.72) * 0.55;
+            }
+            return top * h;
+        };
+
+        s.trunks.sort((a, b) => a.depth - b.depth);
+
+        /* --- Кроны: тёмные массивы листвы в верхней части кадра.
+         * Они закрывают небо сверху и превращают ряд стволов в лес:
+         * без крон просветы читаются как частокол. --- */
+        s.canopy = [];
+        for (let i = 0; i < 26; i++) {
+            s.canopy.push({
+                x: (r() * 1.24 - 0.12) * w,
+                /* Кроны лежат в кадре: если увести их за верхний край,
+                 * небо остаётся пустым и лес выглядит частоколом */
+                y: h * (0.02 + r() * 0.16),
+                rad: Math.min(w, h) * (0.10 + r() * 0.16),
+                a: 0.55 + r() * 0.45,
+                depth: r(),
+                ph: r() * SS.TAU
+            });
+        }
+
+        /* --- Трава: стебли с росой. Короткие, редкие, у самой земли --- */
+        s.grass = [];
+        for (let i = 0; i < 260; i++) {
+            const nz = r();
+            s.grass.push({
+                x: r() * w,
+                h: h * (0.02 + nz * 0.09),
+                phase: r() * SS.TAU,
+                lean: (r() - 0.5) * 0.6,
+                depth: nz,
+                /* Роса: часть стеблей ловит свет и блестит */
+                dew: r() < 0.30 ? 0.4 + r() * 0.6 : 0
+            });
+        }
+
+        /* --- Звёзды в прогалине --- */
+        s.stars = [];
+        for (let i = 0; i < 90; i++) {
+            s.stars.push({
+                x: r() * w,
+                y: r() * h * 0.42,
+                rad: 0.4 + r() * 1.1,
+                a: 0.10 + r() * 0.45,
+                ph: r() * SS.TAU,
+                sp: 0.4 + r() * 1.8
+            });
+        }
+
+        /* --- Пыльца: мельчайшая взвесь, подсвеченная светлячками.
+         * Её много и она почти невидима, но в кадре создаёт «толщу
+         * ночного воздуха». --- */
+        s.pollen = [];
+        for (let i = 0; i < 130; i++) {
+            s.pollen.push({
+                x: r() * w,
+                y: h * (0.35 + r() * 0.6),
+                rad: 0.5 + r() * 1.3,
+                vx: (r() - 0.5) * 6,
+                vy: -2 - r() * 7,
+                a: 0.05 + r() * 0.16,
+                ph: r() * SS.TAU
+            });
+        }
+    },
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+
+        /* --- Небо: тёмно-зелёно-синее, к земле почти чёрное --- */
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, '#060c14');
+        sky.addColorStop(0.24, '#0b1d2c');
+        sky.addColorStop(0.46, '#12303c');
+        sky.addColorStop(0.62, '#1a3a3c');
+        sky.addColorStop(0.74, '#24312a');
+        sky.addColorStop(0.88, '#161c14');
+        sky.addColorStop(1, '#050a08');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        this.drawStars(s, t);
+
+        /* Тёплая полоса у горизонта: за лесом ещё не погас закат.
+         * Она даёт тёплый контраст к зелёному свету светлячков —
+         * без неё кадр получается одной нотой. */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const hz = ctx.createLinearGradient(0, h * 0.52, 0, h * 0.76);
+        hz.addColorStop(0, 'rgba(120,80,40,0)');
+        hz.addColorStop(0.55, 'rgba(150,95,45,0.14)');
+        hz.addColorStop(1, 'rgba(90,55,25,0)');
+        ctx.fillStyle = hz;
+        ctx.fillRect(0, h * 0.52, w, h * 0.24);
+
+        /* Дальняя дымка в прогалине — воздух не бывает прозрачным */
+        SS.glow(ctx, w * 0.48, h * 0.44, Math.min(w, h) * 0.85,
+            'rgba(80,120,130,0.85)', 0.09);
+        SS.glow(ctx, w * 0.30, h * 0.60, Math.min(w, h) * 0.40,
+            'rgba(150,120,80,0.85)', 0.05);
+        ctx.restore();
+
+        /* --- Лес: хвойная стена, потом стволы-рамы по краям --- */
+        this.drawTreeline(s, t);
+        this.drawTrunks(s, t);
+
+        /* --- Земля и трава --- */
+        this.drawGround(s, t);
+        this.drawGrass(s, t);
+        /* --- Пыльца --- */
+        this.drawPollen(s, t, s.dt);
+
+        /* --- Светлячки: полёт, потом свечение --- */
+        this.updateBugs(s, t, s.dt);
+        this.drawBugGlow(s, t);
+        this.drawBugCore(s, t);
+
+        SS.vignette(ctx, w, h, 0.88);
+    },
+
+    drawStars(s, t) {
+        const { ctx } = s;
+        for (let i = 0; i < s.stars.length; i++) {
+            const st = s.stars[i];
+            const a = st.a * (0.5 + 0.5 * Math.sin(t * st.sp + st.ph));
+            if (a < 0.03) continue;
+            ctx.fillStyle = 'rgba(200,225,240,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(st.x, st.y, st.rad, 0, SS.TAU);
+            ctx.fill();
+        }
+    },
+
+    /* Стена леса: перекрывающиеся ели. Каждая — треугольник с
+     * зубчатым краем. Рисуем их от дальних к ближним, поэтому
+     * получается сплошная масса, у которой верх рваный. */
+    drawTreeline(s, t) {
+        const { ctx, w, h } = s;
+        const base = s.groundY + h * 0.05;
 
         ctx.save();
-        ctx.translate(this.x, this.y);
-        ctx.globalAlpha = alpha;
+        for (let i = 0; i < s.conifers.length; i++) {
+            const c = s.conifers[i];
 
-        ctx.beginPath();
-        ctx.arc(0, 0, this.size * 4, 0, Math.PI * 2);
-        ctx.fillStyle = this.gradient;
-        ctx.fill();
+            /* Дальние ели светлее и чуть синее — воздушная перспектива */
+            const l = 5 + c.tone * 9;
+            ctx.fillStyle = SS.hsl(160, 20, l, 1);
 
-        ctx.fillStyle = 'rgb(255, 255, 200)';
-        ctx.beginPath();
-        ctx.arc(0, 0, this.size, 0, Math.PI * 2);
-        ctx.fill();
+            ctx.save();
+            ctx.translate(c.x, 0);
+            ctx.rotate(c.lean);
 
-        ctx.globalAlpha = 1;
-        ctx.restore();
-    }
-}
+            /* Силуэт ели: конус с выступающими ярусами ветвей.
+             *
+             * Чистый конус читался как копьё. У ели каждый ярус
+             * выступает за линию конуса и резко обрывается вниз —
+             * поэтому край силуэта пилообразный с шагом в один ярус,
+             * а не гладкий. */
+            const H = base - c.top;
+            const TIERS = 5;
+            ctx.beginPath();
+            ctx.moveTo(0, c.top);
 
-for (let i = 0; i < 50; i++) {
-    fireflies.push(new Firefly());
-}
+            /* Правая сторона сверху вниз */
+            for (let k = 1; k <= TIERS; k++) {
+                const p = k / TIERS;
+                const yTier = c.top + H * p;
+                /* Вершина яруса: конус плюс выступ */
+                const ww = c.halfW * Math.pow(p, 0.82) * 1.10;
+                ctx.lineTo(ww, yTier);
+                /* Низ яруса: короткий срез внутрь — так читается
+                 * отдельная ветвь, а не точка на конусе */
+                if (k < TIERS) {
+                    const wp = c.halfW * Math.pow(p, 0.82) * 0.72;
+                    ctx.lineTo(wp, yTier + H * 0.030);
+                }
+            }
+            /* Левая сторона снизу вверх */
+            for (let k = TIERS; k >= 1; k--) {
+                const p = k / TIERS;
+                const yTier = c.top + H * p;
+                const ww = c.halfW * Math.pow(p, 0.82) * 1.10;
+                if (k < TIERS) {
+                    const wp = c.halfW * Math.pow(p, 0.82) * 0.72;
+                    ctx.lineTo(-wp, yTier + H * 0.030);
+                }
+                ctx.lineTo(-ww, yTier);
+            }
+            ctx.closePath();
+            ctx.fill();
 
-function draw() {
-    ctx.fillStyle = 'rgba(10, 15, 10, 0.15)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    fireflies.forEach(firefly => {
-        firefly.update();
-        firefly.draw();
-    });
-
-    requestAnimationFrame(draw);
-}
-
-draw();
-
-function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-    } else {
-        document.exitFullscreen();
-    }
-}
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            window.location.href = '../../index.html';
+            ctx.restore();
         }
+
+        /* Свет на кронах: луна в прогалине подсвечивает верхушки.
+         * Без него масса остаётся плоской заливкой. */
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.conifers.length; i += 2) {
+            const c = s.conifers[i];
+            SS.glow(ctx, c.x, c.top + h * 0.02, w * 0.022,
+                'rgba(110,160,140,0.85)', 0.045);
+        }
+        ctx.restore();
+    },
+
+    /* Ближний ствол-рама. Кора — не ровный прямоугольник: дерево
+     * сужается кверху, у комля расширяется. Плоская доска сразу
+     * выдаёт вектор — поэтому объём даём боковым градиентом. */
+    drawTrunks(s, t) {
+        const { ctx, w, h } = s;
+
+        for (let i = 0; i < s.trunks.length; i++) {
+            const tr = s.trunks[i];
+            const baseY = s.groundY + h * 0.05;
+            const topY = tr.topY;
+            const halfW = tr.w * 0.5;
+            const height = baseY - topY;
+
+            ctx.save();
+            ctx.translate(tr.x, 0);
+            ctx.rotate(tr.lean);
+
+            const l = 11;
+            const g = ctx.createLinearGradient(-halfW * 1.3, 0, halfW * 1.3, 0);
+            /* Боковой свет: край ствола, обращённый к прогалине, светлее.
+             * Это единственное, что читается у ствола в темноте. */
+            const inner = tr.x < w * 0.5 ? 1 : -1;
+            g.addColorStop(0, SS.hsl(155, 16, l * 0.42, 1));
+            g.addColorStop(inner < 0 ? 0.30 : 0.70, SS.hsl(152, 13, l, 1));
+            g.addColorStop(inner < 0 ? 0.78 : 0.22, SS.hsl(146, 12, l * 1.9, 1));
+            g.addColorStop(1, SS.hsl(155, 16, l * 0.35, 1));
+            ctx.fillStyle = g;
+
+            /* Ствол: узкий вверху, расширяется к комлю */
+            ctx.beginPath();
+            ctx.moveTo(-halfW * 0.74, topY);
+            ctx.quadraticCurveTo(-halfW * 0.86, topY + height * 0.5, -halfW * 1.32, baseY);
+            ctx.lineTo(halfW * 1.32, baseY);
+            ctx.quadraticCurveTo(halfW * 0.86, topY + height * 0.5, halfW * 0.74, topY);
+            ctx.closePath();
+            ctx.fill();
+
+            /* Волокна коры: продольные линии разной яркости. На крупном
+             * стволе это главный признак дерева. */
+            for (let k = 0; k < 7; k++) {
+                const kx = (-0.72 + k * 0.24) * halfW;
+                const a = 0.05 + (k % 3) * 0.032;
+                ctx.strokeStyle = k % 2
+                    ? 'rgba(140,166,150,' + a.toFixed(3) + ')'
+                    : 'rgba(0,0,0,' + (a * 1.8).toFixed(3) + ')';
+                ctx.lineWidth = Math.max(1, tr.w * 0.055);
+                ctx.beginPath();
+                ctx.moveTo(kx * 0.78, topY);
+                ctx.quadraticCurveTo(kx * 1.05, topY + height * 0.5, kx * 1.3, baseY);
+                ctx.stroke();
+            }
+
+            /* Мох у комля: влажная зелень, единственное цветное пятно */
+            const mg = ctx.createRadialGradient(0, baseY - h * 0.03, 0, 0, baseY - h * 0.03, halfW * 2.6);
+            mg.addColorStop(0, 'rgba(38,72,46,0.60)');
+            mg.addColorStop(1, 'rgba(26,48,32,0)');
+            ctx.fillStyle = mg;
+            ctx.beginPath();
+            ctx.ellipse(0, baseY - h * 0.03, halfW * 2.6, h * 0.055, 0, 0, SS.TAU);
+            ctx.fill();
+
+            ctx.restore();
+        }
+    },
+
+    /* Кроны: массивы листвы сверху. Рисуем до стволов — листва
+     * висит перед небом, а стволы уходят в неё. */
+    drawCanopy(s, t) {
+        const { ctx, h } = s;
+        ctx.save();
+        for (let i = 0; i < s.canopy.length; i++) {
+            const c = s.canopy[i];
+            const sway = Math.sin(t * 0.35 + c.ph) * Math.min(s.w, s.h) * 0.006;
+            const g = ctx.createRadialGradient(c.x + sway, c.y, 0, c.x + sway, c.y, c.rad);
+            /* Листва не сплошная: у края она рвётся на отдельные
+             * листья, поэтому альфа падает нелинейно */
+            g.addColorStop(0, 'rgba(6,14,11,' + (c.a * 0.95).toFixed(3) + ')');
+            g.addColorStop(0.45, 'rgba(5,12,10,' + (c.a * 0.78).toFixed(3) + ')');
+            g.addColorStop(0.78, 'rgba(4,10,8,' + (c.a * 0.32).toFixed(3) + ')');
+            g.addColorStop(1, 'rgba(3,8,7,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(c.x + sway, c.y, c.rad, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    drawGround(s, t) {
+        const { ctx, w, h } = s;
+
+        /* Земля НЕ начинается резкой горизонтальной линией. Заливка
+         * стартует выше кромки и первая треть градиента прозрачна:
+         * поле уходит в туман леса, а не отрезано ножом. */
+        const top = s.groundY - h * 0.10;
+        const g = ctx.createLinearGradient(0, top, 0, h);
+        g.addColorStop(0, 'rgba(20,34,26,0)');
+        g.addColorStop(0.16, 'rgba(20,34,26,0.55)');
+        g.addColorStop(0.30, 'rgba(24,40,30,0.92)');
+        g.addColorStop(0.52, 'rgba(16,27,20,1)');
+        g.addColorStop(0.78, 'rgba(10,18,13,1)');
+        g.addColorStop(1, 'rgba(6,11,8,1)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, top, w, h - top);
+
+        /* Мшистые пятна: земля не однотонная. Влажный мох холоднее
+         * травы, а проплешины — теплее, от бурой подстилки. Пятна
+         * дают цветовую глубину и не дают низу слипнуться в чёрное. */
+        for (let i = 0; i < 16; i++) {
+            const nx = (i + 0.35) / 16 + Math.sin(i * 4.1) * 0.03;
+            const py = s.groundY + (h - s.groundY) * (0.18 + (i % 4) * 0.22);
+            const rad = w * (0.07 + (i % 3) * 0.05);
+            const warm = i % 3 === 0;
+            const g2 = ctx.createRadialGradient(nx * w, py, 0, nx * w, py, rad);
+            if (warm) {
+                g2.addColorStop(0, 'rgba(52,38,20,' + (0.16 + (i % 2) * 0.06).toFixed(3) + ')');
+                g2.addColorStop(1, 'rgba(52,38,20,0)');
+            } else {
+                g2.addColorStop(0, 'rgba(22,52,40,' + (0.13 + (i % 2) * 0.05).toFixed(3) + ')');
+                g2.addColorStop(1, 'rgba(22,52,40,0)');
+            }
+            ctx.fillStyle = g2;
+            ctx.fillRect(nx * w - rad, py - rad * 0.55, rad * 2, rad * 1.1);
+        }
+
+        /* Кромка поля: неровный край травы перед лесом. Пятна света и
+         * тени вдоль кромки дают «стык» поля и леса без линии. */
+        ctx.save();
+        for (let i = 0; i < 14; i++) {
+            const nx = (i + 0.5) / 14;
+            const y = s.groundY + Math.sin(nx * 9.1) * h * 0.008;
+            const rad = w * 0.055;
+            const dark = i % 2 === 0;
+            const g3 = ctx.createRadialGradient(nx * w, y, 0, nx * w, y, rad);
+            g3.addColorStop(0, dark
+                ? 'rgba(6,12,9,0.34)'
+                : 'rgba(40,66,48,0.26)');
+            g3.addColorStop(1, dark ? 'rgba(6,12,9,0)' : 'rgba(40,66,48,0)');
+            ctx.fillStyle = g3;
+            ctx.fillRect(nx * w - rad, y - rad * 0.7, rad * 2, rad * 1.4);
+        }
+        ctx.restore();
+    },
+
+    drawGrass(s, t) {
+        const { ctx, h } = s;
+
+        for (let i = 0; i < s.grass.length; i++) {
+            const gr = s.grass[i];
+            const baseY = s.groundY + h * 0.01 + gr.depth * h * 0.10;
+            if (baseY > h * 1.02) continue;
+
+            /* Ветер: трава качается, но не синхронно — фаза своя */
+            const sway = Math.sin(t * 0.8 + gr.phase) * gr.h * 0.08;
+
+            const a = 0.10 + gr.depth * 0.25;
+            ctx.strokeStyle = 'rgba(' +
+                Math.round(30 + gr.depth * 40) + ',' +
+                Math.round(60 + gr.depth * 55) + ',' +
+                Math.round(40 + gr.depth * 30) + ',' + a.toFixed(3) + ')';
+            ctx.lineWidth = 0.7 + gr.depth * 1.6;
+            ctx.lineCap = 'round';
+
+            ctx.beginPath();
+            ctx.moveTo(gr.x, baseY);
+            ctx.quadraticCurveTo(
+                gr.x + gr.lean * gr.h * 0.5 + sway * 0.4,
+                baseY - gr.h * 0.55,
+                gr.x + gr.lean * gr.h + sway,
+                baseY - gr.h
+            );
+            ctx.stroke();
+
+            /* Роса: капля на кончике. Она блестит, когда её задевает
+             * свет светлячка, — отсюда мягкое мерцание по траве. */
+            if (gr.dew > 0) {
+                const dx = gr.x + gr.lean * gr.h + sway;
+                const dy = baseY - gr.h;
+                const tw = 0.4 + 0.6 * Math.sin(t * 1.4 + gr.phase);
+                const da = gr.dew * tw * (0.18 + gr.depth * 0.35);
+                if (da > 0.03) {
+                    ctx.fillStyle = 'rgba(180,230,200,' + da.toFixed(3) + ')';
+                    ctx.beginPath();
+                    ctx.arc(dx, dy, 0.6 + gr.depth * 1.4, 0, SS.TAU);
+                    ctx.fill();
+                }
+            }
+        }
+    },
+
+    drawPollen(s, t, dt) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.pollen.length; i++) {
+            const p = s.pollen[i];
+            /* Пыльца всплывает: тёплый воздух от земли несёт её вверх */
+            p.x += (p.vx + Math.sin(t * 0.6 + p.ph) * 3) * dt;
+            p.y += p.vy * dt;
+
+            /* Ушла за верх — вернулась снизу */
+            if (p.y < h * 0.20) {
+                p.y = h * (0.75 + Math.random() * 0.25);
+                p.x = Math.random() * w;
+            }
+            if (p.x < -6) p.x = w + 6;
+            else if (p.x > w + 6) p.x = -6;
+
+            const a = p.a * (0.5 + 0.5 * Math.sin(t * 1.1 + p.ph));
+            if (a < 0.02) continue;
+            ctx.fillStyle = 'rgba(160,220,180,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.rad, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    /* Полёт. Направление берётся из шумового поля — так траектория
+     * плавно меняется, но не повторяется. Плюс слабое притяжение к
+     * центру поляны: светлячок не улетает за кадр и не отскакивает
+     * от невидимой стены. */
+    updateBugs(s, t, dt) {
+        const { w, h } = s;
+        const cxp = w * 0.5;
+        const cyp = h * 0.58;
+
+        for (let i = 0; i < s.bugs.length; i++) {
+            const b = s.bugs[i];
+            if (b.asleep) continue;
+
+            /* Угол из шума: два значения поля дают вектор направления */
+            const n1 = s.noise(b.seed, t * 0.16);
+            const n2 = s.noise(b.seed + 37.4, t * 0.16 + 11);
+            /* Плавно подмешиваем новое направление к старому, а не
+             * назначаем сразу — иначе на каждом шаге рывок */
+            const targetAng = Math.atan2(n2 - 0.5, n1 - 0.5);
+            let diff = targetAng - b.ang;
+            /* Нормализация в [-π, π]: без неё светлячок рванёт по
+             * длинному пути вокруг */
+            while (diff > Math.PI) diff -= SS.TAU;
+            while (diff < -Math.PI) diff += SS.TAU;
+            b.ang += diff * Math.min(1, dt * 1.6);
+
+            /* Притяжение к центру: чем дальше, тем сильнее тянет */
+            const dx = b.x - cxp;
+            const dy = b.y - cyp;
+            const dist = Math.hypot(dx, dy) + 1;
+            const pullStrength = b.pull * 90 * (dist / Math.max(w, h)) ** 2;
+            const pullX = -dx / dist * pullStrength;
+            const pullY = -dy / dist * pullStrength;
+
+            /* Скорость: непостоянна, светлячок то зависает, то
+             * перелетает. Модуляция медленная. */
+            const spd = b.speed * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 0.7 + b.seed)));
+
+            b.x += (Math.cos(b.ang) * spd + pullX) * dt;
+            b.y += (Math.sin(b.ang) * spd + pullY) * dt;
+
+            /* Мягкая граница: у самого края направление заворачивается,
+             * а не отражается. Отражение (ang = -ang) выглядит как
+             * удар о стекло. */
+            const m = Math.min(w, h) * 0.10;
+            if (b.x < m) b.ang += (Math.random() * 0.6 + 0.2) * dt * 6;
+            if (b.x > w - m) b.ang += (Math.random() * 0.6 + 0.2) * dt * 6;
+            if (b.y < h * 0.22) b.ang += (Math.random() * 0.6 + 0.2) * dt * 6;
+            if (b.y > h * 0.90) b.ang += (Math.random() * 0.6 + 0.2) * dt * 6;
+
+            /* Вспышка. Не синус: импульс.Большую часть цикла — темно,
+             * потом короткий подъём и затухание. */
+            b.flashPh = (b.flashPh + b.flashSp * dt) % 1;
+        }
+    },
+
+    /* Форма вспышки: 0..1. Держим отдельно от отрисовки, потому что
+     * она же нужна для подсветки земли под светлячком. */
+    flashLevel(b) {
+        const p = b.flashPh;
+        /* Первые 12% цикла — подъём, 28% — спад, остальное — тьма */
+        if (p < 0.12) return SS.smoothstep(p / 0.12);
+        if (p < 0.40) return 1 - SS.smoothstep((p - 0.12) / 0.28) * 0.92;
+        return Math.max(0, 0.08 * (1 - (p - 0.40) / 0.60));
+    },
+
+    /* Ореол светлячка. Он же освещает всё вокруг: воздух, траву,
+     * ствол за спиной. Поэтому сначала мягкое пятно, потом ядро. */
+    drawBugGlow(s, t) {
+        const { ctx } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let i = 0; i < s.bugs.length; i++) {
+            const b = s.bugs[i];
+            if (b.asleep) continue;
+
+            const fl = this.flashLevel(b);
+            if (fl < 0.02) continue;
+
+            const rad = b.size * (7 + b.depth * 12);
+            const a = fl * (0.16 + b.depth * 0.22);
+
+            /* Два слоя: широкий холодный и узкий тёплый */
+            SS.glow(ctx, b.x, b.y, rad * 2.4,
+                SS.hsl(b.hue - 16, 85, 52, 0.9), a * 0.5);
+            SS.glow(ctx, b.x, b.y, rad,
+                SS.hsl(b.hue, 95, 68, 0.95), a);
+        }
+        ctx.restore();
+    },
+
+    drawBugCore(s, t) {
+        const { ctx } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let i = 0; i < s.bugs.length; i++) {
+            const b = s.bugs[i];
+
+            /* Спящий светлячок всё равно виден — он тлеет. Полная
+             * тьма в кадре выглядит как «светлячок пропал». */
+            const fl = b.asleep ? 0.10 + 0.06 * Math.sin(t * 0.9 + b.seed) : this.flashLevel(b);
+            if (fl < 0.02) continue;
+
+            const r = b.size * (0.55 + fl * 0.45);
+
+            /* Ядро почти белое: там плотность света максимальная.
+             * Зелёный остаётся только на кромке. */
+            ctx.fillStyle = SS.hsl(b.hue, 60 + fl * 35, 88 + fl * 10, Math.min(1, fl * 1.5));
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, r, 0, SS.TAU);
+            ctx.fill();
+
+            /* Крылья: едва заметные светлые дуги по бокам. Только у
+             * ближних — иначе кадр превращается в ёлочную гирлянду. */
+            if (b.depth > 0.72 && fl > 0.35) {
+                ctx.strokeStyle = 'rgba(200,240,200,' + (fl * 0.13).toFixed(3) + ')';
+                ctx.lineWidth = 0.7;
+                for (let k = 0; k < 2; k++) {
+                    const side = k ? 1 : -1;
+                    ctx.beginPath();
+                    ctx.ellipse(b.x + side * r * 1.5, b.y,
+                        r * 1.7, r * 0.5, side * 0.5, 0, SS.TAU);
+                    ctx.stroke();
+                }
+            }
+        }
+        ctx.restore();
     }
 });

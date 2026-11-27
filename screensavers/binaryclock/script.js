@@ -1,0 +1,366 @@
+/* Binary Clock — двоичные часы BCD.
+ *
+ * Слои (сзади вперёд):
+ *   1. фон: радиальное свечение + медленно плывущие облака света
+ *   2. пылинки-частицы, всплывающие вверх (дальний слой)
+ *   3. матрица точек: 6 колонок (ЧЧ ММ СС) по 4 разряда, вес 8-4-2-1
+ *   4. цифровое время мелко под матрицей
+ *   5. виньетка
+ *
+ * Время читается из new Date() каждый кадр, а плавность переключения
+ * обеспечивают «накопленные» уровни свечения каждой точки.
+ */
+SS.start({
+    title: 'Binary Clock',
+
+    init(s) {
+        s.random = SS.rng(20261125);
+        s.noise = SS.makeNoise(9090);
+
+        const u = Math.min(s.w / 11.0, s.h / 7.6);
+        s.u = u;
+        s.dotR = u * 0.40;
+        s.colGap = u * 1.55;
+        s.rowGap = u * 1.32;
+
+        // Шесть колонок: десятки и единицы часов, минут, секунд
+        const cols = 6;
+        const groupGap = u * 0.62;
+        s.startX = s.w * 0.5 - (5 * s.colGap + 2 * groupGap) * 0.5;
+        s.topY = s.h * 0.42 - 1.5 * s.rowGap;
+
+        s.cols = [];
+        for (let i = 0; i < cols; i++) {
+            const extra = i < 2 ? 0 : i < 4 ? groupGap : groupGap * 2;
+            s.cols.push({
+                x: s.startX + i * s.colGap + extra,
+                // вес разряда по строке: сверху 8, снизу 1
+                weights: [8, 4, 2, 1],
+                letters: ['Ч', 'Ч', 'М', 'М', 'С', 'С'][i],
+                dots: [0, 0, 0, 0]
+            });
+        }
+
+        // Зернистая «пыль пространства»: готовая текстура, растягивается на кадр.
+        // Даёт цветовое богатство фону и убирает бандинг градиента.
+        const tw = Math.max(64, Math.round(s.w / 3));
+        const th = Math.max(36, Math.round(s.h / 3));
+        s.grain = document.createElement('canvas');
+        s.grain.width = tw;
+        s.grain.height = th;
+        const gc = s.grain.getContext('2d');
+        const img = gc.createImageData(tw, th);
+        // Цветовые «узлы» туманности: каждый тянет оттенок к себе
+        const nodes = [
+            { x: 0.18, y: 0.20, hue: 212, r: 0.55, p: 1.0 },
+            { x: 0.76, y: 0.28, hue: 274, r: 0.50, p: 0.85 },
+            { x: 0.50, y: 0.78, hue: 178, r: 0.58, p: 0.80 },
+            { x: 0.95, y: 0.85, hue: 232, r: 0.44, p: 0.65 }
+        ];
+        for (let y = 0; y < th; y++) {
+            for (let x = 0; x < tw; x++) {
+                const u = x / tw;
+                const v = y / th;
+                const n = s.noise.fbm(u * 5.5, v * 4.5, 4, 2.2, 0.55);
+                const m = s.noise(u * 34, v * 30);
+
+                // Смешиваем оттенки узлов по гауссову весу
+                let sr = 0;
+                let sg = 0;
+                let sb = 0;
+                let wsum = 0;
+                for (let k = 0; k < nodes.length; k++) {
+                    const nd = nodes[k];
+                    const dx = u - nd.x;
+                    const dy = v - nd.y;
+                    const d2 = (dx * dx + dy * dy) / (nd.r * nd.r);
+                    const wt = Math.exp(-d2 * 2.0) * nd.p;
+                    // HSL-подобный перевод: берём цвет из узла
+                    const hue = (nd.hue * Math.PI) / 180;
+                    sr += Math.cos(hue) * wt;
+                    sg += Math.cos(hue - 2.094) * wt;
+                    sb += Math.cos(hue - 4.188) * wt;
+                    wsum += wt;
+                }
+                if (wsum < 1e-4) wsum = 1;
+                // cos-палитра даёт насыщенные, но мягкие цвета
+                const cr = 0.5 + 0.5 * (sr / wsum);
+                const cg = 0.5 + 0.5 * (sg / wsum);
+                const cb = 0.5 + 0.5 * (sb / wsum);
+
+                const lum = Math.pow(n, 1.55) * 90 + m * 30 + 4;
+                const i = (y * tw + x) * 4;
+                img.data[i] = Math.min(255, lum * cr * 1.05);
+                img.data[i + 1] = Math.min(255, lum * cg * 1.05);
+                img.data[i + 2] = Math.min(255, lum * cb * 1.05);
+                img.data[i + 3] = 255;
+            }
+        }
+        gc.putImageData(img, 0, 0);
+
+        // Тонкое зерно-дизеринг: убивает бандинг и обогащает цвет фона
+        s.dither = document.createElement('canvas');
+        const dw = Math.max(64, Math.round(s.w / 2));
+        const dh = Math.max(36, Math.round(s.h / 2));
+        s.dither.width = dw;
+        s.dither.height = dh;
+        const dc = s.dither.getContext('2d');
+        const dimg = dc.createImageData(dw, dh);
+        for (let i = 0; i < dimg.data.length; i += 4) {
+            dimg.data[i] = Math.floor(s.random() * 256);
+            dimg.data[i + 1] = Math.floor(s.random() * 256);
+            dimg.data[i + 2] = Math.floor(s.random() * 256);
+            dimg.data[i + 3] = 255;
+        }
+        dc.putImageData(dimg, 0, 0);
+
+        // Пылинки: медленно поднимаются, дают глубину фону
+        s.dust = [];
+        for (let i = 0; i < 110; i++) {
+            s.dust.push({
+                x: s.random() * s.w,
+                y: s.random() * s.h,
+                r: 0.4 + s.random() * 1.5,
+                speed: 4 + s.random() * 16,
+                drift: 3 + s.random() * 10,
+                phase: s.random() * SS.TAU
+            });
+        }
+    },
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+        const now = new Date();
+        const hh = now.getHours();
+        const mm = now.getMinutes();
+        const ss = now.getSeconds();
+        const ms = now.getMilliseconds();
+
+        // Общее «дыхание» сцены: масштаб и яркость ходят с периодом ~22 с
+        const breath = 0.5 + 0.5 * Math.sin(t * 0.285);
+
+        this.drawBackground(s, breath);
+
+        /* ---- Матрица ---- */
+        const values = [Math.floor(hh / 10), hh % 10, Math.floor(mm / 10), mm % 10, Math.floor(ss / 10), ss % 10];
+
+        ctx.save();
+        ctx.translate(w * 0.5, s.h * 0.42);
+        ctx.scale(1 + 0.012 * (breath - 0.5) * 2, 1 + 0.012 * (breath - 0.5) * 2);
+        ctx.translate(-w * 0.5, -s.h * 0.42);
+
+        this.drawGuides(s, breath);
+
+        // Плавное затухание/разгон каждой точки
+        const k = Math.min(1, s.dt * 7.5);
+        for (let c = 0; c < s.cols.length; c++) {
+            const col = s.cols[c];
+            const v = values[c];
+            const yTop = s.topY;
+            for (let r = 0; r < 4; r++) {
+                const on = (v & col.weights[r]) ? 1 : 0;
+                col.dots[r] += (on - col.dots[r]) * k;
+                const x = col.x;
+                const y = yTop + r * s.rowGap;
+                this.drawDot(s, x, y, col.dots[r], breath);
+
+                // Тёплый след «только что погасшей» точки
+                if (col.dots[r] > 0.04 && col.dots[r] < 0.96) {
+                    SS.glow(ctx, x, y, s.dotR * 7, 'rgba(120,225,255,1)', 0.10 * col.dots[r]);
+                }
+            }
+
+            // Подпись колонки
+            ctx.font = '600 ' + (s.u * 0.30).toFixed(1) + 'px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = 'rgba(150,178,225,' + (0.16 + 0.10 * breath).toFixed(3) + ')';
+            ctx.fillText(col.letters, col.x, s.topY + 3.7 * s.rowGap);
+        }
+
+        ctx.restore();
+
+        /* ---- Цифровое время мелко ---- */
+        const pad = (n) => (n < 10 ? '0' : '') + n;
+        ctx.font = '500 ' + (s.u * 0.46).toFixed(1) + 'px ui-monospace, SFMono-Regular, Menlo, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(170,205,245,' + (0.30 + 0.14 * breath).toFixed(3) + ')';
+        const label = pad(hh) + ' : ' + pad(mm) + ' : ' + pad(ss);
+        const labelY = s.topY + 4.85 * s.rowGap;
+        ctx.fillText(label, w * 0.5, labelY);
+        SS.glow(ctx, w * 0.5, labelY, s.u * 2.6, 'rgba(90,180,255,1)', 0.05 + 0.03 * breath);
+
+        // Пульс от смены секунды: короткая вспышка под часами
+        const sinceSec = ss + ms / 1000;
+        const flash = Math.max(0, 1 - sinceSec * 2.6);
+        if (flash > 0.01) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.fillStyle = 'rgba(120,210,255,' + (0.10 * flash * flash).toFixed(3) + ')';
+            ctx.fillRect(0, s.h * 0.86, w, 2 + 8 * flash);
+            ctx.restore();
+        }
+
+        this.drawDust(s, breath);
+        SS.vignette(ctx, w, h, 0.58);
+    },
+
+    /** Фон: градиент по вертикали + две плавающие области света. */
+    drawBackground(s, breath) {
+        const { ctx, w, h, t } = s;
+
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, '#161a3c');
+        bg.addColorStop(0.28, '#101a38');
+        bg.addColorStop(0.55, '#0a1a2e');
+        bg.addColorStop(0.80, '#062028');
+        bg.addColorStop(1, '#03121c');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Облачная дымка: медленно перетекает, ломает плоскость заливки
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.32 + 0.10 * breath;
+        const ox = Math.sin(t * 0.017) * w * 0.10;
+        const oy = Math.cos(t * 0.013) * h * 0.08;
+        ctx.drawImage(s.grain, ox - w * 0.1, oy - h * 0.1, w * 1.2, h * 1.2);
+        ctx.globalAlpha = 0.18 + 0.06 * breath;
+        ctx.drawImage(s.grain, -ox * 1.6 - w * 0.2, -oy * 1.4 - h * 0.2, w * 1.4, h * 1.4);
+        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const ax = w * (0.30 + 0.10 * Math.sin(t * 0.075));
+        const ay = h * (0.30 + 0.08 * Math.cos(t * 0.061));
+        SS.glow(ctx, ax, ay, Math.max(w, h) * 0.55, 'rgba(40,96,190,1)', 0.17 + 0.05 * breath);
+
+        const bx = w * (0.72 + 0.09 * Math.cos(t * 0.052 + 1.7));
+        const by = h * (0.66 + 0.07 * Math.sin(t * 0.045));
+        SS.glow(ctx, bx, by, Math.max(w, h) * 0.44, 'rgba(112,58,180,1)', 0.13 + 0.04 * breath);
+
+        // Тёплый контрпункт снизу — расширяет палитру до трёх цветов
+        SS.glow(ctx, w * 0.5, h * 1.02, Math.max(w, h) * 0.48, 'rgba(24,120,140,1)', 0.10 + 0.03 * breath);
+        ctx.restore();
+
+        // Дизеринг поверх всего фона: аддитивно, очень слабо
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.11;
+        ctx.drawImage(s.dither, 0, 0, w, h);
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    },
+
+    /** Тонкие направляющие: вертикали колонок и горизонтали разрядов. */
+    drawGuides(s, breath) {
+        const { ctx } = s;
+        const a = 0.035 + 0.02 * breath;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(120,160,230,' + a.toFixed(3) + ')';
+        ctx.lineWidth = 1;
+
+        for (let c = 0; c < s.cols.length; c++) {
+            const col = s.cols[c];
+            const y0 = s.topY - s.dotR * 1.5;
+            const y1 = s.topY + 3 * s.rowGap + s.dotR * 1.5;
+            const grad = ctx.createLinearGradient(0, y0, 0, y1);
+            grad.addColorStop(0, 'rgba(120,160,230,0)');
+            grad.addColorStop(0.5, 'rgba(120,160,230,' + (a * 2).toFixed(3) + ')');
+            grad.addColorStop(1, 'rgba(120,160,230,0)');
+            ctx.strokeStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(col.x, y0);
+            ctx.lineTo(col.x, y1);
+            ctx.stroke();
+        }
+
+        // Разрядные горизонтали
+        for (let r = 0; r < 4; r++) {
+            const y = s.topY + r * s.rowGap;
+            const gx0 = s.cols[0].x - s.dotR * 1.6;
+            const gx1 = s.cols[5].x + s.dotR * 1.6;
+            const grad = ctx.createLinearGradient(gx0, 0, gx1, 0);
+            grad.addColorStop(0, 'rgba(120,160,230,0)');
+            grad.addColorStop(0.5, 'rgba(120,160,230,' + (a * 1.4).toFixed(3) + ')');
+            grad.addColorStop(1, 'rgba(120,160,230,0)');
+            ctx.strokeStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(gx0, y);
+            ctx.lineTo(gx1, y);
+            ctx.stroke();
+        }
+        ctx.restore();
+    },
+
+    /** Одна точка: погасшая — тусклое кольцо, горящая — ядро со свечением. */
+    drawDot(s, x, y, v, breath) {
+        const { ctx } = s;
+        const r = s.dotR;
+
+        // Пассивное кольцо
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, SS.TAU);
+        ctx.fillStyle = 'rgba(70,104,160,0.10)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(120,160,225,' + (0.14 + 0.05 * breath).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(0.8, r * 0.09);
+        ctx.stroke();
+
+        if (v < 0.015) return;
+
+        // Ядро: от тускло-голубого к бело-голубому по мере разгорания
+        const lightness = 55 + v * 32;
+        const core = v * (1 + 0.10 * breath);
+        ctx.beginPath();
+        ctx.arc(x, y, r * (0.62 + 0.30 * v), 0, SS.TAU);
+        ctx.fillStyle = SS.hsl(191, 92, lightness, Math.min(1, core));
+        ctx.fill();
+
+        // Белый центр у полностью горящей точки
+        if (v > 0.55) {
+            ctx.beginPath();
+            ctx.arc(x, y, r * 0.34 * v, 0, SS.TAU);
+            ctx.fillStyle = 'rgba(238,252,255,' + (0.55 * (v - 0.5) * 2).toFixed(3) + ')';
+            ctx.fill();
+        }
+
+        // Ореол
+        SS.glow(ctx, x, y, r * (3.4 + 1.6 * breath), 'rgba(80,205,255,1)', 0.30 * v * v);
+        SS.glow(ctx, x, y, r * 7.5, 'rgba(50,120,255,1)', 0.10 * v * v);
+
+        // Кольцо-«волна» в момент включения
+        if (v > 0.15 && v < 0.85) {
+            const w2 = (v - 0.15) / 0.7;
+            ctx.beginPath();
+            ctx.arc(x, y, r * (1.1 + w2 * 1.5), 0, SS.TAU);
+            ctx.strokeStyle = 'rgba(150,235,255,' + (0.30 * (1 - w2)).toFixed(3) + ')';
+            ctx.lineWidth = Math.max(0.8, r * 0.10);
+            ctx.stroke();
+        }
+    },
+
+    /** Пыль в воздухе — ближний слой, даёт объём. */
+    drawDust(s, breath) {
+        const { ctx, w, h, t, dt } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.dust.length; i++) {
+            const d = s.dust[i];
+            d.y -= d.speed * dt;
+            d.x += Math.sin(t * 0.35 + d.phase) * d.drift * dt;
+            if (d.y < -10) {
+                d.y = h + 10;
+                d.x = s.random() * w;
+            }
+            const a = 0.10 + 0.16 * (0.5 + 0.5 * Math.sin(t * 0.9 + d.phase));
+            ctx.fillStyle = 'rgba(150,205,255,' + (a * (0.6 + 0.4 * breath)).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(d.x, d.y, d.r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    }
+});

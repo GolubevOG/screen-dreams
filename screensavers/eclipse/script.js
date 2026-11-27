@@ -1,0 +1,430 @@
+/* Eclipse — полное солнечное затмение.
+ *
+ * Луна медленно наползает на Солнце и в какой-то момент вокруг чёрного
+ * диска вспыхивает корона. Корона не симметрична: она рисуется как набор
+ * радиальных лучей разной длины на offscreen-слое, а потом растягивается
+ * с blur — так получается и мягкое гало, и волокнистая структура. Яркость
+ * короны зависит от фазы покрытия: пока диск не сошёлся, виден только
+ * серп, на полной фазе — всё сияние.
+ *
+ * Слои (сзади вперёд):
+ *   1. небо с градиентом, гаснущим к зениту, и звёзды, проступающие в тени
+ *   2. дальние перистые облака, подсвеченные последним светом
+ *   3. корона на offscreen-слое (лучи + гало)
+ *   4. диск Луны с лёгкой пепельной подсветкой
+ *   5. серп Солнца, пока есть покрытие
+ *   6. бриллиантовое кольцо на выходе из полной фазы
+ *   7. виньетка
+ */
+SS.start({
+    title: 'Eclipse',
+
+    init(s) {
+        s.rng = SS.rng(606060);
+        s.noise = SS.makeNoise(9182);
+
+        s.low = document.createElement('canvas');
+        s.low.width = Math.max(2, Math.round(s.w / 2));
+        s.low.height = Math.max(2, Math.round(s.h / 2));
+        s.lowCtx = s.low.getContext('2d');
+
+        s.cx = s.w * 0.5;
+        s.cy = s.h * 0.47;
+        s.sunR = Math.min(s.w, s.h) * 0.135;
+        s.moonR = s.sunR * 1.035;   // Луна чуть больше Солнца — иначе не полное
+
+        // Фаза: 0 — Солнце открыто, 1 — полное покрытие.
+        // Цикл 46 с: 0→1 покрытие, короткая полная фаза, 1→0 раскрытие.
+        s.cycle = 46;
+
+        // Лучи короны: угол, длина, толщина, яркость
+        s.rays = [];
+        for (let i = 0; i < 240; i++) {
+            const u = i / 240;
+            s.rays.push({
+                a: u * SS.TAU,
+                len: 1.0 + s.rng() * 2.4 + 0.7 * Math.sin(u * 11.0),
+                w: 0.8 + s.rng() * 3.4,
+                bright: 0.40 + s.rng() * 0.60,
+                drift: 0.10 + s.rng() * 0.35
+            });
+        }
+
+        // Звёзды: видны только в полной фазе
+        s.stars = [];
+        const n = Math.round((s.w * s.h) / 520);
+        for (let i = 0; i < n; i++) {
+            s.stars.push({
+                x: s.rng() * s.w,
+                y: s.rng() * s.h,
+                r: 0.25 + s.rng() * 1.5,
+                phase: s.rng() * SS.TAU,
+                sp: 0.3 + s.rng() * 1.5,
+                tone: s.rng()
+            });
+        }
+
+        // Перистые облака: длинные горизонтальные мазки
+        s.cloudBands = [];
+        for (let i = 0; i < 34; i++) {
+            s.cloudBands.push({
+                y: s.h * (0.14 + s.rng() * 0.78),
+                len: s.w * (0.16 + s.rng() * 0.62),
+                x: s.rng() * s.w,
+                th: 2 + s.rng() * 16,
+                a: 0.04 + s.rng() * 0.13,
+                hue: 12 + s.rng() * 46,
+                drift: 0.05 + s.rng() * 0.18,
+                ph: s.rng() * SS.TAU
+            });
+        }
+
+        // Тонкие цветные пелены в небе: бирюза, индиго, лиловый.
+        // В полной фазе они читаются как воздушная дымка вокруг короны.
+        s.veils = [];
+        for (let i = 0; i < 46; i++) {
+            const ang = s.rng() * SS.TAU;
+            const rad = Math.min(s.w, s.h) * (0.18 + s.rng() * 0.78);
+            s.veils.push({
+                x: s.cx + Math.cos(ang) * rad,
+                y: s.cy + Math.sin(ang) * rad * 0.85,
+                r: Math.min(s.w, s.h) * (0.10 + s.rng() * 0.30),
+                hue: 168 + s.rng() * 150,
+                a: 0.05 + s.rng() * 0.11,
+                drift: 0.06 + s.rng() * 0.16,
+                ph: s.rng() * SS.TAU
+            });
+        }
+    },
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+
+        // Фаза покрытия: 0..1..0. Форма кривой держит полную фазу дольше,
+        // чтобы заставка не была «вспышкой на секунду». Смещение на полцикла
+        // нужно, чтобы первый кадр уже был в полной фазе — так заставка
+        // начинается с самого сильного момента.
+        const p = ((t + s.cycle * 0.5) % s.cycle) / s.cycle;
+        let phase;
+        if (p < 0.42) phase = SS.smoothstep(p / 0.42);
+        else if (p < 0.58) phase = 1;
+        else phase = 1 - SS.smoothstep((p - 0.58) / 0.42);
+        s.phase = phase;
+
+        const corona = SS.smoothstep(Math.max(0, (phase - 0.72) / 0.28));
+        const breathe = 0.5 + 0.5 * Math.sin(t * 0.21);
+        const zoom = 1 + 0.03 * Math.sin(t * 0.16);
+
+        ctx.save();
+        ctx.translate(s.cx, s.cy);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-s.cx, -s.cy);
+
+        this.drawSky(s, phase, corona, breathe);
+        this.drawVeils(s, corona, breathe);
+        this.drawStars(s, corona, t);
+        this.drawClouds(s, phase, breathe);
+
+        // Луна смещается по диагонали: сначала справа-снизу
+        const off = (1 - phase);
+        s.moonX = s.cx + off * s.sunR * 2.35;
+        s.moonY = s.cy + off * s.sunR * 1.15;
+
+        this.buildCorona(s, corona, breathe);
+        this.compositeCorona(s, corona);
+        this.drawSunDisk(s, phase, corona);
+        this.drawMoon(s, phase, corona);
+        this.drawDiamond(s, phase, corona);
+
+        ctx.restore();
+        SS.vignette(ctx, w, h, 0.95);
+    },
+
+    /** Небо темнеет к полной фазе: дневной свет уходит. */
+    drawSky(s, phase, corona, breathe) {
+        const { ctx, w, h } = s;
+        const dark = SS.smoothstep(phase);
+
+        // Диагональный градиент: сверху холодная синева, слева бирюза,
+        // справа и снизу — тёплая дымка. Даёт широкий диапазон оттенков.
+        const bg = ctx.createLinearGradient(w * 0.05, 0, w * 0.95, h);
+        bg.addColorStop(0.00, SS.hsl(SS.lerp(214, 236, dark), SS.lerp(46, 66, dark), SS.lerp(30, 5, dark), 1));
+        bg.addColorStop(0.22, SS.hsl(SS.lerp(205, 228, dark), SS.lerp(44, 60, dark), SS.lerp(38, 7, dark), 1));
+        bg.addColorStop(0.46, SS.hsl(SS.lerp(196, 222, dark), SS.lerp(40, 56, dark), SS.lerp(42, 8, dark), 1));
+        bg.addColorStop(0.68, SS.hsl(SS.lerp(268, 240, dark), SS.lerp(30, 44, dark), SS.lerp(34, 7, dark), 1));
+        bg.addColorStop(0.86, SS.hsl(SS.lerp(24, 258, dark), SS.lerp(44, 48, dark), SS.lerp(30, 6, dark), 1));
+        bg.addColorStop(1.00, SS.hsl(SS.lerp(16, 246, dark), SS.lerp(50, 54, dark), SS.lerp(18, 3, dark), 1));
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Тёплый отсвет от серпа на облака — только пока Солнце открыто
+        if (phase < 0.96) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const warm = (1 - phase) * (0.30 + breathe * 0.08);
+            SS.glow(ctx, s.cx, s.cy, Math.max(w, h) * 0.55, 'rgba(255,196,120,0.5)', warm);
+            SS.glow(ctx, s.cx, s.cy, s.sunR * 4.2, 'rgba(255,224,168,0.5)', warm * 0.7);
+            ctx.restore();
+        }
+    },
+
+    /** Цветные пелены неба: чем ближе полная фаза, тем они заметнее. */
+    drawVeils(s, corona, breathe) {
+        const { ctx } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.veils.length; i++) {
+            const v = s.veils[i];
+            const dx = Math.sin(s.t * v.drift * 0.12 + v.ph) * v.r * 0.35;
+            const dy = Math.cos(s.t * v.drift * 0.09 + v.ph * 1.2) * v.r * 0.30;
+            const a = v.a * (0.55 + corona * 0.75) * (0.7 + breathe * 0.5);
+            SS.glow(ctx, v.x + dx, v.y + dy, v.r, SS.hsl(v.hue, 72, 52, 0.5), a);
+        }
+        ctx.restore();
+    },
+
+    drawStars(s, corona, t) {
+        if (corona < 0.02) return;
+        const { ctx } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.stars.length; i++) {
+            const st = s.stars[i];
+            const tw = 0.4 + 0.6 * Math.sin(t * st.sp + st.phase);
+            const a = tw * corona * 0.85;
+            if (a < 0.03) continue;
+            const hue = 200 + st.tone * 140;
+            ctx.fillStyle = SS.hsl(hue, 30 + st.tone * 40, 82, a);
+            ctx.beginPath();
+            ctx.arc(st.x, st.y, st.r, 0, SS.TAU);
+            ctx.fill();
+            if (st.r > 1.2) {
+                SS.glow(ctx, st.x, st.y, st.r * 5, SS.hsl(hue, 50, 76, 0.5), a * 0.3);
+            }
+        }
+        ctx.restore();
+    },
+
+    drawClouds(s, phase, breathe) {
+        const { ctx, w, h, t } = s;
+        const light = SS.lerp(1, 0.18, SS.smoothstep(phase));
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.cloudBands.length; i++) {
+            const c = s.cloudBands[i];
+            const x = c.x + Math.sin(t * c.drift * 0.2 + c.ph) * w * 0.04;
+            const y = c.y + Math.cos(t * c.drift * 0.15 + c.ph) * 6;
+            const g = ctx.createLinearGradient(x - c.len * 0.5, y, x + c.len * 0.5, y);
+            const a = c.a * light * (0.7 + breathe * 0.5);
+            g.addColorStop(0, SS.hsl(c.hue, 70, 72, 0));
+            g.addColorStop(0.35, SS.hsl(c.hue, 70, 72, a));
+            g.addColorStop(0.7, SS.hsl(c.hue + 12, 60, 80, a * 0.8));
+            g.addColorStop(1, SS.hsl(c.hue, 70, 72, 0));
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.ellipse(x, y, c.len * 0.5, c.th, 0, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    /** Корона: лучи + общее гало на offscreen-слое половинного разрешения. */
+    buildCorona(s, corona, breathe) {
+        const { lowCtx, w } = s;
+        const sc = s.low.width / w;
+        const R = s.sunR;
+        const t = s.t;
+
+        lowCtx.setTransform(1, 0, 0, 1, 0, 0);
+        lowCtx.clearRect(0, 0, s.low.width, s.low.height);
+        if (corona < 0.01) return;
+
+        lowCtx.save();
+        lowCtx.scale(sc, sc);
+        lowCtx.globalCompositeOperation = 'lighter';
+
+        // Общее гало — сильно вытянуто горизонтально: у короны оно шире экватора
+        const g = lowCtx.createRadialGradient(s.cx, s.cy, R * 0.95, s.cx, s.cy, R * 2.9);
+        g.addColorStop(0, 'rgba(255,251,236,' + (0.95 * corona).toFixed(3) + ')');
+        g.addColorStop(0.16, 'rgba(255,238,206,' + (0.42 * corona).toFixed(3) + ')');
+        g.addColorStop(0.52, 'rgba(232,224,255,' + (0.14 * corona).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(180,196,255,0)');
+        lowCtx.fillStyle = g;
+        lowCtx.beginPath();
+        lowCtx.arc(s.cx, s.cy, R * 2.9, 0, SS.TAU);
+        lowCtx.fill();
+
+        // Лучи
+        lowCtx.lineCap = 'round';
+        for (let i = 0; i < s.rays.length; i++) {
+            const ry = s.rays[i];
+            // Медленное «дыхание» отдельного луча
+            const flick = 0.70 + 0.30 * Math.sin(t * ry.drift + ry.a * 3.1);
+            const inner = R * (1.0 + 0.02 * flick);
+            const outer = R * (1.0 + ry.len * flick);
+            const x1 = s.cx + Math.cos(ry.a) * inner;
+            const y1 = s.cy + Math.sin(ry.a) * inner;
+            const x2 = s.cx + Math.cos(ry.a) * outer;
+            const y2 = s.cy + Math.sin(ry.a) * outer;
+            const grad = lowCtx.createLinearGradient(x1, y1, x2, y2);
+            const a = ry.bright * corona * (0.30 + breathe * 0.25);
+            grad.addColorStop(0, 'rgba(255,250,238,' + Math.min(1, a * 2.1).toFixed(3) + ')');
+            grad.addColorStop(0.28, 'rgba(255,232,196,' + Math.min(1, a * 1.1).toFixed(3) + ')');
+            grad.addColorStop(1, 'rgba(212,214,255,0)');
+            lowCtx.strokeStyle = grad;
+            lowCtx.lineWidth = ry.w * (0.55 + flick * 0.8);
+            lowCtx.beginPath();
+            lowCtx.moveTo(x1, y1);
+            lowCtx.lineTo(x2, y2);
+            lowCtx.stroke();
+        }
+
+        // «Шлемы» — три длинных стримера, характерных для солнечного максимума
+        for (let k = 0; k < 3; k++) {
+            const baseA = k * (SS.TAU / 3) + 0.4;
+            for (let j = 0; j < 12; j++) {
+                const a = baseA + (j / 12 - 0.5) * 0.55;
+                const len = R * (1.9 + 0.9 * Math.sin(j * 1.3 + t * 0.25));
+                lowCtx.beginPath();
+                lowCtx.moveTo(s.cx + Math.cos(a) * R * 1.01, s.cy + Math.sin(a) * R * 1.01);
+                lowCtx.lineTo(s.cx + Math.cos(a) * len, s.cy + Math.sin(a) * len);
+                lowCtx.strokeStyle = 'rgba(240,236,255,' + (0.10 * corona).toFixed(3) + ')';
+                lowCtx.lineWidth = 2.4;
+                lowCtx.stroke();
+            }
+        }
+
+        lowCtx.restore();
+    },
+
+    compositeCorona(s, corona) {
+        if (corona < 0.01) return;
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(' + Math.round(18 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(s.low, 0, 0, s.low.width, s.low.height, 0, 0, w, h);
+        ctx.filter = 'blur(' + Math.round(4 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.6;
+        ctx.drawImage(s.low, 0, 0, s.low.width, s.low.height, 0, 0, w, h);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    },
+
+    /** Диск Солнца и серп, пока Луна не закрыла его полностью. */
+    drawSunDisk(s, phase, corona) {
+        if (phase >= 0.995) return;
+        const { ctx, t } = s;
+        const R = s.sunR;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, R, 0, SS.TAU);
+        ctx.clip();
+
+        const g = ctx.createRadialGradient(s.cx, s.cy, 0, s.cx, s.cy, R);
+        g.addColorStop(0, '#fffdf4');
+        g.addColorStop(0.55, '#fff2cc');
+        g.addColorStop(1, '#ffd79a');
+        ctx.fillStyle = g;
+        ctx.fillRect(s.cx - R, s.cy - R, R * 2, R * 2);
+
+        // Грануляция тонкими кольцами
+        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 6; k++) {
+            const ph = ((t * 0.08 + k / 6) % 1);
+            ctx.beginPath();
+            ctx.arc(s.cx, s.cy, R * ph, 0, SS.TAU);
+            ctx.strokeStyle = 'rgba(255,255,240,' + (0.05 * (1 - ph)).toFixed(3) + ')';
+            ctx.lineWidth = R * 0.08;
+            ctx.stroke();
+        }
+        ctx.restore();
+
+        // Лимб
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, R * 0.995, 0, SS.TAU);
+        ctx.strokeStyle = 'rgba(255,252,236,0.85)';
+        ctx.lineWidth = Math.max(1.2, R * 0.03);
+        ctx.stroke();
+        ctx.restore();
+    },
+
+    /** Луна: чёрный диск с еле заметной пепельной подсветкой края. */
+    drawMoon(s, phase, corona) {
+        const { ctx } = s;
+        const R = s.moonR;
+
+        ctx.beginPath();
+        ctx.arc(s.moonX, s.moonY, R, 0, SS.TAU);
+        ctx.fillStyle = '#000000';
+        ctx.fill();
+
+        // Пепельный свет: тонкий холодный обод по краю диска
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.beginPath();
+        ctx.arc(s.moonX, s.moonY, R * 0.995, 0, SS.TAU);
+        ctx.strokeStyle = 'rgba(120,140,190,' + (0.10 + phase * 0.10).toFixed(3) + ')';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+
+        // При полной фазе Луна центрируется — в этот момент её край
+        // должен совпасть с кромкой Солнца, иначе появится светлая щель
+        if (phase > 0.985) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.beginPath();
+            ctx.arc(s.moonX, s.moonY, R * 1.004, 0, SS.TAU);
+            ctx.strokeStyle = 'rgba(255,236,196,' + (0.10 * corona).toFixed(3) + ')';
+            ctx.lineWidth = Math.max(1, R * 0.018);
+            ctx.stroke();
+            ctx.restore();
+        }
+    },
+
+    /** Бриллиантовое кольцо: вспышка в момент, когда серп схлопывается в точку. */
+    drawDiamond(s, phase, corona) {
+        const { ctx, w, h } = s;
+        // Пик вспышки — на подходах к полной фазе
+        const near = Math.max(0, 1 - Math.abs(phase - 0.90) / 0.10);
+        const near2 = Math.max(0, 1 - Math.abs(phase - 0.995) / 0.02);
+        const flash = Math.max(near, near2);
+        if (flash < 0.02) return;
+
+        // Точка вспышки — на кромке диска там, где серп гаснет последним
+        const dx = s.cx - (s.moonX - s.cx);
+        const dy = s.cy - (s.moonY - s.cy);
+        const ang = Math.atan2(dy - s.cy, dx - s.cx);
+        const bx = s.cx + Math.cos(ang) * s.sunR * 1.0;
+        const by = s.cy + Math.sin(ang) * s.sunR * 1.0;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const R = s.sunR;
+        SS.glow(ctx, bx, by, R * 1.6, 'rgba(255,252,240,0.9)', 0.75 * flash);
+        SS.glow(ctx, bx, by, R * 4.5, 'rgba(255,236,200,0.6)', 0.30 * flash);
+
+        // Крест блика
+        const len = R * 3.4 * flash;
+        const g = ctx.createLinearGradient(bx - len, by, bx + len, by);
+        g.addColorStop(0, 'rgba(255,248,230,0)');
+        g.addColorStop(0.5, 'rgba(255,252,240,' + (0.55 * flash).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(255,248,230,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(bx - len, by - 1.1, len * 2, 2.2);
+        const g2 = ctx.createLinearGradient(bx, by - len, bx, by + len);
+        g2.addColorStop(0, 'rgba(255,248,230,0)');
+        g2.addColorStop(0.5, 'rgba(255,252,240,' + (0.40 * flash).toFixed(3) + ')');
+        g2.addColorStop(1, 'rgba(255,248,230,0)');
+        ctx.fillStyle = g2;
+        ctx.fillRect(bx - 0.9, by - len, 1.8, len * 2);
+        ctx.restore();
+        void w; void h;
+    }
+});

@@ -1,0 +1,590 @@
+/* Gravity Wells — частицы в поле тяготения массивных тел.
+ *
+ * Слои (сзади вперёд):
+ *   1. фон: глубокое космическое пространство, туманность и звёзды
+ *   2. ореолы тел: растущие радиальные градиенты (гравитационная линза)
+ *   3. след частиц на offscreen-слое половинного разрешения с затуханием
+ *   4. тела: раскалённые ядра с короной и кольцом
+ *   5. вспышки при рождении тела и клике
+ *   6. виньетка
+ *
+ * Физика: у каждого тела масса и радиус гравитационного захвата. Частицы
+ * движутся по полунеявному Эйлеру; при входе в радиус захвата получают
+ * «орбитальный» импульс и дальше летают по спирали, пока не поглотятся.
+ * При поглощении тело на мгновение вспыхивает и подрастает.
+ *
+ * Интерактив: клик/движение мыши добавляет тело в точке, клик по телу — толчок.
+ */
+SS.start({
+    title: 'Gravity Wells',
+
+    init(s) {
+        s.random = SS.rng(60321);
+        s.noise = SS.makeNoise(9182);
+
+        // Слой следа: половинное разрешение, гасится с коэффициентом
+        s.trailScale = 0.5;
+        s.trail = document.createElement('canvas');
+        s.trail.width = Math.max(2, Math.round(s.w * s.trailScale));
+        s.trail.height = Math.max(2, Math.round(s.h * s.trailScale));
+        s.trailCtx = s.trail.getContext('2d');
+
+        // Слой свечения тел — чтобы ореолы складывались аддитивно без грязи
+        s.bloom = document.createElement('canvas');
+        s.bloom.width = Math.max(2, Math.round(s.w * 0.4));
+        s.bloom.height = Math.max(2, Math.round(s.h * 0.4));
+        s.bloomCtx = s.bloom.getContext('2d');
+
+        // Фоновые звёзды
+        s.stars = [];
+        const starN = Math.round((s.w * s.h) / 4200);
+        for (let i = 0; i < starN; i++) {
+            s.stars.push({
+                x: s.random() * s.w,
+                y: s.random() * s.h,
+                r: 0.3 + s.random() * 1.5,
+                phase: s.random() * SS.TAU,
+                speed: 0.3 + s.random() * 1.6,
+                warm: s.random() > 0.78
+            });
+        }
+
+        // Тела
+        s.bodies = [];
+        s.pulses = [];
+        const preset = [
+            { nx: 0.30, ny: 0.42, r: 0.115, m: 1.0 },
+            { nx: 0.70, ny: 0.60, r: 0.085, m: 0.72 },
+            { nx: 0.50, ny: 0.20, r: 0.055, m: 0.40 }
+        ];
+        for (let i = 0; i < preset.length; i++) {
+            const p = preset[i];
+            s.bodies.push(this.makeBody(s, p.nx * s.w, p.ny * s.h, Math.min(s.w, s.h) * p.r, p.m, 0));
+        }
+
+        // Частицы: стартуют уже в движении
+        s.particles = [];
+        const count = Math.round(SS.clamp((s.w * s.h) / 950, 1400, 2600));
+        for (let i = 0; i < count; i++) {
+            s.particles.push(this.makeParticle(s, true));
+        }
+
+        // Прогрев: просчитываем секунду физики, чтобы след был уже нарисован
+        for (let k = 0; k < 110; k++) {
+            this.stepParticles(s, 1 / 60, true);
+            this.paintTrail(s);
+        }
+
+        s.mouse = { x: s.w * 0.5, y: s.h * 0.5, active: false };
+        s.addCooldown = 0;
+        s.breathe = 0;
+    },
+
+    /** Новое тело: масса задаёт радиус захвата и цвет. */
+    makeBody(s, x, y, r, mass, age) {
+        return {
+            x: x,
+            y: y,
+            r: r,
+            mass: mass,
+            age: age,
+            tx: 0,
+            ty: 0,
+            phase: s.random() * SS.TAU,
+            flash: 0,
+            hue: 186 + s.random() * 76,
+            vx: 0,
+            vy: 0
+        };
+    },
+
+    makeParticle(s, seeded) {
+        // Спавн на кольце вокруг случайного тела: частица сразу на орбите.
+        // Радиус в долях экрана, скорость — орбитальная от массы тела.
+        if (s.bodies.length === 0) {
+            return {
+                x: s.random() * s.w,
+                y: s.random() * s.h,
+                vx: (s.random() - 0.5) * 60,
+                vy: (s.random() - 0.5) * 60,
+                life: 1,
+                hue: 170 + s.random() * 100,
+                size: 0.9 + s.random() * 1.7,
+                bright: 0.45 + s.random() * 0.55
+            };
+        }
+
+        const b = s.bodies[Math.floor(s.random() * s.bodies.length)];
+        const minR = Math.max(b.r * 1.8, s.h * 0.13);
+        const maxR = Math.max(minR + 1, Math.min(s.w, s.h) * (seeded ? 0.62 : 0.55));
+        // Квадратный корень — равномерно по площади кольца
+        const d = minR + (maxR - minR) * Math.sqrt(s.random());
+        const ang = s.random() * SS.TAU;
+        const x = b.x + Math.cos(ang) * d;
+        const y = b.y + Math.sin(ang) * d;
+
+        // Орбитальная скорость v = sqrt(G·m/d), с разбросом ±18 %
+        const vOrb = Math.sqrt((b.mass * s.h * s.h * 18) / d) * (0.82 + s.random() * 0.36);
+        const dir = s.random() < 0.5 ? 1 : -1;
+        const tx = -Math.sin(ang) * dir;
+        const ty = Math.cos(ang) * dir;
+
+        return {
+            x: x,
+            y: y,
+            vx: tx * vOrb,
+            vy: ty * vOrb,
+            life: 1,
+            hue: seeded ? 166 + s.random() * 110 : 186 + s.random() * 74,
+            size: 0.9 + s.random() * 1.7,
+            bright: 0.45 + s.random() * 0.55
+        };
+    },
+
+    onPointerDown(p, s) {
+        // Клик по существующему телу — толчок, иначе новое тело
+        let hit = null;
+        for (let i = 0; i < s.bodies.length; i++) {
+            const b = s.bodies[i];
+            if (Math.hypot(p.x - b.x, p.y - b.y) < b.r * 1.35) {
+                hit = b;
+                break;
+            }
+        }
+
+        if (hit) {
+            hit.flash = 1;
+            hit.mass *= 1.05;
+            hit.r *= 1.03;
+            // Отталкиваем частицы от тела — «взрыв»
+            for (let i = 0; i < s.particles.length; i++) {
+                const pt = s.particles[i];
+                const dx = pt.x - hit.x;
+                const dy = pt.y - hit.y;
+                const d2 = dx * dx + dy * dy;
+                if (d2 > (hit.r * 5) * (hit.r * 5)) continue;
+                const inv = 1 / (Math.sqrt(d2) || 1);
+                pt.vx += dx * inv * 220;
+                pt.vy += dy * inv * 220;
+                pt.orbit = null;
+            }
+            s.pulses.push({ x: hit.x, y: hit.y, r: hit.r, life: 1, hue: hit.hue });
+        } else {
+            // Ограничиваем число тел, чтобы поле не превращалось в кашу
+            if (s.bodies.length >= 8) {
+                const oldest = s.bodies.reduce((a, b) => (a.age > b.age ? a : b));
+                oldest.dying = 1;
+            }
+            const size = Math.min(s.w, s.h) * (0.045 + s.random() * 0.035);
+            const body = this.makeBody(s, p.x, p.y, size, 0.35 + size / (s.h * 0.09), 0);
+            body.phase = s.t * 2;
+            s.bodies.push(body);
+            s.pulses.push({ x: p.x, y: p.y, r: size, life: 1, hue: body.hue });
+        }
+    },
+
+    onPointerMove(p, s) {
+        s.mouse.x = p.x;
+        s.mouse.y = p.y;
+        s.mouse.active = true;
+    },
+
+    frame(s) {
+        // Количество шагов физики зависит от dt: одинаково на любом FPS
+        const dt = Math.min(s.dt, 1 / 30);
+        this.stepParticles(s, dt, false);
+        this.updateBodies(s, dt);
+        this.paintTrail(s);
+        this.draw(s);
+    },
+
+    /* ---------------- физика ---------------- */
+
+    stepParticles(s, dt, warm) {
+        const bodies = s.bodies;
+        const bn = bodies.length;
+        const parts = s.particles;
+        const w = s.w;
+        const h = s.h;
+
+        for (let i = 0; i < parts.length; i++) {
+            const p = parts[i];
+            p.life -= dt * 0.045;
+
+            // Суммарное ускорение от всех тел
+            let ax = 0;
+            let ay = 0;
+            let nearest = null;
+            let nearestD2 = Infinity;
+
+            for (let k = 0; k < bn; k++) {
+                const b = bodies[k];
+                const dx = b.x - p.x;
+                const dy = b.y - p.y;
+                const d2 = dx * dx + dy * dy;
+                if (d2 > (s.w * 0.55) * (s.w * 0.55)) continue;
+                const d = Math.sqrt(d2) + 1;
+                // Мягкая сила: на малых расстояниях ограничена, чтобы не «выстреливало»
+                const g = (b.mass * s.h * s.h * 18) / (d * d);
+                const inv = 1 / d;
+                ax += dx * inv * g;
+                ay += dy * inv * g;
+                if (d2 < nearestD2) {
+                    nearestD2 = d2;
+                    nearest = b;
+                }
+            }
+
+            // Мягкое дыхание поля: лёгкая турбулентность, иначе картина мёртвая
+            ax += Math.sin(p.y * 0.004 + s.t * 0.5) * 4;
+            ay += Math.cos(p.x * 0.004 + s.t * 0.42) * 4;
+
+            p.vx += ax * dt;
+            p.vy += ay * dt;
+
+            // Ограничение скорости: без него частицы у центра улетают на 4K
+            const sp2 = p.vx * p.vx + p.vy * p.vy;
+            const maxSp = h * 2.4;
+            if (sp2 > maxSp * maxSp) {
+                const k = maxSp / Math.sqrt(sp2);
+                p.vx *= k;
+                p.vy *= k;
+            }
+
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+
+            // Поглощение телом — частица умирает и перерождается с края
+            if (nearest) {
+                const rr = nearest.r * 1.02;
+                if (nearestD2 < rr * rr) {
+                    nearest.flash = Math.min(1, nearest.flash + 0.05);
+                    this.respawn(s, p);
+                    continue;
+                }
+            }
+
+            // За пределами экрана с запасом — перерождаемся
+            const margin = s.w * 0.35;
+            if (p.x < -margin || p.x > w + margin || p.y < -margin || p.y > h + margin || p.life <= 0) {
+                this.respawn(s, p);
+            }
+        }
+    },
+
+    respawn(s, p) {
+        const np = this.makeParticle(s, false);
+        p.x = np.x;
+        p.y = np.y;
+        p.vx = np.vx;
+        p.vy = np.vy;
+        p.life = 1;
+        p.hue = np.hue;
+        p.size = np.size;
+        p.bright = np.bright;
+    },
+
+    updateBodies(s, dt) {
+        for (let i = s.bodies.length - 1; i >= 0; i--) {
+            const b = s.bodies[i];
+            b.age += dt;
+            b.flash = Math.max(0, b.flash - dt * 2.4);
+            b.r += (b.r * 0.0004) * (b.flash > 0 ? 1 : 0);
+            b.phase += dt * 0.35;
+
+            if (b.dying) {
+                b.dying -= dt * 4;
+                if (b.dying <= 0) {
+                    s.bodies.splice(i, 1);
+                    s.pulses.push({ x: b.x, y: b.y, r: b.r, life: 1, hue: b.hue, out: true });
+                }
+            }
+        }
+        // Если все тела ушли — возвращаем центральное
+        if (s.bodies.length === 0) {
+            s.bodies.push(this.makeBody(s, s.w * 0.5, s.h * 0.5, Math.min(s.w, s.h) * 0.10, 1, 0));
+        }
+
+        for (let i = s.pulses.length - 1; i >= 0; i--) {
+            const p = s.pulses[i];
+            p.life -= dt * 1.4;
+            if (p.life <= 0) s.pulses.splice(i, 1);
+        }
+    },
+
+    /** Рисуем частицы в слой следа с частичным затуханием. */
+    paintTrail(s) {
+        const g = s.trailCtx;
+        const k = s.trailScale;
+
+        const fade = 1 - Math.pow(0.955, s.dt * 60);
+        g.globalCompositeOperation = 'destination-out';
+        g.fillStyle = 'rgba(0,0,0,' + fade.toFixed(4) + ')';
+        g.fillRect(0, 0, s.trail.width, s.trail.height);
+
+        g.globalCompositeOperation = 'lighter';
+        const parts = s.particles;
+        for (let i = 0; i < parts.length; i++) {
+            const p = parts[i];
+            const a = p.bright * 0.30 * SS.clamp(p.life, 0, 1);
+            if (a < 0.01) continue;
+            g.fillStyle = SS.hsl(p.hue, 92, 62, a);
+            g.beginPath();
+            g.arc(p.x * k, p.y * k, p.size * k, 0, SS.TAU);
+            g.fill();
+        }
+        g.globalCompositeOperation = 'source-over';
+    },
+
+    /* ---------------- отрисовка ---------------- */
+
+    draw(s) {
+        const { ctx, w, h, t } = s;
+
+        // 1. Фон
+        const bg = ctx.createRadialGradient(w * 0.5, h * 0.42, 0, w * 0.5, h * 0.42, Math.max(w, h) * 0.85);
+        bg.addColorStop(0, '#0a1730');
+        bg.addColorStop(0.35, '#071020');
+        bg.addColorStop(0.7, '#040a15');
+        bg.addColorStop(1, '#01030a');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Дышащее свечение поля
+        const breathe = 0.5 + 0.5 * Math.sin(t * 0.19);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.bodies.length; i++) {
+            const b = s.bodies[i];
+            const r = Math.max(s.w, s.h) * (0.24 + breathe * 0.07) * (0.6 + b.mass * 0.4);
+            SS.glow(ctx, b.x, b.y, r, SS.hsl(b.hue, 90, 55), 0.035 + breathe * 0.02);
+        }
+        ctx.restore();
+
+        // 2. Звёзды
+        this.drawStars(s);
+
+        // 3. След частиц
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.95;
+        ctx.drawImage(s.trail, 0, 0, s.trail.width, s.trail.height, 0, 0, w, h);
+        ctx.restore();
+
+        // 4. Частицы поверх следа — яркие искры
+        this.drawParticles(s);
+
+        // 5. Тела
+        this.drawBodies(s);
+
+        // 6. Импульсы от кликов
+        this.drawPulses(s);
+
+        // 7. Курсор-прицел при активности мыши
+        if (s.mouse.active) this.drawCursor(s);
+
+        SS.vignette(ctx, w, h, 0.72);
+    },
+
+    drawStars(s) {
+        const { ctx, t } = s;
+        for (let i = 0; i < s.stars.length; i++) {
+            const st = s.stars[i];
+            const tw = 0.4 + 0.6 * Math.sin(t * st.speed + st.phase);
+            const a = tw * 0.8;
+            if (a < 0.04) continue;
+            ctx.fillStyle = st.warm
+                ? 'rgba(255,225,190,' + a.toFixed(3) + ')'
+                : 'rgba(190,215,255,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(st.x, st.y, st.r, 0, SS.TAU);
+            ctx.fill();
+        }
+    },
+
+    drawParticles(s) {
+        const { ctx } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const parts = s.particles;
+        // Рисуем точками без свечения — след уже даёт мягкость
+        for (let i = 0; i < parts.length; i++) {
+            const p = parts[i];
+            const a = p.bright * SS.clamp(p.life, 0, 1);
+            ctx.fillStyle = SS.hsl(p.hue, 95, 70, a * 0.85);
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size * 1.05, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    drawBodies(s) {
+        const { ctx, t } = s;
+        const bg = s.bloomCtx;
+        const bk = 0.4;
+
+        bg.clearRect(0, 0, s.bloom.width, s.bloom.height);
+        bg.globalCompositeOperation = 'lighter';
+
+        for (let i = 0; i < s.bodies.length; i++) {
+            const b = s.bodies[i];
+            const pulse = 0.9 + 0.1 * Math.sin(t * 1.1 + b.phase);
+            const r = b.r * pulse;
+            const g = bg.createRadialGradient(b.x * bk, b.y * bk, 0, b.x * bk, b.y * bk, r * bk * 5.5);
+            g.addColorStop(0, SS.hsl(b.hue, 100, 92, 0.85));
+            g.addColorStop(0.12, SS.hsl(b.hue, 100, 72, 0.50));
+            g.addColorStop(0.4, SS.hsl(b.hue - 18, 95, 52, 0.16));
+            g.addColorStop(1, SS.hsl(b.hue - 30, 90, 40, 0));
+            bg.fillStyle = g;
+            bg.beginPath();
+            bg.arc(b.x * bk, b.y * bk, r * bk * 5.5, 0, SS.TAU);
+            bg.fill();
+        }
+
+        // Растягиваем ореолы с размытием — мягкое гало
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(' + Math.round(10 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(s.bloom, 0, 0, s.bloom.width, s.bloom.height, 0, 0, s.w, s.h);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        // Ядра тел
+        for (let i = 0; i < s.bodies.length; i++) {
+            const b = s.bodies[i];
+            const pulse = 0.9 + 0.1 * Math.sin(t * 1.1 + b.phase);
+            const r = b.r * pulse;
+            const fade = b.dying ? SS.clamp(b.dying, 0, 1) : 1;
+
+            ctx.save();
+            ctx.globalAlpha = fade;
+
+            // Аккреционный диск: сплюснутые кольца под углом, вращаются
+            this.drawAccretion(s, b, r);
+
+            // Тёмное тело: поглощает свет, а не излучает — так читается «дыра»
+            const core = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, r);
+            core.addColorStop(0, 'rgba(1,2,6,1)');
+            core.addColorStop(0.72, 'rgba(3,5,12,0.98)');
+            core.addColorStop(0.93, SS.hsl(b.hue, 90, 34, 0.72));
+            core.addColorStop(1, SS.hsl(b.hue, 95, 58, 0.12));
+            ctx.fillStyle = core;
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, r, 0, SS.TAU);
+            ctx.fill();
+
+            // Фотонное кольцо — яркая тонкая окружность по краю
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.strokeStyle = SS.hsl(b.hue + 8, 100, 88, 0.80 + b.flash * 0.20);
+            ctx.lineWidth = Math.max(1.2, r * 0.026);
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, r * 0.985, 0, SS.TAU);
+            ctx.stroke();
+
+            // Второе, сдержанное кольцо снаружи
+            ctx.strokeStyle = SS.hsl(b.hue - 20, 95, 66, 0.26 + b.flash * 0.2);
+            ctx.lineWidth = Math.max(1, r * 0.014);
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, r * 1.22, 0, SS.TAU);
+            ctx.stroke();
+
+            ctx.restore();
+        }
+    },
+
+    /** Аккреционный диск: сплюснутые кольца под наклоном, вращаются. */
+    drawAccretion(s, b, r) {
+        const ctx = s.ctx;
+        const tilt = -0.30;
+        const spin = b.phase * 0.7;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(b.x, b.y);
+        ctx.rotate(tilt);
+
+        // Внешний газовый диск: широкий, сплюснутый, полупрозрачный
+        ctx.save();
+        ctx.scale(1, 0.26);
+        const outer = ctx.createRadialGradient(0, 0, r * 0.85, 0, 0, r * 2.9);
+        outer.addColorStop(0, SS.hsl(b.hue - 6, 95, 66, 0));
+        outer.addColorStop(0.28, SS.hsl(b.hue - 14, 96, 62, 0.62));
+        outer.addColorStop(0.56, SS.hsl(b.hue - 30, 94, 52, 0.34));
+        outer.addColorStop(0.82, SS.hsl(b.hue - 44, 92, 44, 0.12));
+        outer.addColorStop(1, SS.hsl(b.hue - 52, 90, 40, 0));
+        ctx.fillStyle = outer;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 2.9, 0, SS.TAU);
+        ctx.fill();
+        ctx.restore();
+
+        // Внутреннее горячее кольцо со сгустками — читается как вещество
+        ctx.save();
+        ctx.scale(1, 0.26);
+        // Много мелких сгустков разных размеров — получается зернистая струя
+        for (let k = 0; k < 160; k++) {
+            const a = spin * (1 + (k % 3) * 0.12) + (k / 160) * SS.TAU * 1.0;
+            const wobble = 0.5 + 0.5 * Math.sin(k * 1.73 + 0.6);
+            const rr = r * (1.05 + 0.95 * wobble);
+            const hot = 0.5 + 0.5 * Math.sin(k * 2.31 - s.t * 1.4);
+            ctx.fillStyle = SS.hsl(b.hue + 14 - hot * 30, 100, 62 + hot * 30, 0.10 + hot * 0.32);
+            ctx.beginPath();
+            ctx.arc(Math.cos(a) * rr, Math.sin(a) * rr, r * (0.03 + hot * 0.05), 0, SS.TAU);
+            ctx.fill();
+        }
+        // Яркий передний край диска (ближняя к зрителю сторона)
+        const rim = ctx.createLinearGradient(-r * 2.2, 0, r * 2.2, 0);
+        rim.addColorStop(0, SS.hsl(b.hue - 20, 95, 58, 0));
+        rim.addColorStop(0.5, SS.hsl(b.hue + 16, 100, 88, 0.34));
+        rim.addColorStop(1, SS.hsl(b.hue - 20, 95, 58, 0));
+        ctx.fillStyle = rim;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 2.2, r * 0.26, 0, 0, SS.TAU);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.restore();
+    },
+
+    drawPulses(s) {
+        const { ctx } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.pulses.length; i++) {
+            const p = s.pulses[i];
+            const a = p.life * p.life;
+            const grow = p.out ? 1 + (1 - p.life) * 2.2 : 1 + (1 - p.life) * 3.4;
+            const rr = p.r * grow;
+            ctx.strokeStyle = SS.hsl(p.hue, 95, 76, a * 0.55);
+            ctx.lineWidth = Math.max(1, 2.4 * p.life);
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, rr, 0, SS.TAU);
+            ctx.stroke();
+            SS.glow(ctx, p.x, p.y, rr * 1.6, SS.hsl(p.hue, 95, 65), a * 0.10);
+        }
+        ctx.restore();
+    },
+
+    drawCursor(s) {
+        const { ctx } = s;
+        const m = s.mouse;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const pulse = 0.6 + 0.4 * Math.sin(s.t * 2.6);
+        ctx.strokeStyle = 'rgba(160,220,255,' + (0.18 + pulse * 0.12).toFixed(3) + ')';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, s.h * 0.03, 0, SS.TAU);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(m.x - s.h * 0.045, m.y);
+        ctx.lineTo(m.x - s.h * 0.018, m.y);
+        ctx.moveTo(m.x + s.h * 0.018, m.y);
+        ctx.lineTo(m.x + s.h * 0.045, m.y);
+        ctx.stroke();
+        ctx.restore();
+    }
+});

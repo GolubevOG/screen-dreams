@@ -1,122 +1,735 @@
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+/* Forest — ночной лес в три плана, луна за стволами.
+ *
+ * Идея: не «набор ёлочек», а настоящая глубина. Лес строится слоями —
+ * дальний (светлый, мелкий, съеденный дымкой), средний и ближний (почти
+ * чёрный, крупный). Между слоями лежит туман: он и создаёт ощущение
+ * расстояния, потому что воздух не бывает прозрачным.
+ *
+ * Крона не рисуется одним шаром: она собрана из десятков мелких комьев
+ * листвы. Круг даёт гладкий силуэт и читается как гриб; сумма неровных
+ * комьев — как настоящая листва, где видны просветы.
+ *
+ * Слои: небо → луна с ореолом → дальний лес → туман → средний лес →
+ * туман → ближний лес → земля с травами → лучи света → светляки и
+ * листья → виньетка.
+ */
+SS.start({
+    title: 'Forest',
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resize);
-resize();
+    init(s) {
+        s.random = SS.rng(7777);
+        s.noise = SS.makeNoise(2024);
+        s._w = 0;
+        s._h = 0;
+        this.layout(s);
+    },
 
-const trees = [];
-for (let i = 0; i < 25; i++) {
-    trees.push({
-        x: Math.random() * canvas.width,
-        height: 80 + Math.random() * 150,
-        width: 20 + Math.random() * 40,
-        shade: Math.random() * 0.3
-    });
-}
+    /** Геометрия леса зависит от размера окна — строим при resize. */
+    layout(s) {
+        const { w, h } = s;
+        if (s._w === w && s._h === h && s.layers) return;
+        s._w = w;
+        s._h = h;
 
-const fireflies = [];
-for (let i = 0; i < 30; i++) {
-    fireflies.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        size: 1 + Math.random() * 2,
-        speedX: (Math.random() - 0.5) * 0.3,
-        speedY: (Math.random() - 0.5) * 0.3,
-        phase: Math.random() * Math.PI * 2,
-        phaseSpeed: 0.02 + Math.random() * 0.03
-    });
-}
+        const r = s.random;
 
-let fogOffset = 0;
+        /* Три плана. Чем ближе — тем темнее силуэт и крупнее ствол:
+         * это воздушная перспектива, а не просто масштаб. */
+        const specs = [
+            { count: 12, height: 0.34, ground: 0.735, light: 26, sat: 16, alpha: 0.40, sway: 0.4, trunk: 0.8, puffs: 34, puffScale: 1 },
+            { count: 8, height: 0.58, ground: 0.865, light: 15, sat: 20, alpha: 0.80, sway: 1.0, trunk: 1.0, puffs: 46, puffScale: 1 },
+            { count: 2, height: 0.98, ground: 1.10, light: 5, sat: 24, alpha: 1.0, sway: 1.5, trunk: 1.9, puffs: 54, puffScale: 0.45 }
+        ];
 
-function drawTree(x, baseY, height, width, shade) {
-    ctx.fillStyle = `rgb(${10 + shade * 20}, ${40 + shade * 30}, ${15 + shade * 15})`;
-    ctx.beginPath();
-    ctx.moveTo(x, baseY - height);
-    ctx.lineTo(x - width / 2, baseY);
-    ctx.lineTo(x + width / 2, baseY);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = `rgb(${30 + shade * 20}, ${20 + shade * 10}, ${10})`;
-    ctx.fillRect(x - 3, baseY, 6, 15);
-}
-
-function animate() {
-    ctx.fillStyle = '#050a05';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    const groundY = canvas.height * 0.85;
-    ctx.fillStyle = '#0a1a0a';
-    ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
-
-    trees.sort((a, b) => a.height - b.height);
-    trees.forEach(tree => {
-        drawTree(tree.x, groundY, tree.height, tree.width, tree.shade);
-    });
-
-    fogOffset += 0.2;
-    for (let i = 0; i < 3; i++) {
-        const gradient = ctx.createLinearGradient(0, groundY - 60 + i * 30, 0, groundY + 20);
-        gradient.addColorStop(0, 'transparent');
-        gradient.addColorStop(0.5, `rgba(100, 150, 100, ${0.04 - i * 0.01})`);
-        gradient.addColorStop(1, 'transparent');
-        ctx.fillStyle = gradient;
-        ctx.fillRect(
-            Math.sin(fogOffset * 0.01 + i) * 50 - 50,
-            groundY - 60 + i * 30,
-            canvas.width + 100,
-            80
-        );
-    }
-
-    fireflies.forEach(ff => {
-        ff.x += ff.speedX;
-        ff.y += ff.speedY;
-        ff.phase += ff.phaseSpeed;
-
-        if (ff.x < 0 || ff.x > canvas.width) ff.speedX *= -1;
-        if (ff.y < groundY - 150 || ff.y > groundY) ff.speedY *= -1;
-
-        const alpha = (Math.sin(ff.phase) + 1) / 2;
-        const glow = ctx.createRadialGradient(ff.x, ff.y, 0, ff.x, ff.y, ff.size * 5);
-        glow.addColorStop(0, `rgba(255, 255, 100, ${alpha * 0.6})`);
-        glow.addColorStop(0.5, `rgba(200, 255, 50, ${alpha * 0.2})`);
-        glow.addColorStop(1, 'transparent');
-        ctx.beginPath();
-        ctx.arc(ff.x, ff.y, ff.size * 5, 0, Math.PI * 2);
-        ctx.fillStyle = glow;
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(ff.x, ff.y, ff.size, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(255, 255, 200, ${alpha})`;
-        ctx.fill();
-    });
-
-    requestAnimationFrame(animate);
-}
-
-animate();
-
-function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-    } else {
-        document.exitFullscreen();
-    }
-}
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            window.location.href = '../../index.html';
+        s.layers = [];
+        for (let li = 0; li < specs.length; li++) {
+            const sp = specs[li];
+            const trees = [];
+            for (let i = 0; i < sp.count; i++) {
+                /* Шаг по x с разбросом, чтобы стволы не стояли строем.
+                 * Ближний план прижат к краям кадра: центр должен
+                 * остаться открытым на лунную поляну, иначе крона
+                 * превращается в чёрное пятно посреди экрана. */
+                const slot = (i + 0.5) / sp.count;
+                const x = li === 2
+                    ? (i === 0 ? -w * 0.05 : w * 1.05)
+                    : (slot + (r() - 0.5) * 0.9 / sp.count) * w * 1.20 - w * 0.10;
+                const height = h * sp.height * (0.78 + r() * 0.48);
+                const ground = h * sp.ground + (r() - 0.5) * h * 0.035;
+                trees.push(this.buildTree(s, x, ground, height, sp, r, li));
+            }
+            s.layers.push({ spec: sp, trees: trees });
         }
+
+        /* Лунный просвет: ни одно дерево среднего плана не должно
+         * встать прямо перед луной — иначе диск режется кроной. */
+        const mx = w * 0.74;
+        const my = h * 0.19;
+        s.moon = { x: mx, y: my, r: Math.min(w, h) * 0.048 };
+        s.moonGap = { x: mx, halfW: w * 0.085, yTop: my - h * 0.04 };
+        for (let li = 0; li < 2; li++) {
+            const trees = s.layers[li].trees;
+            for (let i = 0; i < trees.length; i++) {
+                const tr = trees[i];
+                const b = tr.box;
+                /* Пересечение прямоугольника кроны с диском луны */
+                const nearX = SS.clamp(s.moon.x, b.x0, b.x1);
+                const nearY = SS.clamp(s.moon.y, b.y0, b.y1);
+                const dist = Math.hypot(s.moon.x - nearX, s.moon.y - nearY);
+                if (dist < s.moon.r * 2.6) {
+                    /* Сдвигаем дерево в сторону от лунного диска */
+                    const dir = (b.x0 + b.x1) * 0.5 < s.moon.x ? -1 : 1;
+                    this.shiftTree(tr, dir * (s.moon.r * 2.6 - dist + w * 0.03));
+                    tr.box = this.puffBox(tr.puffs);
+                }
+            }
+        }
+
+        /* Туманные полосы: медленно ползут вбок, живут между планами */
+        s.mist = [];
+        for (let i = 0; i < 9; i++) {
+            s.mist.push({
+                y: 0.58 + r() * 0.36,
+                band: i % 2,
+                speed: (0.003 + r() * 0.009) * (r() < 0.5 ? -1 : 1),
+                height: 0.028 + r() * 0.055,
+                alpha: 0.04 + r() * 0.08,
+                phase: r() * SS.TAU
+            });
+        }
+
+        /* Светляки: медленно блуждают у земли, вспыхивают по своей фазе */
+        s.flies = [];
+        for (let i = 0; i < 44; i++) {
+            s.flies.push({
+                x: r(),
+                y: 0.60 + r() * 0.34,
+                drift: 0.01 + r() * 0.03,
+                phase: r() * SS.TAU,
+                speed: 0.5 + r() * 1.4,
+                size: 0.7 + r() * 1.6
+            });
+        }
+
+        /* Опавшие листья: редкие тёплые искры среди холодной зелени */
+        s.leaves = [];
+        for (let i = 0; i < 32; i++) {
+            s.leaves.push(this.newLeaf(s, true));
+        }
+
+        /* Травы на переднем плане */
+        s.grass = [];
+        for (let i = 0; i < 170; i++) {
+            const x = r() * w;
+            s.grass.push({
+                x: x,
+                y: h * (0.930 + r() * 0.085),
+                len: h * (0.018 + r() * 0.052),
+                lean: (r() - 0.5) * 0.9,
+                phase: r() * SS.TAU
+            });
+        }
+    },
+
+    /**
+     * Одно дерево: ось ствола с изгибом, ветви от оси, крона из комьев.
+     * Всё хранится в экранных координатах — в кадре только sway.
+     */
+    buildTree(s, x, ground, height, spec, r, li) {
+        const steps = 6;
+        const lean = (r() - 0.5) * height * 0.15;
+        const axis = [];
+        for (let i = 0; i <= steps; i++) {
+            const p = i / steps;
+            /* Изгиб ствола: синус по высоте, максимум в середине */
+            const bend = Math.sin(p * Math.PI) * lean * 0.6;
+            axis.push({ x: x + lean * p + bend, y: ground - height * p });
+        }
+
+        const branches = [];
+        const puffs = [];
+        const branchCount = 3 + Math.floor(r() * 3);
+
+        /* Крона растёт вдоль верхней половины ствола, а не висит
+         * отдельным шаром над голым столбом. Поэтому комья листвы
+         * сеются вокруг оси на отрезке p = 0.42..1.0. */
+        const crownR = height * (0.20 + r() * 0.07);
+
+        for (let b = 0; b < branchCount; b++) {
+            const t = 0.44 + (b / branchCount) * 0.46 + r() * 0.05;
+            const at = this.pointOn(axis, Math.min(0.97, t));
+            const side = r() < 0.5 ? -1 : 1;
+            /* Ветви растут вверх и в сторону: угол около -60° от горизонта */
+            const ang = -1.10 + side * (0.34 + r() * 0.48);
+            const len = height * (0.14 + r() * 0.14) * (1.10 - t * 0.40);
+            const tipX = at.x + Math.cos(ang) * len;
+            const tipY = at.y + Math.sin(ang) * len;
+            branches.push({
+                x0: at.x, y0: at.y, x1: tipX, y1: tipY,
+                w: height * 0.012 * (1.3 - t * 0.7) * spec.trunk
+            });
+
+            /* Хвоя на ветви: узкая лапа у её конца */
+            this.addBoughs(s, puffs, tipX, tipY, crownR * (0.42 + r() * 0.18),
+                Math.round(spec.puffs * 0.16), r, spec.puffScale);
+        }
+
+        /* Крона хвойного дерева: ярусы лап. Широкая внизу, сходящая
+         * на нет к верхушке. Каждая лапа — сильно сжатый эллипс,
+         * наклонённый вниз, поэтому край силуэта зубчатый, а не
+         * круглый. Это и отличает ель от облака. */
+        const tiers = Math.max(7, Math.round(9 * spec.height / 0.58));
+        for (let i = 0; i < tiers; i++) {
+            const p = 0.24 + (i / (tiers - 1)) * 0.74;
+            const at = this.pointOn(axis, Math.min(0.995, p));
+            /* 1 у земли, 0 у верхушки */
+            const taper = 1 - (p - 0.24) / 0.74;
+            const tierR = crownR * (0.30 + taper * 0.85);
+            this.addBoughs(s, puffs, at.x, at.y, tierR,
+                Math.round(spec.puffs * 0.14) + 2, r, spec.puffScale);
+        }
+
+        /* Сортируем комья по y: сверху вниз, чтобы светлая подсветка
+         * ложилась на верхнюю часть кроны, а не поверх всего */
+        puffs.sort((a, b) => a.y - b.y);
+
+        /* Просветы между листьями: берём случайные комья и делаем в них
+         * маленькие тёмные дыры — сквозь крону видно небо */
+        const gaps = [];
+        for (let i = 0; i < 6; i++) {
+            const base = puffs[Math.floor(r() * puffs.length)];
+            gaps.push({
+                x: base.x + (r() - 0.5) * base.r * 1.6,
+                y: base.y + (r() - 0.3) * base.r * 1.2,
+                r: base.r * (0.16 + r() * 0.22)
+            });
+        }
+
+        return {
+            axis: axis,
+            width: Math.max(2.2, height * 0.030 * spec.trunk * (0.8 + r() * 0.5)),
+            branches: branches,
+            puffs: puffs,
+            gaps: gaps,
+            /* Габарит кроны — по нему проверяем, не встала ли она
+             * перед лунным диском */
+            box: this.puffBox(puffs),
+            hue: 156 + r() * 26,
+            light: spec.light + (r() - 0.5) * 4,
+            sat: spec.sat,
+            alpha: spec.alpha,
+            sway: spec.sway,
+            phase: r() * SS.TAU,
+            front: li === 2
+        };
+    },
+
+    /** Облако листвы: n комьев в эллипсе, плотнее к центру.
+     *  Каждый комок не выходит за границу облака — иначе мелкие
+     *  комья отрываются и висят в воздухе отдельными островками.
+     *
+     *  Размер комка намеренно небольшой: крупные круги дают гладкий
+     *  силуэт, и крона читается как облако или брокколи. Мелкие
+     *  комья с разным сжатием дают рваный край — это листва. */
+    /** Ярус кроны: плотное тело плюс зубчатый край.
+     *
+     *  Голая россыпь узких лап читается как отдельные веточки в воздухе.
+     *  Поэтому ярус состоит из двух частей: ядро из перекрывающихся
+     *  кругов (силуэт сплошной) и лапы по периметру (край зубчатый).
+     *  Лапа — сильно сжатый эллипс, направленный вдоль радиуса. */
+    addBoughs(s, out, cx, cy, radius, n, r, scale) {
+        const ps = scale === undefined ? 1 : scale;
+
+        /* --- Ядро: круги, плотно набитые к центру --- */
+        for (let i = 0; i < n * 2; i++) {
+            const a = r() * SS.TAU;
+            const pr = radius * (0.26 + r() * 0.20) * ps;
+            const d = Math.sqrt(r()) * radius * 0.40;
+            out.push({
+                x: cx + Math.cos(a) * d,
+                y: cy + Math.sin(a) * d * 0.52,
+                r: pr,
+                sq: 0.55 + r() * 0.30,
+                rot: r() * Math.PI
+            });
+        }
+
+        /* --- Край: лапы торчат наружу, задавая зубчатость --- */
+        for (let i = 0; i < n; i++) {
+            /* Равномерно по кругу — иначе край получается клочьями */
+            const a = (i / n) * SS.TAU + (r() - 0.5) * 0.30;
+            const d = radius * (0.55 + r() * 0.22);
+            const len = radius * (0.30 + r() * 0.24) * ps;
+            out.push({
+                x: cx + Math.cos(a) * d,
+                y: cy + Math.sin(a) * d * 0.55,
+                r: len,
+                sq: 0.24 + r() * 0.18,
+                rot: a
+            });
+        }
+    },
+
+    pointOn(pts, t) {
+        const total = pts.length - 1;
+        const f = SS.clamp(t, 0, 1) * total;
+        const i0 = Math.min(total - 1, Math.floor(f));
+        const frac = f - i0;
+        const a = pts[i0];
+        const b = pts[i0 + 1];
+        return { x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac };
+    },
+
+    /** Прямоугольник, в который вписана вся листва дерева. */
+    puffBox(puffs) {
+        let x0 = Infinity;
+        let x1 = -Infinity;
+        let y0 = Infinity;
+        let y1 = -Infinity;
+        for (let i = 0; i < puffs.length; i++) {
+            const p = puffs[i];
+            if (p.x - p.r < x0) x0 = p.x - p.r;
+            if (p.x + p.r > x1) x1 = p.x + p.r;
+            if (p.y - p.r < y0) y0 = p.y - p.r;
+            if (p.y + p.r > y1) y1 = p.y + p.r;
+        }
+        return { x0: x0, x1: x1, y0: y0, y1: y1 };
+    },
+
+    /** Сдвиг целого дерева по горизонтали — правим композицию после генерации. */
+    shiftTree(tr, dx) {
+        for (let i = 0; i < tr.axis.length; i++) tr.axis[i].x += dx;
+        for (let i = 0; i < tr.branches.length; i++) {
+            tr.branches[i].x0 += dx;
+            tr.branches[i].x1 += dx;
+        }
+        for (let i = 0; i < tr.puffs.length; i++) tr.puffs[i].x += dx;
+        for (let i = 0; i < tr.gaps.length; i++) tr.gaps[i].x += dx;
+    },
+
+    /** Луна: диск с кратерами и два ореола — воздух вокруг раскалён светом. */
+    drawMoon(s, mx, my, mr, t) {
+        const { ctx } = s;
+        ctx.save();
+        SS.glow(ctx, mx, my, mr * 14, 'rgba(120,190,175,0.95)', 0.15);
+        SS.glow(ctx, mx, my, mr * 4.6, 'rgba(190,232,212,0.95)', 0.24);
+
+        /* Диск рисуем в обычном режиме, а не lighter: иначе перекрытие
+         * с ореолом выжигает центр в белое пятно без деталей. */
+        const disc = ctx.createRadialGradient(mx - mr * 0.32, my - mr * 0.34, mr * 0.1, mx, my, mr);
+        disc.addColorStop(0, '#fbfff2');
+        disc.addColorStop(0.62, '#e2f2dc');
+        disc.addColorStop(1, '#b6d4bd');
+        ctx.fillStyle = disc;
+        ctx.beginPath();
+        ctx.arc(mx, my, mr, 0, SS.TAU);
+        ctx.fill();
+
+        /* Кратеры: чуть темнее диска, смещены в нижнюю часть */
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(mx, my, mr * 0.98, 0, SS.TAU);
+        ctx.clip();
+        for (let i = 0; i < 7; i++) {
+            const a = i * 2.399 + 0.6;
+            const d = mr * (0.16 + (i % 3) * 0.22);
+            const cr = mr * (0.10 + (i % 4) * 0.055);
+            ctx.fillStyle = 'rgba(150,186,160,' + (0.20 + (i % 3) * 0.07).toFixed(2) + ')';
+            ctx.beginPath();
+            ctx.arc(mx + Math.cos(a) * d, my + Math.sin(a) * d * 0.8, cr, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        /* Тонкий ободок: луна отделяется от неба */
+        ctx.strokeStyle = 'rgba(255,255,245,0.35)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(mx, my, mr * 0.99, 0, SS.TAU);
+        ctx.stroke();
+        ctx.restore();
+    },
+
+    frame(s) {
+        const { ctx, w, h, t, dt } = s;
+        this.layout(s);
+
+        /* --- Небо: холодная ночь, у горизонта чуть теплее --- */
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, '#040810');
+        sky.addColorStop(0.30, '#08161f');
+        sky.addColorStop(0.55, '#0c2430');
+        sky.addColorStop(0.75, '#123026');
+        sky.addColorStop(1, '#060f0c');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        /* --- Луна: диск и широкий ореол за деревьями --- */
+        const mx = w * 0.74;
+        const my = h * 0.19;
+        const mr = Math.min(w, h) * 0.048;
+        this.drawMoon(s, mx, my, mr, t);
+
+        /* --- Звёздная пыль, чтобы небо не было пустым --- */
+        ctx.save();
+        for (let i = 0; i < 70; i++) {
+            const sx = ((i * 0.61803) % 1) * w;
+            const sy = ((i * 0.38619) % 1) * h * 0.52;
+            const a = 0.08 + 0.20 * (0.5 + 0.5 * Math.sin(t * 1.4 + i * 2.1));
+            ctx.fillStyle = 'rgba(210,240,230,' + a.toFixed(3) + ')';
+            ctx.fillRect(sx, sy, 1.3, 1.3);
+        }
+        ctx.restore();
+
+        /* --- Лес по планам, каждый план на своей земле и под своим туманом --- */
+        const wind = Math.sin(t * 0.42) * 0.7 + Math.sin(t * 1.13 + 1.7) * 0.3;
+
+        /* Дальняя дымка у горизонта: смягчает стык неба и земли, иначе
+         * экран делится на две горизонтальные полосы по линейке */
+        ctx.save();
+        const hz = ctx.createLinearGradient(0, h * 0.52, 0, h * 0.74);
+        hz.addColorStop(0, 'rgba(38,86,74,0)');
+        hz.addColorStop(0.55, 'rgba(44,96,82,0.30)');
+        hz.addColorStop(1, 'rgba(30,70,60,0)');
+        ctx.fillStyle = hz;
+        ctx.fillRect(0, h * 0.52, w, h * 0.24);
+        ctx.restore();
+
+        for (let li = 0; li < s.layers.length; li++) {
+            const layer = s.layers[li];
+            this.drawGround(s, layer.spec, li);
+            this.drawLayer(s, layer, wind, li);
+            if (li < s.layers.length - 1) this.drawMist(s, li);
+        }
+
+        /* --- Лучи света: пробиваются от луны сквозь кроны --- */
+        this.drawShafts(s, mx, my, t);
+
+        this.drawGrass(s, wind, t);
+        this.drawFlies(s, t);
+        this.drawLeaves(s, dt, wind);
+
+        /* --- Туман у самой земли: склеивает лес с передним краем --- */
+        const fog = ctx.createLinearGradient(0, h * 0.74, 0, h);
+        fog.addColorStop(0, 'rgba(18,44,40,0)');
+        fog.addColorStop(0.55, 'rgba(22,52,46,0.20)');
+        fog.addColorStop(1, 'rgba(6,14,12,0.62)');
+        ctx.fillStyle = fog;
+        ctx.fillRect(0, h * 0.74, w, h * 0.26);
+
+        SS.vignette(ctx, w, h, 0.88);
+    },
+
+    /** Земля плана: полоса от подножий вниз, тон темнее самого дерева. */
+    drawGround(s, spec, li) {
+        const { ctx, w, h } = s;
+        const y0 = spec.ground * h - h * 0.008;
+        const grad = ctx.createLinearGradient(0, y0 - h * 0.06, 0, h);
+        /* Верхняя кромка полупрозрачная: земля не обрывается в воздух,
+         * а растворяется в тумане — иначе планы читаются как полки. */
+        grad.addColorStop(0, SS.hsl(158, 16, Math.max(5, spec.light - 6), 0));
+        grad.addColorStop(0.14, SS.hsl(158, 16, Math.max(5, spec.light - 6), spec.alpha * 0.8));
+        grad.addColorStop(0.45, SS.hsl(168, 20, Math.max(3, spec.light * 0.42), 1));
+        grad.addColorStop(1, SS.hsl(175, 24, 2, 1));
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(0, y0 + h * 0.02);
+        /* Кромка земли волнистая, а не по линейке */
+        for (let i = 0; i <= 32; i++) {
+            const x = (i / 32) * w;
+            const y = y0 + Math.sin(i * 0.7 + li * 2.3) * h * 0.010
+                - Math.sin(i * 0.23 + li) * h * 0.006;
+            ctx.lineTo(x, y);
+        }
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+    },
+
+    /** Все деревья одного плана одним проходом: стволы, ветви, крона. */
+    drawLayer(s, layer, wind, li) {
+        const { ctx, t } = s;
+        const spec = layer.spec;
+
+        for (let i = 0; i < layer.trees.length; i++) {
+            const tr = layer.trees[i];
+            const sway = Math.sin(t * 0.52 + tr.phase) * wind * 5 * tr.sway;
+
+            ctx.save();
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+
+            /* Ствол: трапеция по оси, шире у земли.
+             * Рисуем ДО кроны — ветки и ствол входят в листву, а не
+             * торчат поверх неё, как фонарные столбы. */
+            const axis = tr.axis;
+            const n = axis.length;
+            ctx.beginPath();
+            for (let k = 0; k < n; k++) {
+                const p = k / (n - 1);
+                const halfW = tr.width * (1 - p * 0.60) * 0.5;
+                ctx.lineTo(axis[k].x + sway * p - halfW, axis[k].y);
+            }
+            for (let k = n - 1; k >= 0; k--) {
+                const p = k / (n - 1);
+                const halfW = tr.width * (1 - p * 0.60) * 0.5;
+                ctx.lineTo(axis[k].x + sway * p + halfW, axis[k].y);
+            }
+            ctx.closePath();
+            const trunkGrad = ctx.createLinearGradient(
+                axis[0].x - tr.width, 0, axis[0].x + tr.width, 0
+            );
+            /* Ствол освещён с одной стороны — иначе он плоская палка */
+            trunkGrad.addColorStop(0, SS.hsl(tr.hue, tr.sat, Math.max(2, tr.light * 0.45), tr.alpha));
+            trunkGrad.addColorStop(0.66, SS.hsl(tr.hue, tr.sat, tr.light * 0.85, tr.alpha));
+            trunkGrad.addColorStop(1, SS.hsl(tr.hue + 10, tr.sat, Math.min(38, tr.light * 1.35), tr.alpha));
+            ctx.fillStyle = trunkGrad;
+            ctx.fill();
+
+            /* Кора: пара тёмных прожилок по стволу ближних деревьев */
+            if (tr.front) {
+                ctx.strokeStyle = SS.hsl(tr.hue, tr.sat + 10, 2, 0.55);
+                ctx.lineWidth = Math.max(0.8, tr.width * 0.07);
+                for (let k = 1; k < 4; k++) {
+                    const off = (k / 4 - 0.5) * tr.width * 0.55;
+                    ctx.beginPath();
+                    for (let j = 0; j < n; j++) {
+                        const p = j / (n - 1);
+                        const xx = axis[j].x + sway * p + off;
+                        if (j === 0) ctx.moveTo(xx, axis[j].y);
+                        else ctx.lineTo(xx, axis[j].y);
+                    }
+                    ctx.stroke();
+                }
+            }
+
+            /* Ветви — линии с той же толщиной, что и ствол у основания */
+            ctx.strokeStyle = SS.hsl(tr.hue, tr.sat, Math.max(3, tr.light * 0.8), tr.alpha);
+            for (let b = 0; b < tr.branches.length; b++) {
+                const br = tr.branches[b];
+                ctx.lineWidth = Math.max(0.7, br.w);
+                ctx.beginPath();
+                ctx.moveTo(br.x0 + sway * 0.5, br.y0);
+                /* Лёгкий прогиб вниз: ветка держит вес листвы */
+                ctx.quadraticCurveTo(
+                    (br.x0 + br.x1) * 0.5 + sway * 0.8,
+                    (br.y0 + br.y1) * 0.5 + br.w * 1.2,
+                    br.x1 + sway * 1.1, br.y1
+                );
+                ctx.stroke();
+            }
+
+            /* Крона: комья листвы. Один путь на дерево — одна заливка,
+             * силуэт получается рваным из-за перекрытия кругов.
+             *
+             * Заливаем не плоским цветом, а градиентом по всей кроне:
+             * сверху листва ловит лунный свет, снизу уходит в темноту.
+             * Подсвечивать каждый комок отдельно нельзя — получаются
+             * правильные светлые круги, и крона читается как брокколи. */
+            ctx.beginPath();
+            let topY = Infinity;
+            let botY = -Infinity;
+            for (let c = 0; c < tr.puffs.length; c++) {
+                const pf = tr.puffs[c];
+                const pfY = pf.y + sway * 1.1;
+                const pfX = pf.x + sway * 1.1;
+                if (pfY - pf.r < topY) topY = pfY - pf.r;
+                if (pfY + pf.r > botY) botY = pfY + pf.r;
+                ctx.moveTo(pfX + pf.r, pfY);
+                ctx.ellipse(pfX, pfY, pf.r, pf.r * pf.sq, pf.rot || 0, 0, SS.TAU);
+            }
+            const crownGrad = ctx.createLinearGradient(0, topY, 0, botY);
+            crownGrad.addColorStop(0, SS.hsl(tr.hue + 22, Math.min(80, tr.sat + 26), Math.min(72, tr.light * 2.5), tr.alpha));
+            crownGrad.addColorStop(0.45, SS.hsl(tr.hue + 6, tr.sat + 6, tr.light * 1.15, tr.alpha));
+            crownGrad.addColorStop(1, SS.hsl(tr.hue - 6, tr.sat, Math.max(2, tr.light * 0.5), tr.alpha));
+            ctx.fillStyle = crownGrad;
+            ctx.fill();
+
+            /* Просветы: редкие тёмные пятна внутри кроны — листва не стена */
+            if (!tr.front) {
+                ctx.fillStyle = SS.hsl(tr.hue - 4, tr.sat, Math.max(2, tr.light * 0.42), tr.alpha * 0.55);
+                ctx.beginPath();
+                for (let c = 0; c < tr.gaps.length; c++) {
+                    const gp = tr.gaps[c];
+                    const gx = gp.x + sway * 1.1;
+                    ctx.moveTo(gx + gp.r, gp.y);
+                    ctx.ellipse(gx, gp.y, gp.r, gp.r * 0.8, 0.4, 0, SS.TAU);
+                }
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+    },
+
+    /** Полоса тумана между планами: медленно течёт вбок.
+     *  Основа — радиальный градиент: у эллипса видна резкая кромка,
+     *  а туман должен не иметь границы вообще. */
+    drawMist(s, li) {
+        const { ctx, w, h, t } = s;
+
+        for (let i = 0; i < s.mist.length; i++) {
+            const m = s.mist[i];
+            /* Полосы делятся на два яруса между планами */
+            if (m.band !== li % 2) continue;
+
+            const y = m.y * h;
+            const rx = w * (0.42 + (i % 3) * 0.14);
+            const ry = m.height * h * 1.6;
+            const drift = ((t * m.speed + m.phase) % 1.8) - 0.4;
+            const x = drift * w + w * 0.2;
+
+            const grad = ctx.createRadialGradient(x, y, 0, x, y, rx);
+            grad.addColorStop(0, 'rgba(158,212,196,' + (m.alpha * 1.1).toFixed(3) + ')');
+            grad.addColorStop(0.45, 'rgba(150,205,190,' + (m.alpha * 0.62).toFixed(3) + ')');
+            grad.addColorStop(1, 'rgba(150,205,190,0)');
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(1, ry / rx);
+            ctx.translate(-x, -y);
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(x, y, rx, 0, SS.TAU);
+            ctx.fill();
+            ctx.restore();
+        }
+    },
+
+    /** Лучи: длинные наклонные клинья аддитивного света из-за крон. */
+    drawShafts(s, mx, my, t) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let i = 0; i < 8; i++) {
+            const spread = (i - 3.5) * 0.17 + Math.sin(t * 0.11 + i * 1.7) * 0.035;
+            const len = Math.max(w, h) * 1.2;
+            const ex = mx + Math.sin(spread) * len;
+            const ey = my + Math.cos(spread) * len;
+            const halfW = Math.max(w, h) * (0.012 + (i % 3) * 0.011);
+            const a = 0.038 * (0.55 + 0.45 * Math.sin(t * 0.5 + i));
+
+            const dx = ex - mx;
+            const dy = ey - my;
+            const norm = Math.hypot(dx, dy) || 1;
+            const px = (-dy / norm) * halfW;
+            const py = (dx / norm) * halfW;
+
+            const grad = ctx.createLinearGradient(mx, my, ex, ey);
+            grad.addColorStop(0, 'rgba(196,240,215,' + (a * 1.5).toFixed(3) + ')');
+            grad.addColorStop(0.45, 'rgba(170,230,205,' + a.toFixed(3) + ')');
+            grad.addColorStop(1, 'rgba(140,210,190,0)');
+
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(mx + px * 0.35, my + py * 0.35);
+            ctx.lineTo(ex + px * 2.6, ey + py * 2.6);
+            ctx.lineTo(ex - px * 2.6, ey - py * 2.6);
+            ctx.lineTo(mx - px * 0.35, my - py * 0.35);
+            ctx.closePath();
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    /** Травы: тонкие стебли, гнутся общим ветром сильнее у верхушек. */
+    drawGrass(s, wind, t) {
+        const { ctx } = s;
+        ctx.save();
+        ctx.lineCap = 'round';
+
+        for (let d = 0; d < 2; d++) {
+            ctx.strokeStyle = SS.hsl(152 + d * 12, 30, d === 0 ? 6 : 11, d === 0 ? 0.9 : 0.7);
+            ctx.lineWidth = d === 0 ? 2.6 : 1.4;
+            ctx.beginPath();
+            for (let i = 0; i < s.grass.length; i++) {
+                if ((i % 3 === 0) !== (d === 0)) continue;
+                const g = s.grass[i];
+                const bend = Math.sin(t * 0.8 + g.phase) * 0.30 * wind + g.lean * 0.25;
+                ctx.moveTo(g.x, g.y);
+                ctx.quadraticCurveTo(
+                    g.x + bend * g.len * 0.5,
+                    g.y - g.len * 0.6,
+                    g.x + bend * g.len * 1.7,
+                    g.y - g.len
+                );
+            }
+            ctx.stroke();
+        }
+        ctx.restore();
+    },
+
+    /** Светляки: точка плюс маленький ореол, яркость — по своей фазе. */
+    drawFlies(s, t) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let i = 0; i < s.flies.length; i++) {
+            const f = s.flies[i];
+            const x = (f.x + Math.sin(t * f.drift * 6 + f.phase) * 0.05) * w;
+            const y = (f.y + Math.cos(t * f.drift * 4.3 + f.phase * 1.7) * 0.035) * h;
+            const pulse = 0.5 + 0.5 * Math.sin(t * f.speed + f.phase);
+            const a = 0.08 + pulse * 0.82;
+            if (a < 0.12) continue;
+
+            SS.glow(ctx, x, y, f.size * 9, 'rgba(230,255,180,1)', a * 0.28);
+            ctx.fillStyle = 'rgba(250,255,215,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(x, y, f.size, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    newLeaf(s, initial) {
+        const r = s.random;
+        const { w, h } = s;
+        return {
+            x: r() * w,
+            y: initial ? r() * h : -h * 0.05,
+            size: Math.min(w, h) * (0.004 + r() * 0.006),
+            vy: Math.min(w, h) * (0.020 + r() * 0.030),
+            vx: Math.min(w, h) * (0.006 + r() * 0.018),
+            rot: r() * SS.TAU,
+            spin: (r() - 0.5) * 2.2,
+            sway: r() * SS.TAU,
+            hue: 18 + r() * 34,
+            alpha: 0.35 + r() * 0.45
+        };
+    },
+
+    /** Сухой лист падает медленнее камня: парусность и рыскание. */
+    drawLeaves(s, dt, wind) {
+        const { ctx, w, h } = s;
+        ctx.save();
+
+        for (let i = 0; i < s.leaves.length; i++) {
+            const l = s.leaves[i];
+            l.y += l.vy * dt;
+            l.sway += dt * 1.6;
+            l.x += (l.vx + Math.sin(l.sway) * l.vy * 0.75 + wind * 6) * dt;
+            l.rot += l.spin * dt;
+
+            if (l.y > h * 1.05 || l.x > w * 1.05 || l.x < -w * 0.05) {
+                s.leaves[i] = this.newLeaf(s, false);
+                continue;
+            }
+
+            const flat = Math.abs(Math.cos(l.sway * 0.7));
+            ctx.save();
+            ctx.translate(l.x, l.y);
+            ctx.rotate(l.rot);
+            ctx.scale(0.25 + flat * 0.75, 1);
+            ctx.fillStyle = SS.hsl(l.hue, 55, 42 + flat * 22, l.alpha * (0.45 + flat * 0.55));
+            ctx.beginPath();
+            ctx.moveTo(0, -l.size);
+            ctx.quadraticCurveTo(l.size * 0.9, 0, 0, l.size);
+            ctx.quadraticCurveTo(-l.size * 0.9, 0, 0, -l.size);
+            ctx.fill();
+            ctx.restore();
+        }
+        ctx.restore();
     }
 });

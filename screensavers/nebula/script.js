@@ -1,108 +1,495 @@
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+/* Nebula — газовое облако в глубоком космосе.
+ *
+ * Слои (сзади вперёд):
+ *   1. глубокий фон: радиальный градиент индиго → почти чёрный по краям
+ *   2. дальний газ — крупные мягкие массы, сильно размыты, медленный дрейф
+ *   3. ближний газ — мелкая волокнистая структура, малиновые и бирюзовые прожилки
+ *   4. светящиеся филаменты по волокнам плотного газа (аддитивно)
+ *   5. тёмные пылевые прожилки поверх газа
+ *   6. ядро туманности — аддитивное свечение с дыханием
+ *   7. звёзды двух глубин: дальняя пыль и ближние с крестовыми бликами
+ *   8. виньетка
+ *
+ * Газовые текстуры считаются один раз в init по fbm-шуму с доменным
+ * искажением координат: без него шум выглядит ватой, с ним — завитками газа.
+ * Плотность газа — это произведение маски областей, фрактального шума и
+ * ridged-волокон, а яркость модулируется расстоянием до ядра: тело туманности
+ * тёмное и волокнистое, светится только область вокруг ядра.
+ */
+SS.start({
+    title: 'Nebula',
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resize);
-resize();
+    init(s) {
+        s.noise = SS.makeNoise(20261125);
+        s.random = SS.rng(4242);
 
-const particles = [];
-const nebulae = [];
-const colors = ['#ff6b6b', '#4ecdc4', '#45b7d1', '#96ceb4', '#ffeaa7', '#dfe6e9', '#fd79a8', '#a29bfe'];
+        // Текстуры газа в половинном разрешении: на экран растягиваются с блюром
+        s.gw = Math.round(SS.clamp(s.w * 0.62, 380, 760));
+        s.gh = Math.round(SS.clamp((s.gw * s.h) / s.w, 210, 760));
 
-for (let i = 0; i < 300; i++) {
-    particles.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        size: Math.random() * 2 + 0.5,
-        speedX: (Math.random() - 0.5) * 0.3,
-        speedY: (Math.random() - 0.5) * 0.3,
-        color: colors[Math.floor(Math.random() * colors.length)],
-        alpha: Math.random() * 0.8 + 0.2
-    });
-}
+        // Ядро смещено от центра, чтобы кадр не был симметричным
+        s.core = { x: 0.50, y: 0.46 };
 
-for (let i = 0; i < 8; i++) {
-    nebulae.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        radius: 100 + Math.random() * 200,
-        color: colors[Math.floor(Math.random() * colors.length)],
-        alpha: 0.02 + Math.random() * 0.03,
-        speedX: (Math.random() - 0.5) * 0.2,
-        speedY: (Math.random() - 0.5) * 0.2,
-        pulse: Math.random() * Math.PI * 2
-    });
-}
+        // Дальний газ: широкие области, кадр покрыт неравномерно
+        s.blobsFar = [
+            { u: 0.34, v: 0.28, ru: 0.40, rv: 0.44, str: 1.00 },
+            { u: 0.78, v: 0.72, ru: 0.32, rv: 0.38, str: 0.82 },
+            { u: 0.56, v: 0.62, ru: 0.30, rv: 0.30, str: 0.55 }
+        ];
+        // Ближний газ: компактная плотная масса вокруг ядра
+        s.blobsNear = [
+            { u: 0.44, v: 0.50, ru: 0.26, rv: 0.30, str: 1.00 },
+            { u: 0.66, v: 0.24, ru: 0.17, rv: 0.19, str: 0.62 },
+            { u: 0.24, v: 0.78, ru: 0.19, rv: 0.17, str: 0.55 },
+            { u: 0.60, v: 0.68, ru: 0.20, rv: 0.18, str: 0.45 }
+        ];
 
-function draw() {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.05)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+        s.far = this.buildGas(s, {
+            seed: 3.1, freq: 2.0, oct: 5, hue: 268, thr: 0.30,
+            coreU: 0.50, coreV: 0.44, lightK: 2.4, lightPow: 0.75,
+            fiberK: 2.2, blobs: s.blobsFar
+        });
+        s.near = this.buildGas(s, {
+            seed: 21.7, freq: 3.2, oct: 6, hue: 304, thr: 0.34,
+            coreU: 0.46, coreV: 0.50, lightK: 3.4, lightPow: 0.9,
+            fiberK: 4.4, blobs: s.blobsNear
+        });
 
-    nebulae.forEach(nebula => {
-        nebula.pulse += 0.01;
-        const pulseFactor = 1 + Math.sin(nebula.pulse) * 0.1;
+        s.fil = this.buildFilaments(s);
+        s.dust = this.buildDust(s);
 
-        const gradient = ctx.createRadialGradient(
-            nebula.x, nebula.y, 0,
-            nebula.x, nebula.y, nebula.radius * pulseFactor
-        );
-        gradient.addColorStop(0, nebula.color + '40');
-        gradient.addColorStop(0.5, nebula.color + '20');
-        gradient.addColorStop(1, 'transparent');
-
-        ctx.beginPath();
-        ctx.arc(nebula.x, nebula.y, nebula.radius * pulseFactor, 0, Math.PI * 2);
-        ctx.fillStyle = gradient;
-        ctx.fill();
-
-        nebula.x += nebula.speedX;
-        nebula.y += nebula.speedY;
-
-        if (nebula.x < -nebula.radius) nebula.x = canvas.width + nebula.radius;
-        if (nebula.x > canvas.width + nebula.radius) nebula.x = -nebula.radius;
-        if (nebula.y < -nebula.radius) nebula.y = canvas.height + nebula.radius;
-        if (nebula.y > canvas.height + nebula.radius) nebula.y = -nebula.radius;
-    });
-
-    particles.forEach(p => {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fillStyle = p.color;
-        ctx.globalAlpha = p.alpha;
-        ctx.fill();
-        ctx.globalAlpha = 1;
-
-        p.x += p.speedX;
-        p.y += p.speedY;
-
-        if (p.x < 0) p.x = canvas.width;
-        if (p.x > canvas.width) p.x = 0;
-        if (p.y < 0) p.y = canvas.height;
-        if (p.y > canvas.height) p.y = 0;
-    });
-
-    requestAnimationFrame(draw);
-}
-
-draw();
-
-function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-    } else {
-        document.exitFullscreen();
-    }
-}
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            window.location.href = '../../index.html';
+        // Звёзды: дальние — мелкая пыль, ближние — крупные с мерцанием
+        s.starsFar = [];
+        const farCount = Math.round((s.w * s.h) / 1250);
+        for (let i = 0; i < farCount; i++) {
+            s.starsFar.push({
+                x: s.random() * s.w,
+                y: s.random() * s.h,
+                r: 0.4 + s.random() * 0.6,
+                a: 0.14 + s.random() * 0.30,
+                warm: s.random() > 0.86
+            });
         }
+
+        s.starsNear = [];
+        for (let i = 0; i < 140; i++) {
+            s.starsNear.push({
+                x: s.random() * s.w,
+                y: s.random() * s.h,
+                r: 0.9 + s.random() * 1.8,
+                phase: s.random() * SS.TAU,
+                speed: 0.5 + s.random() * 1.7,
+                base: 0.45 + s.random() * 0.5,
+                warm: s.random() > 0.72
+            });
+        }
+
+        // Яркие звёзды с крестовым бликом
+        s.flares = [];
+        for (let i = 0; i < 5; i++) {
+            s.flares.push({
+                x: (0.08 + s.random() * 0.84) * s.w,
+                y: (0.06 + s.random() * 0.8) * s.h,
+                r: 1.5 + s.random() * 1.3,
+                phase: s.random() * SS.TAU
+            });
+        }
+
+        s.pointer = { x: 0, y: 0, tx: 0, ty: 0 };
+    },
+
+    /** Сумма узких гауссиан со рваными краями — «карта областей». */
+    maskAt(s, u, v, blobs, aspect) {
+        const n = s.noise;
+        let mask = 0;
+        for (let i = 0; i < blobs.length; i++) {
+            const b = blobs[i];
+            const du = (u - b.u) / b.ru;
+            const dv = ((v - b.v) * aspect) / b.rv;
+            const dist2 = du * du + dv * dv;
+            if (dist2 > 3.2) continue;
+            const ragged = 0.45 + n.fbm(u * 3.1 + i * 17.3, v * 3.1 + i * 9.1, 3, 2.1, 0.55) * 1.15;
+            mask += Math.exp(-dist2 * 2.8) * b.str * ragged;
+        }
+        return SS.clamp(mask, 0, 1.25);
+    },
+
+    /** Строит текстуру газа по fbm с доменным искажением координат. */
+    buildGas(s, o) {
+        const gw = s.gw;
+        const gh = s.gh;
+        const aspect = gh / gw;
+        const n = s.noise;
+        const c = document.createElement('canvas');
+        c.width = gw;
+        c.height = gh;
+        const g = c.getContext('2d');
+        const img = g.createImageData(gw, gh);
+        const d = img.data;
+
+        for (let y = 0; y < gh; y++) {
+            const v = y / (gh - 1);
+            for (let x = 0; x < gw; x++) {
+                const u = x / (gw - 1);
+                const idx = (y * gw + x) * 4;
+
+                // Доменное искажение: два поля шума сдвигают координаты
+                const qx = n(u * 1.7 + o.seed, v * 1.7);
+                const qy = n(u * 1.7 + 6.4, v * 1.7 + o.seed);
+                const wu = u + (qx - 0.5) * 0.62;
+                const wv = v + (qy - 0.5) * 0.62;
+
+                const base = n.fbm(wu * o.freq, wv * o.freq, o.oct, 2.07, 0.56);
+                const fine = n.fbm(wu * o.freq * 2.8 + 4.3, wv * o.freq * 2.8 + 9.1, 4, 2.2, 0.5);
+                const dens = base * 0.74 + fine * 0.26;
+
+                const mask = this.maskAt(s, u, v, o.blobs, aspect);
+                if (mask <= 0.02) {
+                    d[idx + 3] = 0;
+                    continue;
+                }
+
+                // Волокна: ridged-шум даёт жгуты, а не вату
+                const rid = Math.abs(n.fbm(wu * o.freq * o.fiberK, wv * o.freq * o.fiberK, 4, 2.1, 0.52) - 0.5) * 2;
+                const fiber = Math.pow(SS.clamp(1 - rid, 0, 1), 2.4);
+
+                // Тело газа: плотность × маска, с волокнистой модуляцией
+                const value = dens * (0.62 + mask * 0.62) - o.thr;
+                let a = SS.smoothstep(value / 0.30);
+                a = Math.pow(a, 1.7) * (0.22 + fiber * 1.15) * Math.min(1, mask * 1.15);
+                if (a <= 0.006) {
+                    d[idx + 3] = 0;
+                    continue;
+                }
+
+                // Освещённость: только то, что рядом с ядром, реально светится
+                const cdu = (u - o.coreU) * 1.3;
+                const cdv = (v - o.coreV) * aspect * 1.3;
+                const glow = Math.pow(Math.exp(-(cdu * cdu + cdv * cdv) * o.lightK), o.lightPow);
+                const lit = Math.pow(glow, 1.5) * (0.5 + dens * 0.8);
+
+                // Цвет: глубокий фиолетовый в тени → малиновый у ядра,
+                // бирюза на разреженных краях. Узкий веер, не радуга.
+                const tint = n.fbm(wu * 1.2 + 8.5, wv * 1.2 + 2.4, 3, 2.0, 0.5);
+                const edge = SS.clamp((0.56 - dens) * 2.4, 0, 1);
+                let hue = 244 + (tint - 0.5) * 22 + dens * 16 + lit * 44;
+                hue = SS.lerp(hue, 186, edge * 0.55);
+
+                const sat = 0.90 - edge * 0.26;
+                // Тело почти не светится само: объём даёт только свет ядра
+                const lig = 0.020 + fiber * 0.028 + Math.pow(dens, 2.2) * 0.045 + lit * 0.36;
+
+                const rgb = hslToRgb(hue, sat, SS.clamp(lig, 0, 0.62));
+                d[idx] = rgb[0];
+                d[idx + 1] = rgb[1];
+                d[idx + 2] = rgb[2];
+                // Тёмный газ почти прозрачен — фон просвечивает, это и есть глубина
+                d[idx + 3] = Math.min(255, a * (0.16 + lit * 0.92) * 255);
+            }
+        }
+
+        g.putImageData(img, 0, 0);
+        return c;
+    },
+
+    /** Светящиеся волокна: аддитивно подсвечивают плотные жгуты у ядра. */
+    buildFilaments(s) {
+        const gw = s.gw;
+        const gh = s.gh;
+        const aspect = gh / gw;
+        const n = s.noise;
+        const c = document.createElement('canvas');
+        c.width = gw;
+        c.height = gh;
+        const g = c.getContext('2d');
+        const img = g.createImageData(gw, gh);
+        const d = img.data;
+        const seed = 21.7;
+
+        for (let y = 0; y < gh; y++) {
+            const v = y / (gh - 1);
+            for (let x = 0; x < gw; x++) {
+                const u = x / (gw - 1);
+                const idx = (y * gw + x) * 4;
+
+                const qx = n(u * 1.7 + seed, v * 1.7);
+                const qy = n(u * 1.7 + 6.4, v * 1.7 + seed);
+                const wu = u + (qx - 0.5) * 0.62;
+                const wv = v + (qy - 0.5) * 0.62;
+                const dens = n.fbm(wu * 3.2, wv * 3.2, 6, 2.07, 0.56);
+
+                // Узкая полоса на границе плотного тела — светящаяся кромка
+                const rim = Math.pow(Math.max(0, 1 - Math.abs(dens - 0.47) * 9), 3.0);
+                if (rim <= 0.02) {
+                    d[idx + 3] = 0;
+                    continue;
+                }
+
+                // Светятся только кромки внутри тела туманности
+                const mask = this.maskAt(s, u, v, s.blobsNear, aspect);
+                const du = (u - 0.45) / 0.28;
+                const dv = ((v - 0.51) * aspect) / 0.32;
+                const near = Math.exp(-(du * du + dv * dv) * 1.4);
+                const a = rim * Math.min(1, mask * 1.2) * near * 0.85;
+                if (a <= 0.02) {
+                    d[idx + 3] = 0;
+                    continue;
+                }
+
+                // Кромки холоднее тела: бирюза → бледно-розовый
+                const hue = SS.lerp(192, 318, n(wu * 2.4 + 4, wv * 2.4));
+                const rgb = hslToRgb(hue, 0.92, 0.60 + rim * 0.26);
+                d[idx] = rgb[0];
+                d[idx + 1] = rgb[1];
+                d[idx + 2] = rgb[2];
+                d[idx + 3] = a * 255;
+            }
+        }
+
+        g.putImageData(img, 0, 0);
+        return c;
+    },
+
+    /** Тёмные пылевые прожилки: извилистые волокна поверх газа. */
+    buildDust(s) {
+        const gw = s.gw;
+        const gh = s.gh;
+        const aspect = gh / gw;
+        const n = s.noise;
+        const c = document.createElement('canvas');
+        c.width = gw;
+        c.height = gh;
+        const g = c.getContext('2d');
+        const img = g.createImageData(gw, gh);
+        const d = img.data;
+
+        for (let y = 0; y < gh; y++) {
+            const v = y / (gh - 1);
+            for (let x = 0; x < gw; x++) {
+                const u = x / (gw - 1);
+                const idx = (y * gw + x) * 4;
+
+                // Волокна = узкая полоса ridge-шума (2*|n-0.5|)
+                const qx = n(u * 2.0 + 41.3, v * 2.0);
+                const qy = n(u * 2.0 + 6.4, v * 2.0 + 41.3);
+                const wu = u + (qx - 0.5) * 0.5;
+                const wv = v + (qy - 0.5) * 0.5;
+                const rid = Math.abs(n.fbm(wu * 4.0, wv * 4.0, 5, 2.11, 0.54) - 0.5) * 2;
+                const fiber = Math.pow(SS.clamp(1 - rid * 9, 0, 1), 1.6);
+                if (fiber <= 0.03) {
+                    d[idx + 3] = 0;
+                    continue;
+                }
+
+                // Прожилки лежат в теле туманности — в пустоте их не видно
+                const mask = this.maskAt(s, u, v, s.blobsNear, aspect);
+                const a = fiber * Math.min(1, mask) * 0.75;
+                if (a <= 0.02) {
+                    d[idx + 3] = 0;
+                    continue;
+                }
+
+                d[idx] = 3;
+                d[idx + 1] = 2;
+                d[idx + 2] = 9;
+                d[idx + 3] = a * 255;
+            }
+        }
+
+        g.putImageData(img, 0, 0);
+        return c;
+    },
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+
+        // Параллакс от курсора сглаживается, чтобы камера «плыла»
+        s.pointer.x += (s.pointer.tx - s.pointer.x) * 0.04;
+        s.pointer.y += (s.pointer.ty - s.pointer.y) * 0.04;
+        const px = s.pointer.x * 26;
+        const py = s.pointer.y * 18;
+
+        // Дыхание сцены: масштаб и яркость, период ~48 с
+        const breath = 0.5 + 0.5 * Math.sin(t * 0.13);
+        const scale = 1 + breath * 0.06;
+        const gain = 0.86 + breath * 0.26;
+        const rot = t * 0.0072;
+
+        const coreX = s.core.x * w - px;
+        const coreY = s.core.y * h - py;
+
+        /* ---- 1. Фон ---- */
+        const bg = ctx.createRadialGradient(coreX, coreY, 0, w * 0.5, h * 0.5, Math.max(w, h) * 1.0);
+        bg.addColorStop(0, '#150e30');
+        bg.addColorStop(0.26, '#0b0822');
+        bg.addColorStop(0.60, '#050410');
+        bg.addColorStop(1, '#010103');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        /* ---- 2. Дальний газ ---- */
+        this.layer(s, s.far, coreX - w * 0.02, coreY + h * 0.02, scale * 1.16, rot * 0.7, 0.80 * gain, 22, 0.10);
+        /* ---- 3. Ближний газ ---- */
+        this.layer(s, s.near, coreX - w * 0.02, coreY, scale * 1.04, -rot, 0.98 * gain, 1.4, 0.20);
+
+        /* ---- 4. Филаменты (аддитивно) ---- */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(' + Math.round(5 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.12 * gain;
+        this.stamp(ctx, s.fil, w, h, coreX - w * 0.02, coreY, scale * 1.04, -rot);
+        ctx.filter = 'blur(' + Math.round(1.2 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.24 * gain;
+        this.stamp(ctx, s.fil, w, h, coreX - w * 0.02, coreY, scale * 1.04, -rot);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        /* ---- 5. Пыль поверх газа ---- */
+        ctx.save();
+        ctx.filter = 'blur(' + Math.round(2 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.70;
+        this.stamp(ctx, s.dust, w, h, coreX - w * 0.02, coreY, scale * 1.04, rot * 1.4);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        /* ---- 6. Ядро ---- */
+        const pulse = 0.72 + 0.28 * Math.sin(t * 0.42) + breath * 0.1;
+        const m = Math.min(w, h);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, coreX, coreY, m * 0.52, 'rgba(122,86,246,0.5)', 0.15 * pulse);
+        SS.glow(ctx, coreX, coreY, m * 0.24, 'rgba(206,132,255,0.5)', 0.17 * pulse);
+        SS.glow(ctx, coreX, coreY, m * 0.09, 'rgba(255,232,255,0.55)', 0.26 * pulse);
+        SS.glow(ctx, coreX + w * 0.19, coreY + h * 0.13, m * 0.22, 'rgba(52,182,220,0.45)', 0.10 * pulse);
+        ctx.restore();
+
+        /* ---- 7. Звёзды ---- */
+        this.drawStars(s, px, py);
+
+        /* ---- 8. Виньетка ---- */
+        SS.vignette(ctx, w, h, 0.88);
+    },
+
+    /** Газовая масса: тело обычным режимом + аддитивный ореол. */
+    layer(s, tex, cx, cy, sc, rot, alpha, blur, glowAlpha) {
+        const ctx = s.ctx;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.filter = 'blur(' + Math.round(blur * s.quality) + 'px)';
+        this.stamp(ctx, tex, s.w, s.h, cx, cy, sc, rot);
+        ctx.filter = 'none';
+
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = glowAlpha;
+        ctx.filter = 'blur(' + Math.round(blur * 3 * s.quality) + 'px)';
+        this.stamp(ctx, tex, s.w, s.h, cx, cy, sc * 1.05, rot);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    },
+
+    /** Растягивает текстуру шире кадра, чтобы поворот не открывал углы. */
+    stamp(ctx, tex, w, h, cx, cy, sc, rot) {
+        const size = Math.max(w, h) * 1.55;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.scale(sc, sc);
+        ctx.drawImage(tex, -size * 0.5, -size * 0.5, size, size);
+        ctx.restore();
+    },
+
+    drawStars(s, px, py) {
+        const { ctx, w, h, t } = s;
+
+        for (let i = 0; i < s.starsFar.length; i++) {
+            const st = s.starsFar[i];
+            const x = st.x - px * 0.12;
+            const y = st.y - py * 0.12;
+            if (x < -2 || x > w + 2 || y < -2 || y > h + 2) continue;
+            ctx.fillStyle = st.warm
+                ? 'rgba(255,222,190,' + st.a.toFixed(2) + ')'
+                : 'rgba(198,212,255,' + st.a.toFixed(2) + ')';
+            ctx.fillRect(x, y, st.r, st.r);
+        }
+
+        for (let i = 0; i < s.starsNear.length; i++) {
+            const st = s.starsNear[i];
+            const tw = 0.5 + 0.5 * Math.sin(t * st.speed + st.phase);
+            const a = st.base * (0.45 + tw * 0.75);
+            const x = st.x - px * 0.34;
+            const y = st.y - py * 0.34;
+            if (x < -8 || x > w + 8 || y < -8 || y > h + 8) continue;
+
+            ctx.fillStyle = st.warm
+                ? 'rgba(255,236,208,' + a.toFixed(3) + ')'
+                : 'rgba(226,236,255,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(x, y, st.r, 0, SS.TAU);
+            ctx.fill();
+
+            if (st.r > 1.9) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+                SS.glow(ctx, x, y, st.r * 7, 'rgba(160,190,255,0.5)', a * 0.3);
+                ctx.restore();
+            }
+        }
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.flares.length; i++) {
+            const f = s.flares[i];
+            const tw = 0.55 + 0.45 * Math.sin(t * 0.6 + f.phase);
+            const x = f.x - px * 0.5;
+            const y = f.y - py * 0.5;
+            const len = f.r * (16 + tw * 10);
+            const g = ctx.createLinearGradient(x - len, y, x + len, y);
+            g.addColorStop(0, 'rgba(190,210,255,0)');
+            g.addColorStop(0.5, 'rgba(235,240,255,' + (0.42 * tw).toFixed(3) + ')');
+            g.addColorStop(1, 'rgba(190,210,255,0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(x - len, y - 0.7, len * 2, 1.4);
+
+            const gv = ctx.createLinearGradient(x, y - len * 0.7, x, y + len * 0.7);
+            gv.addColorStop(0, 'rgba(190,210,255,0)');
+            gv.addColorStop(0.5, 'rgba(235,240,255,' + (0.30 * tw).toFixed(3) + ')');
+            gv.addColorStop(1, 'rgba(190,210,255,0)');
+            ctx.fillStyle = gv;
+            ctx.fillRect(x - 0.6, y - len * 0.7, 1.2, len * 1.4);
+
+            SS.glow(ctx, x, y, f.r * 9, 'rgba(220,230,255,0.55)', 0.55 * tw);
+        }
+        ctx.restore();
+    },
+
+    onPointerMove(p, s) {
+        s.pointer.tx = p.nx - 0.5;
+        s.pointer.ty = p.ny - 0.5;
+    },
+
+    onPointerUp(p, s) {
+        s.pointer.tx = 0;
+        s.pointer.ty = 0;
     }
 });
+
+/** HSL (h в градусах, s и l в 0..1) → [r, g, b] 0..255. */
+function hslToRgb(hDeg, s, l) {
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const hp = (((hDeg % 360) + 360) % 360) / 60;
+    const x = c * (1 - Math.abs((hp % 2) - 1));
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (hp < 1) { r = c; g = x; }
+    else if (hp < 2) { r = x; g = c; }
+    else if (hp < 3) { g = c; b = x; }
+    else if (hp < 4) { g = x; b = c; }
+    else if (hp < 5) { r = x; b = c; }
+    else { r = c; b = x; }
+    const m = l - c / 2;
+    return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+}

@@ -1,37 +1,35 @@
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+/* Шаблон заставки.
+ *
+ * Скопируй папку _template в screensavers/<id>/, переименуй в index.html
+ * <title> и напиши свою сцену. Всё остальное — DPR, RAF с dt, авто-паузу,
+ * ?preview=1, контролы, Escape и watermark — берёт на себя _shared/kit.js.
+ */
+SS.start({
+    title: 'Скринсейвер',
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resize);
-resize();
+    /** Вызывается при старте и при каждом изменении размера окна. */
+    init(s) {
+        s.random = SS.rng(1234);
+        // Тяжёлые аллокации (буферы, offscreen-слои) — здесь, не в frame.
+    },
 
-// Здесь ваша анимация
-function animate() {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    requestAnimationFrame(animate);
-}
-animate();
+    /** Каждый кадр. s.t — секунды, s.dt — шаг времени. */
+    frame(s) {
+        const { ctx, w, h, t } = s;
 
-// Полноэкранный режим
-function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-    } else {
-        document.exitFullscreen();
-    }
-}
+        // Фон: не плоский чёрный, а мягкий градиент.
+        const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
+        bg.addColorStop(0, '#101828');
+        bg.addColorStop(1, '#03040a');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
 
-// Возврат по Escape
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            window.location.href = '../../index.html';
-        }
+        // Сцена.
+        ctx.fillStyle = SS.hsl(200, 80, 60, 1);
+        ctx.beginPath();
+        ctx.arc(w * 0.5 + Math.sin(t) * w * 0.2, h * 0.5, h * 0.08, 0, SS.TAU);
+        ctx.fill();
+
+        SS.vignette(ctx, w, h, 0.8);
     }
 });

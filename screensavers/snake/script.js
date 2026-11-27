@@ -1,0 +1,904 @@
+/* Snake — змейка, которая играет сама.
+ *
+ * Слои (сзади вперёд):
+ *   1. фон: тёмно-зелёный градиент с дышащим свечением
+ *   2. едва заметная сетка клеток и рамка поля
+ *   3. яблоко: пульсирующее ядро с ореолом
+ *   4. тело змейки: сегменты с градиентом по длине, голова ярче
+ *   5. искры при съедании яблока
+ *   6. счёт, виньетка
+ *
+ * ИИ: жадный выбор из разрешённых направлений — минимум манхэттенского
+ * расстояния до яблока, но с проверкой, что ход не ведёт в тело и что
+ * из новой клетки остаётся свободное место (проверка достижимости BFS
+ * с ограничением по бюджету). Это защищает от самоубийства в угол.
+ */
+SS.start({
+    title: 'Snake',
+
+    init(s) {
+        s.random = SS.rng(990211);
+
+        // Поле: клетки ~ по 26 px, вписанные в экран с отступами
+        s.fieldL = Math.round(s.w * 0.06);
+        s.fieldT = Math.round(s.h * 0.10);
+        s.fieldW = s.w - s.fieldL * 2;
+        s.fieldH = s.h - s.fieldT - Math.round(s.h * 0.10);
+
+        s.cell = Math.round(Math.min(s.fieldW / 26, s.fieldH / 15));
+        s.cell = Math.max(12, s.cell);
+        s.cols = Math.max(10, Math.floor(s.fieldW / s.cell));
+        s.rows = Math.max(8, Math.floor(s.fieldH / s.cell));
+
+        // Центрируем поле по фактическому размеру сетки
+        const gw = s.cols * s.cell;
+        const gh = s.rows * s.cell;
+        s.gridL = s.fieldL + (s.fieldW - gw) * 0.5;
+        s.gridT = s.fieldT + (s.fieldH - gh) * 0.5;
+        s.gridW = gw;
+        s.gridH = gh;
+
+        // Шаг змейки: 13 клеток в секунду
+        s.tickRate = 13;
+        s.tickAcc = 0;
+
+        s.speedBoost = 1;   // ускоряется кликом
+        s.boostUntil = 0;
+
+        // След от предыдущих позиций для плавной интерполяции
+        s.snake = [];
+        s.prev = [];
+        s.dir = { x: 1, y: 0 };
+        s.pendingDir = { x: 1, y: 0 };
+
+        this.resetSnake(s, 16);
+        s.food = null;
+        this.placeFood(s);
+
+        s.sparks = [];
+        s.eatFlash = 0;
+        s.score = 0;
+        s.best = 0;
+        s.pointerCell = null;
+
+        // Пылинки-светлячки вокруг поля
+        s.motes = [];
+        for (let i = 0; i < 60; i++) {
+            s.motes.push({
+                x: s.random() * s.w,
+                y: s.random() * s.h,
+                r: 0.6 + s.random() * 1.8,
+                a: 0.05 + s.random() * 0.18,
+                phase: s.random() * SS.TAU,
+                speed: 0.3 + s.random() * 0.9,
+                drift: (s.random() - 0.5) * 12
+            });
+        }
+
+        // Туманность: низкое разрешение, пересчитывается через кадры
+        s.nebW = 160;
+        s.nebH = Math.max(8, Math.round((160 * s.h) / s.w));
+        s.neb = document.createElement('canvas');
+        s.neb.width = s.nebW;
+        s.neb.height = s.nebH;
+        s.nebCtx = s.neb.getContext('2d');
+        s.nebImg = s.nebCtx.createImageData(s.nebW, s.nebH);
+        s.nebNoise = SS.makeNoise(31415);
+        s.nebTimer = 0;
+
+        // Плёночное зерно: мелкий цветной шум, накладывается в конце кадра
+        const grainSize = 160;
+        s.grain = document.createElement('canvas');
+        s.grain.width = grainSize;
+        s.grain.height = grainSize;
+        const gctx = s.grain.getContext('2d');
+        const gimg = gctx.createImageData(grainSize, grainSize);
+        for (let i = 0; i < gimg.data.length; i += 4) {
+            gimg.data[i] = 70 + Math.floor(s.random() * 160);
+            gimg.data[i + 1] = 70 + Math.floor(s.random() * 160);
+            gimg.data[i + 2] = 70 + Math.floor(s.random() * 160);
+            gimg.data[i + 3] = 255;
+        }
+        gctx.putImageData(gimg, 0, 0);
+        s.grainPattern = null;
+
+        // Боке в глубине: большие мягкие диски, дают цвет и объём
+        s.bokeh = [];
+        for (let i = 0; i < 14; i++) {
+            s.bokeh.push({
+                x: s.random() * s.w,
+                y: s.random() * s.h,
+                r: s.h * (0.05 + s.random() * 0.13),
+                hue: 150 + s.random() * 130,
+                a: 0.05 + s.random() * 0.085,
+                phase: s.random() * SS.TAU,
+                speed: 0.08 + s.random() * 0.16,
+                vx: (s.random() - 0.5) * 8,
+                vy: (s.random() - 0.5) * 6
+            });
+        }
+
+        // Прогрев партии: к первому кадру змейка уже длинная, счёт не нулевой
+        for (let i = 0; i < 420; i++) {
+            if (s.snake.length === 0) {
+                this.resetSnake(s, 8);
+                this.placeFood(s);
+            }
+            this.tick(s);
+        }
+        // Смерть на прогреве не должна оставить пустое поле
+        if (s.snake.length === 0) {
+            this.resetSnake(s, 14);
+            this.placeFood(s);
+        }
+        s.prev = s.snake.map((p) => ({ x: p.x, y: p.y }));
+        s.tickAcc = 0.5;
+        s.sparks.length = 0;
+    },
+
+    /** Змейка начинает с горизонтальной «кишки» по центру. */
+    resetSnake(s, length) {
+        const cy = Math.floor(s.rows * 0.5);
+        const len = Math.min(length || 7, Math.floor(s.cols * 0.45));
+        const cx = Math.floor(s.cols * 0.30) + Math.max(0, len - 7);
+        s.snake = [];
+        for (let i = 0; i < len; i++) {
+            s.snake.push({ x: cx - i, y: cy });
+        }
+        s.prev = s.snake.map((p) => ({ x: p.x, y: p.y }));
+        s.dir = { x: 1, y: 0 };
+        s.pendingDir = { x: 1, y: 0 };
+        s.grow = 0;
+    },
+
+    onPointerDown(p, s) {
+        s.speedBoost = 2.2;
+        s.boostUntil = s.t + 1.2;
+        const c = this.cellAt(s, p.x, p.y);
+        s.pointerCell = c;
+        for (let i = 0; i < 22; i++) {
+            const a = s.random() * SS.TAU;
+            const sp = 40 + s.random() * 200;
+            s.sparks.push({
+                x: p.x, y: p.y,
+                vx: Math.cos(a) * sp,
+                vy: Math.sin(a) * sp,
+                life: 0.4 + s.random() * 0.6,
+                max: 1,
+                r: 1 + s.random() * 2.4,
+                hue: 105 + s.random() * 60
+            });
+        }
+    },
+
+    cellAt(s, x, y) {
+        return {
+            c: Math.floor((x - s.gridL) / s.cell),
+            r: Math.floor((y - s.gridT) / s.cell)
+        };
+    },
+
+    frame(s) {
+        const dt = s.dt;
+
+        // Отложенный респавн после смерти
+        if (s.snake.length === 0) {
+            if (!s.respawnAt) s.respawnAt = s.t + 0.55;
+            if (s.t >= s.respawnAt) {
+                s.respawnAt = 0;
+                this.resetSnake(s);
+                this.placeFood(s);
+            }
+            this.stepVisuals(s, dt);
+            this.drawScene(s);
+            return;
+        }
+
+        // Буст затухает
+        if (s.t > s.boostUntil) s.speedBoost += (1 - s.speedBoost) * Math.min(1, dt * 6);
+
+        // Шаг игры фиксированный: интерполяция внутри тика даёт плавное движение
+        s.tickAcc += dt * s.tickRate * s.speedBoost;
+        let guard = 0;
+        while (s.tickAcc >= 1 && guard < 4) {
+            s.tickAcc -= 1;
+            this.tick(s);
+            guard++;
+        }
+        if (guard >= 4) s.tickAcc = 0;
+
+        this.stepVisuals(s, dt);
+        this.drawScene(s);
+    },
+
+    /* ---------------- логика ---------------- */
+
+    tick(s) {
+        // Запоминаем позиции для интерполяции
+        for (let i = 0; i < s.snake.length; i++) {
+            s.prev[i] = { x: s.snake[i].x, y: s.snake[i].y };
+        }
+        s.prev.length = s.snake.length;
+
+        const dir = this.chooseDir(s);
+        s.dir = dir;
+
+        const head = s.snake[0];
+        const nx = head.x + dir.x;
+        const ny = head.y + dir.y;
+
+        // Смерть: стена или собственное тело
+        const hitWall = nx < 0 || ny < 0 || nx >= s.cols || ny >= s.rows;
+        const hitSelf = s.snake.some((p, i) => i < s.snake.length - 1 && p.x === nx && p.y === ny);
+        if (hitWall || hitSelf) {
+            this.die(s);
+            return;
+        }
+
+        s.snake.unshift({ x: nx, y: ny });
+
+        if (s.food && nx === s.food.x && ny === s.food.y) {
+            s.grow += 1;
+            s.score += 10;
+            if (s.snake.length > s.best) s.best = s.snake.length;
+            this.eatBurst(s, nx, ny);
+            s.eatFlash = 1;
+            this.placeFood(s);
+        }
+
+        if (s.grow > 0) s.grow--;
+        else s.snake.pop();
+
+        // Хвост предыдущих позиций должен совпадать по длине
+        while (s.prev.length < s.snake.length) {
+            const last = s.snake[s.snake.length - 1];
+            s.prev.push({ x: last.x, y: last.y });
+        }
+    },
+
+    die(s) {
+        s.score = 0;
+        s.eatFlash = 0.7;
+        const head = s.snake[0];
+        this.eatBurst(s, head.x, head.y, true);
+        s.snake = [];
+        // Отложенный респавн: сцена «перезаряжается» полсекунды
+        s.respawnAt = s.t + 0.55;
+    },
+
+    /** Поиск хода: BFS-путь к яблоку, иначе — самый «просторный» безопасный ход. */
+    chooseDir(s) {
+        const head = s.snake[0];
+        const dirs = [
+            { x: 1, y: 0 },
+            { x: -1, y: 0 },
+            { x: 0, y: 1 },
+            { x: 0, y: -1 }
+        ];
+
+        // Разворот на 180° запрещён правилами змейки
+        const allowed = dirs.filter((d) => !(d.x === -s.dir.x && d.y === -s.dir.y));
+
+        // Занятые клетки: всё тело, кроме хвоста (он уползёт)
+        const blocked = new Uint8Array(s.cols * s.rows);
+        for (let i = 0; i < s.snake.length - 1; i++) {
+            const p = s.snake[i];
+            blocked[p.y * s.cols + p.x] = 1;
+        }
+
+        const food = s.food;
+        if (food) {
+            const step = this.bfsStep(s, head, food, blocked, allowed);
+            if (step) return step;
+        }
+
+        // Пути нет: выживаем — идём туда, где больше свободного места
+        let best = null;
+        let bestRoom = -1;
+        const freeCells = new Set();
+        for (let i = 0; i < allowed.length; i++) {
+            const d = allowed[i];
+            const nx = head.x + d.x;
+            const ny = head.y + d.y;
+            if (nx < 0 || ny < 0 || nx >= s.cols || ny >= s.rows) continue;
+            if (blocked[ny * s.cols + nx]) continue;
+            const room = this.floodFill(s, nx, ny, blocked, 400);
+            // Небольшой бонус за направление к яблоку
+            const toward = food
+                ? -(Math.abs(nx - food.x) + Math.abs(ny - food.y)) * 0.4
+                : 0;
+            const score = room + toward + s.random() * 1.5;
+            if (score > bestRoom) {
+                bestRoom = score;
+                best = d;
+            }
+        }
+        if (best) return best;
+        return allowed[0] || s.dir;
+    },
+
+    /** Первый шаг кратчайшего пути от головы к цели. */
+    bfsStep(s, head, goal, blocked, allowed) {
+        const W = s.cols;
+        const H = s.rows;
+        const total = W * H;
+        const prev = new Int32Array(total).fill(-1);
+        const seen = new Uint8Array(total);
+        const start = head.y * W + head.x;
+        const target = goal.y * W + goal.x;
+
+        const queue = new Int32Array(total);
+        let qHead = 0;
+        let qTail = 0;
+        queue[qTail++] = start;
+        seen[start] = 1;
+
+        while (qHead < qTail) {
+            const cur = queue[qHead++];
+            if (cur === target) break;
+            const cx = cur % W;
+            const cy = (cur - cx) / W;
+            // Порядок обхода задаём от лучшего направления — путь короче «визуально»
+            for (let k = 0; k < 4; k++) {
+                const nx = cx + (k === 0 ? 1 : k === 1 ? -1 : 0);
+                const ny = cy + (k === 2 ? 1 : k === 3 ? -1 : 0);
+                if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                const ni = ny * W + nx;
+                if (seen[ni] || blocked[ni]) continue;
+                seen[ni] = 1;
+                prev[ni] = cur;
+                queue[qTail++] = ni;
+            }
+        }
+
+        if (!seen[target]) return null;
+
+        // Разматываем путь до второго узла (первый шаг от головы)
+        let node = target;
+        let guard = 0;
+        while (prev[node] !== start && prev[node] !== -1 && guard < total) {
+            node = prev[node];
+            guard++;
+        }
+        if (prev[node] !== start) return null;
+
+        const sx = node % W;
+        const sy = (node - sx) / W;
+        const dx = sx - head.x;
+        const dy = sy - head.y;
+        for (let i = 0; i < allowed.length; i++) {
+            if (allowed[i].x === dx && allowed[i].y === dy) return allowed[i];
+        }
+        return null;
+    },
+
+    /** Сколько клеток достижимо из (sx, sy) — оценка свободного пространства. */
+    floodFill(s, sx, sy, blocked, budget) {
+        const W = s.cols;
+        const H = s.rows;
+        const total = W * H;
+        const seen = new Uint8Array(total);
+        const queue = new Int32Array(total);
+        const start = sy * W + sx;
+        if (blocked[start]) return 0;
+        let qHead = 0;
+        let qTail = 0;
+        queue[qTail++] = start;
+        seen[start] = 1;
+        const limit = budget === undefined ? 400 : budget;
+
+        while (qHead < qTail && qTail < limit) {
+            const cur = queue[qHead++];
+            const cx = cur % W;
+            const cy = (cur - cx) / W;
+            for (let k = 0; k < 4; k++) {
+                const nx = cx + (k === 0 ? 1 : k === 1 ? -1 : 0);
+                const ny = cy + (k === 2 ? 1 : k === 3 ? -1 : 0);
+                if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+                const ni = ny * W + nx;
+                if (seen[ni] || blocked[ni]) continue;
+                seen[ni] = 1;
+                queue[qTail++] = ni;
+            }
+        }
+        return qTail;
+    },
+
+    /** Ставим яблоко в случайную свободную клетку, подальше от змейки. */
+    placeFood(s) {
+        const bodySet = new Set(s.snake.map((p) => p.x + ',' + p.y));
+        const head = s.snake[0] || { x: 0, y: 0 };
+        let best = null;
+        let bestDist = -1;
+        for (let tries = 0; tries < 90; tries++) {
+            const x = Math.floor(s.random() * s.cols);
+            const y = Math.floor(s.random() * s.rows);
+            if (bodySet.has(x + ',' + y)) continue;
+            const d = Math.abs(x - head.x) + Math.abs(y - head.y);
+            if (d > bestDist) {
+                bestDist = d;
+                best = { x: x, y: y };
+            }
+            if (d > (s.cols + s.rows) * 0.35) break;
+        }
+        if (!best) {
+            for (let y = 0; y < s.rows && !best; y++) {
+                for (let x = 0; x < s.cols; x++) {
+                    if (!bodySet.has(x + ',' + y)) {
+                        best = { x: x, y: y };
+                        break;
+                    }
+                }
+            }
+        }
+        s.food = best;
+        s.foodPhase = s.random() * SS.TAU;
+    },
+
+    eatBurst(s, cx, cy, big) {
+        const x = s.gridL + (cx + 0.5) * s.cell;
+        const y = s.gridT + (cy + 0.5) * s.cell;
+        const n = big ? 26 : 16;
+        for (let i = 0; i < n; i++) {
+            const a = s.random() * SS.TAU;
+            const sp = s.cell * (2 + s.random() * 9);
+            s.sparks.push({
+                x: x, y: y,
+                vx: Math.cos(a) * sp,
+                vy: Math.sin(a) * sp,
+                life: 0.35 + s.random() * 0.7,
+                max: 1.05,
+                r: 1 + s.random() * 2.6,
+                hue: big ? 350 : 95 + s.random() * 55
+            });
+        }
+    },
+
+    stepVisuals(s, dt) {
+        for (let i = s.sparks.length - 1; i >= 0; i--) {
+            const p = s.sparks[i];
+            p.life -= dt;
+            if (p.life <= 0) {
+                s.sparks.splice(i, 1);
+                continue;
+            }
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.vx *= 1 - 2.6 * dt;
+            p.vy *= 1 - 2.6 * dt;
+            p.vy += 90 * dt;
+        }
+        s.eatFlash = Math.max(0, s.eatFlash - dt * 2.0);
+
+        for (let i = 0; i < s.motes.length; i++) {
+            const m = s.motes[i];
+            m.y -= m.speed * 6 * dt;
+            m.x += Math.sin(s.t * m.speed + m.phase) * m.drift * dt;
+            if (m.y < -10) {
+                m.y = s.h + 10;
+                m.x = s.random() * s.w;
+            }
+        }
+
+        // Боке дрейфуют очень медленно
+        for (let i = 0; i < s.bokeh.length; i++) {
+            const b = s.bokeh[i];
+            b.x += b.vx * dt;
+            b.y += b.vy * dt;
+            if (b.x < -b.r) b.x = s.w + b.r;
+            else if (b.x > s.w + b.r) b.x = -b.r;
+            if (b.y < -b.r) b.y = s.h + b.r;
+            else if (b.y > s.h + b.r) b.y = -b.r;
+        }
+    },
+
+    /* ---------------- отрисовка ---------------- */
+
+    drawScene(s) {
+        const { ctx, w, h, t } = s;
+
+        // 1. Фон
+        const bg = ctx.createLinearGradient(0, 0, w * 0.35, h);
+        bg.addColorStop(0, '#061428');
+        bg.addColorStop(0.22, '#051a22');
+        bg.addColorStop(0.48, '#03150f');
+        bg.addColorStop(0.74, '#06120a');
+        bg.addColorStop(1, '#020a06');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const breathe = 0.5 + 0.5 * Math.sin(t * 0.26);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, w * 0.5, h * 0.14, w * 0.62, 'rgba(24,120,180,0.55)', 0.11 + breathe * 0.06);
+        SS.glow(ctx, w * 0.24, h * 0.58, w * 0.34, 'rgba(30,160,110,0.55)', 0.06 + breathe * 0.04);
+        SS.glow(ctx, w * 0.82, h * 0.80, w * 0.40, 'rgba(120,70,160,0.5)', 0.07 + breathe * 0.05);
+        SS.glow(ctx, w * 0.86, h * 0.18, w * 0.26, 'rgba(220,150,60,0.45)', 0.05 + breathe * 0.035);
+        ctx.restore();
+
+        // Туманность — цветовое поле под всем остальным
+        this.drawNebula(s);
+
+        // Нижняя часть кадра уходит в темноту — глубина
+        const mask = ctx.createLinearGradient(0, 0, 0, h);
+        mask.addColorStop(0, 'rgba(0,0,0,0)');
+        mask.addColorStop(0.52, 'rgba(2,10,8,0.45)');
+        mask.addColorStop(1, 'rgba(1,5,4,0.88)');
+        ctx.fillStyle = mask;
+        ctx.fillRect(0, 0, w, h);
+
+        // Боке фона
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.bokeh.length; i++) {
+            const b = s.bokeh[i];
+            const a = b.a * (0.55 + 0.45 * Math.sin(t * b.speed * 3 + b.phase));
+            SS.glow(ctx, b.x, b.y, b.r, SS.hsl(b.hue, 80, 62), a);
+        }
+        ctx.restore();
+
+        // Светлячки
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.motes.length; i++) {
+            const m = s.motes[i];
+            const a = m.a * (0.5 + 0.5 * Math.sin(t * 1.6 + m.phase));
+            ctx.fillStyle = 'rgba(140,255,200,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(m.x, m.y, m.r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        // 2. Поле
+        this.drawField(s);
+
+        // 3. Яблоко
+        this.drawFood(s);
+
+        // 4. Змейка
+        this.drawSnake(s);
+
+        // 5. Искры
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.sparks.length; i++) {
+            const p = s.sparks[i];
+            const a = Math.max(0, p.life / p.max);
+            ctx.fillStyle = SS.hsl(p.hue, 92, 66, a);
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r * (0.4 + a), 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        if (s.eatFlash > 0.01) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            SS.glow(ctx, s.food ? s.gridL + (s.food.x + 0.5) * s.cell : w * 0.5,
+                s.food ? s.gridT + (s.food.y + 0.5) * s.cell : h * 0.5,
+                s.cell * 9, 'rgba(180,255,140,0.6)', s.eatFlash * 0.14);
+            ctx.restore();
+        }
+
+        this.drawHud(s);
+
+        // Плёночное зерно: мелкий цветной шум поверх — даёт «живую» фактуру
+        if (!s.grainPattern) s.grainPattern = ctx.createPattern(s.grain, 'repeat');
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.075;
+        ctx.fillStyle = s.grainPattern;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+
+        SS.vignette(ctx, w, h, 0.66);
+    },
+
+    drawNebula(s) {
+        const { ctx, w, h, t } = s;
+        const W = s.nebW;
+        const H = s.nebH;
+
+        // Пересчёт поля 6 раз в секунду — цвет медленно течёт
+        s.nebTimer += s.dt;
+        if (s.nebTimer > 1 / 6) {
+            s.nebTimer = 0;
+            const d = s.nebImg.data;
+            const n = s.nebNoise;
+            const tt = t * 0.06;
+            for (let y = 0; y < H; y++) {
+                const v = y / H;
+                for (let x = 0; x < W; x++) {
+                    const u = x / W;
+                    // Две октавы вдоль диагонали: цвет и концентрация
+                    const a = n.fbm(u * 2.6 + tt, v * 2.2 - tt * 0.7, 4, 2.1, 0.55);
+                    const b = n.fbm(u * 5.4 - tt * 0.6 + 11, v * 4.6 + tt * 0.4, 3, 2.3, 0.5);
+                    const dens = Math.pow(a, 2.0) * (0.5 + b * 1.2);
+                    // Родственная гамма: изумруд → бирюза → лазурь → индиго.
+                    // Зависимость от v даёт вертикальный сдвиг оттенка — глубина.
+                    const hue = 112 + a * 138 + b * 48 + v * 40;
+                    const l = 4 + Math.pow(dens, 0.72) * 96;
+                    // Насыщенность падает к ярким ядрам: там цвет уходит в белый
+                    const sat = 0.94 - Math.pow(dens, 3.0) * 0.55;
+                    const k = (y * W + x) * 4;
+                    const rgb = hueToRgb(hue, sat, l / 100);
+                    d[k] = rgb[0];
+                    d[k + 1] = rgb[1];
+                    d[k + 2] = rgb[2];
+                    d[k + 3] = 255;
+                }
+            }
+            s.nebCtx.putImageData(s.nebImg, 0, 0);
+        }
+
+        // Растянутая туманность с маской по вертикали: низ кадра темнее
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(s.neb, 0, 0, W, H, 0, 0, w, h);
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    },
+
+    drawField(s) {
+        const { ctx } = s;
+
+        // Лёгкая подложка поля
+        const pad = s.cell * 0.6;
+        const bg = ctx.createRadialGradient(
+            s.gridL + s.gridW * 0.5, s.gridT + s.gridH * 0.5, 0,
+            s.gridL + s.gridW * 0.5, s.gridT + s.gridH * 0.5, Math.max(s.gridW, s.gridH) * 0.75
+        );
+        bg.addColorStop(0, 'rgba(16,60,45,0.32)');
+        bg.addColorStop(1, 'rgba(4,18,14,0.10)');
+        ctx.fillStyle = bg;
+        ctx.fillRect(s.gridL - pad, s.gridT - pad, s.gridW + pad * 2, s.gridH + pad * 2);
+
+        // Сетка — едва видна
+        ctx.save();
+        ctx.strokeStyle = 'rgba(90,220,160,0.055)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let c = 1; c < s.cols; c++) {
+            const x = Math.round(s.gridL + c * s.cell) + 0.5;
+            ctx.moveTo(x, s.gridT);
+            ctx.lineTo(x, s.gridT + s.gridH);
+        }
+        for (let r = 1; r < s.rows; r++) {
+            const y = Math.round(s.gridT + r * s.cell) + 0.5;
+            ctx.moveTo(s.gridL, y);
+            ctx.lineTo(s.gridL + s.gridW, y);
+        }
+        ctx.stroke();
+
+        // Рамка поля со свечением
+        ctx.globalCompositeOperation = 'lighter';
+        const pulse = 0.45 + 0.55 * Math.sin(s.t * 0.6);
+        ctx.strokeStyle = 'rgba(80,230,165,' + (0.10 + pulse * 0.09).toFixed(3) + ')';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(s.gridL - 0.5, s.gridT - 0.5, s.gridW + 1, s.gridH + 1);
+        ctx.restore();
+    },
+
+    drawFood(s) {
+        const { ctx, t } = s;
+        const food = s.food;
+        if (!food) return;
+
+        const cx = s.gridL + (food.x + 0.5) * s.cell;
+        const cy = s.gridT + (food.y + 0.5) * s.cell;
+        const pulse = 0.5 + 0.5 * Math.sin(t * 3.4 + (s.foodPhase || 0));
+        const r = s.cell * (0.30 + pulse * 0.07);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, cx, cy, s.cell * 2.4, 'rgba(255,120,120,0.75)', 0.20 + pulse * 0.16);
+
+        const grad = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, 0, cx, cy, r);
+        grad.addColorStop(0, '#fff0e8');
+        grad.addColorStop(0.35, '#ffb4a8');
+        grad.addColorStop(0.75, '#ff5a72');
+        grad.addColorStop(1, '#c11f4d');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, SS.TAU);
+        ctx.fill();
+
+        // Кольцо-волна вокруг яблока
+        ctx.strokeStyle = 'rgba(255,150,165,' + (0.32 * (1 - pulse * 0.6)).toFixed(3) + ')';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(cx, cy, s.cell * (0.34 + pulse * 0.30), 0, SS.TAU);
+        ctx.stroke();
+        ctx.restore();
+    },
+
+    drawSnake(s) {
+        const { ctx } = s;
+        if (s.snake.length === 0) return;
+
+        const u = SS.clamp(s.tickAcc, 0, 1);
+        const n = s.snake.length;
+
+        // Интерполированные позиции центров сегментов
+        const pts = [];
+        for (let i = 0; i < n; i++) {
+            const cur = s.snake[i];
+            const pv = s.prev[i] || cur;
+            // Позиция «догоняет» предыдущую: голова на u от prev к cur
+            const x = SS.lerp(pv.x, cur.x, u);
+            const y = SS.lerp(pv.y, cur.y, u);
+            pts.push({
+                x: s.gridL + (x + 0.5) * s.cell,
+                y: s.gridT + (y + 0.5) * s.cell
+            });
+        }
+
+        // Сглаженный путь: тянем через середины сегментов (квадратичные кривые)
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Внешнее свечение тела
+        ctx.globalCompositeOperation = 'lighter';
+        this.tracePath(ctx, pts, 0);
+        ctx.strokeStyle = 'rgba(60,220,150,0.16)';
+        ctx.lineWidth = s.cell * 1.05;
+        ctx.stroke();
+
+        ctx.globalCompositeOperation = 'source-over';
+
+        // Тело: рисуем сегментами, каждый со своим оттенком — плавный градиент
+        // по длине от изумрудного к лазурному, плюс яркость у головы
+        const segs = pts.length;
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Лента-основа под кругами: перекрывает щели между сегментами
+        const hd0 = pts[0];
+        const tl0 = pts[pts.length - 1];
+        const baseGrad = ctx.createLinearGradient(hd0.x, hd0.y, tl0.x, tl0.y);
+        baseGrad.addColorStop(0, 'rgba(96,242,182,0.96)');
+        baseGrad.addColorStop(0.5, 'rgba(46,196,168,0.96)');
+        baseGrad.addColorStop(1, 'rgba(24,120,158,0.96)');
+        this.tracePath(ctx, pts, 0);
+        ctx.strokeStyle = baseGrad;
+        ctx.lineWidth = s.cell * 0.62;
+        ctx.stroke();
+
+        // Проходим от хвоста к голове, чтобы голова легла сверху
+        for (let i = segs - 1; i >= 0; i--) {
+            const p = pts[i];
+            const f = 1 - i / segs;                  // 1 у головы, 0 у хвоста
+            const hue = 148 + f * 46;                // изумруд → лазурь
+            const light = 34 + f * 32;
+            const sat = 70 + f * 20;
+            ctx.fillStyle = SS.hsl(hue, sat, light);
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, s.cell * (0.36 + f * 0.09), 0, SS.TAU);
+            ctx.fill();
+        }
+
+        // Светлая жила по гребню — объём
+        ctx.globalCompositeOperation = 'lighter';
+        this.tracePath(ctx, pts, 0);
+        ctx.strokeStyle = 'rgba(200,255,235,0.13)';
+        ctx.lineWidth = s.cell * 0.20;
+        ctx.stroke();
+        ctx.restore();
+
+        // Голова: отдельный круг с глазами
+        const hd = pts[0];
+        const dir = s.dir;
+        const hr = s.cell * 0.44;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, hd.x, hd.y, s.cell * 1.9, 'rgba(150,255,200,0.7)', 0.28);
+        ctx.restore();
+
+        ctx.save();
+        const hg = ctx.createRadialGradient(hd.x - hr * 0.3, hd.y - hr * 0.3, 0, hd.x, hd.y, hr);
+        hg.addColorStop(0, '#eafff4');
+        hg.addColorStop(0.5, '#6dfabb');
+        hg.addColorStop(1, '#20b57c');
+        ctx.fillStyle = hg;
+        ctx.beginPath();
+        ctx.arc(hd.x, hd.y, hr, 0, SS.TAU);
+        ctx.fill();
+
+        // Глаза смещены по направлению движения
+        const ex = dir.x * hr * 0.28;
+        const ey = dir.y * hr * 0.28;
+        const px = -dir.y * hr * 0.42;
+        const py = dir.x * hr * 0.42;
+        ctx.fillStyle = 'rgba(4,26,20,0.9)';
+        ctx.beginPath();
+        ctx.arc(hd.x + ex + px, hd.y + ey + py, hr * 0.20, 0, SS.TAU);
+        ctx.arc(hd.x + ex - px, hd.y + ey - py, hr * 0.20, 0, SS.TAU);
+        ctx.fill();
+
+        // Блик
+        ctx.fillStyle = 'rgba(255,255,255,0.8)';
+        ctx.beginPath();
+        ctx.arc(hd.x + ex + px - hr * 0.06, hd.y + ey + py - hr * 0.06, hr * 0.07, 0, SS.TAU);
+        ctx.arc(hd.x + ex - px - hr * 0.06, hd.y + ey - py - hr * 0.06, hr * 0.07, 0, SS.TAU);
+        ctx.fill();
+        ctx.restore();
+
+        // Сегменты-чешуйки: светлые точки по телу для фактуры
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < pts.length; i += 1) {
+            const p = pts[i];
+            const f = 1 - i / pts.length;
+            ctx.fillStyle = 'rgba(220,255,235,' + (0.05 + f * 0.10).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, s.cell * 0.16, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    /** Общий путь по сегментам: через середины рёбер, квадратичными кривыми. */
+    tracePath(ctx, pts, offset) {
+        if (pts.length === 0) return;
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        if (pts.length === 1) {
+            ctx.lineTo(pts[0].x + 0.01, pts[0].y);
+            return;
+        }
+        if (pts.length === 2) {
+            ctx.lineTo(pts[1].x, pts[1].y);
+            return;
+        }
+        // Стартуем от головы напрямую, затем середины
+        let midX = (pts[0].x + pts[1].x) * 0.5;
+        let midY = (pts[0].y + pts[1].y) * 0.5;
+        ctx.lineTo(midX, midY);
+        for (let i = 1; i < pts.length - 1; i++) {
+            const nxtX = (pts[i].x + pts[i + 1].x) * 0.5;
+            const nxtY = (pts[i].y + pts[i + 1].y) * 0.5;
+            ctx.quadraticCurveTo(pts[i].x, pts[i].y, nxtX, nxtY);
+        }
+        const last = pts[pts.length - 1];
+        ctx.lineTo(last.x, last.y);
+    },
+
+    drawHud(s) {
+        const { ctx, w } = s;
+        ctx.save();
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+        ctx.font = '600 ' + Math.round(s.h * 0.026) + 'px ui-monospace, "Courier New", monospace';
+        ctx.fillStyle = 'rgba(170,255,215,0.66)';
+        ctx.fillText(String(s.score).padStart(5, '0'), Math.round(w * 0.06), Math.round(s.h * 0.026));
+
+        ctx.textAlign = 'right';
+        ctx.font = '500 ' + Math.round(s.h * 0.017) + 'px ui-monospace, "Courier New", monospace';
+        ctx.fillStyle = 'rgba(140,230,195,0.34)';
+        ctx.fillText('LEN ' + s.snake.length + '   BEST ' + s.best, Math.round(w - w * 0.06), Math.round(s.h * 0.032));
+        ctx.restore();
+    }
+});
+
+/** HSL(0..360, 0..1, 0..1) → [r, g, b] 0..255. */
+function hueToRgb(hDeg, sat, l) {
+    const c = (1 - Math.abs(2 * l - 1)) * sat;
+    const hp = (((hDeg % 360) + 360) % 360) / 60;
+    const x = c * (1 - Math.abs((hp % 2) - 1));
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (hp < 1) { r = c; g = x; }
+    else if (hp < 2) { r = x; g = c; }
+    else if (hp < 3) { g = c; b = x; }
+    else if (hp < 4) { g = x; b = c; }
+    else if (hp < 5) { r = x; b = c; }
+    else { r = c; b = x; }
+    const m = l - c / 2;
+    return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+}

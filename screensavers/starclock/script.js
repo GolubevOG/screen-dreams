@@ -1,0 +1,376 @@
+/* Star Clock — время, написанное созвездиями.
+ *
+ * Цифры времени собраны из звёзд: узлы сегментов — яркие светила, сами
+ * сегменты — тонкие линии, как на звёздной карте. Вокруг цифр россыпь
+ * случайных звёзд, поэтому фигура читается как созвездие, а не как циферблат.
+ *
+ * Фон — звёздное небо, вращающееся вокруг полюса (как на длинной выдержке).
+ * По кругу идёт пояс из 60 звёзд: прошедшие секунды разгораются.
+ *
+ * Слои: небо → Млечный путь → вращающиеся звёзды → пояс секунд →
+ * созвездия цифр → виньетка.
+ */
+SS.start({
+    title: 'Star Clock',
+
+    init(s) {
+        s.random = SS.rng(2718);
+        s.noise = SS.makeNoise(1414);
+
+        /* Небо: звёзды в полярных координатах вокруг полюса вращения */
+        s.sky = [];
+        for (let i = 0; i < 700; i++) {
+            s.sky.push({
+                ang: s.random() * SS.TAU,
+                rad: Math.pow(s.random(), 0.6) * 1.25,
+                r: 0.3 + Math.pow(s.random(), 3) * 1.9,
+                a: 0.14 + s.random() * 0.62,
+                ph: s.random() * SS.TAU,
+                sp: 0.2 + s.random() * 1.3,
+                hue: s.random() < 0.2 ? 30 : 210,
+                sat: 10 + s.random() * 35
+            });
+        }
+
+        /* Млечный путь: полоса из шума в offscreen */
+        s.milky = document.createElement('canvas');
+        s.milky.width = Math.max(2, Math.round(s.w / 2));
+        s.milky.height = Math.max(2, Math.round(s.h / 2));
+        this.buildMilky(s);
+
+        /* Пояс секунд: 60 звёзд по кругу */
+        s.ringStars = [];
+        for (let i = 0; i < 60; i++) {
+            s.ringStars.push({
+                jitter: (s.random() - 0.5) * 0.012,
+                size: 0.9 + s.random() * 0.7
+            });
+        }
+
+        /* Кэш распознанных цифр */
+        s.digits = {};
+        s.lastTime = '';
+        s.transition = 1;
+    },
+
+    buildMilky(s) {
+        const g = s.milky.getContext('2d');
+        const bw = s.milky.width;
+        const bh = s.milky.height;
+        g.clearRect(0, 0, bw, bh);
+        g.globalCompositeOperation = 'lighter';
+
+        // Несколько параллельных волокон вместо одной ленты — плотнее и естественнее
+        for (let lane = 0; lane < 4; lane++) {
+            for (let i = 0; i < 260; i++) {
+                const p = i / 260;
+                const bx = p * bw * 1.25 - bw * 0.12;
+                const baseY = bh * 0.18 + p * bh * 0.52 + s.noise(p * 5, lane * 2.1) * bh * 0.20;
+                const by = baseY + (lane - 1.5) * bh * 0.035 + (s.noise(p * 14 + lane, 1.7) - 0.5) * bh * 0.05;
+                const n = s.noise(p * 18 + lane * 4, 2.2);
+                if (n < 0.38) continue;
+                const size = (2 + n * 13) * (bh / 360);
+                const a = (n - 0.38) * 0.09;
+                const grad = g.createRadialGradient(bx, by, 0, bx, by, size);
+                grad.addColorStop(0, 'rgba(206,216,246,' + a.toFixed(3) + ')');
+                grad.addColorStop(1, 'rgba(170,185,230,0)');
+                g.fillStyle = grad;
+                g.beginPath();
+                g.arc(bx, by, size, 0, SS.TAU);
+                g.fill();
+            }
+        }
+    },
+
+    frame(s) {
+        const { ctx, w, h, t, dt } = s;
+        const m = Math.min(w, h);
+
+        /* Небо */
+        const bg = ctx.createRadialGradient(w * 0.5, h * 0.3, 0, w * 0.5, h * 0.5, Math.max(w, h));
+        bg.addColorStop(0, '#0a1024');
+        bg.addColorStop(0.45, '#050814');
+        bg.addColorStop(1, '#010206');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        /* Млечный путь */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(' + Math.round(9 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.45;
+        ctx.drawImage(s.milky, 0, 0, w, h);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+
+        /* Звёзды, вращающиеся вокруг полюса */
+        this.drawSky(s, t, w, h, m);
+
+        /* Время */
+        const now = new Date();
+        const pad = (n) => (n < 10 ? '0' + n : '' + n);
+        const timeStr = pad(now.getHours()) + ':' + pad(now.getMinutes());
+        if (timeStr !== s.lastTime) {
+            s.lastTime = timeStr;
+            s.transition = 0;
+        }
+        s.transition = Math.min(1, s.transition + dt * 1.6);
+
+        /* Пояс секунд */
+        this.drawSecondRing(s, now, w, h, m);
+
+        /* Созвездия цифр */
+        const digitH = Math.min(h * 0.30, w * 0.16);
+        const digitW = digitH * 0.62;
+        const gap = digitW * 0.34;
+        const chars = timeStr.split('');
+        const colonW = digitW * 0.34;
+        let totalW = 0;
+        for (let i = 0; i < chars.length; i++) {
+            totalW += chars[i] === ':' ? colonW : digitW;
+            if (i < chars.length - 1) totalW += gap;
+        }
+        let curX = w * 0.5 - totalW * 0.5;
+        const topY = h * 0.5 - digitH * 0.5;
+
+        for (let i = 0; i < chars.length; i++) {
+            const ch = chars[i];
+            const cw = ch === ':' ? colonW : digitW;
+            if (ch === ':') {
+                this.drawColon(s, curX, topY, digitH, colonW, t);
+            } else {
+                this.drawDigit(s, ch, curX, topY, digitW, digitH, t, i);
+            }
+            curX += cw + gap;
+        }
+        SS.vignette(ctx, w, h, 0.86);
+    },
+
+    drawSky(s, t, w, h, m) {
+        const { ctx } = s;
+        /* Полюс вращения — выше центра, небо медленно оборачивается */
+        const px = w * 0.5;
+        const py = h * 0.18;
+        const rot = t * 0.0085;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.sky.length; i++) {
+            const st = s.sky[i];
+            const ang = st.ang + rot;
+            const x = px + Math.cos(ang) * st.rad * m * 1.15;
+            const y = py + Math.sin(ang) * st.rad * m * 0.92;
+            if (x < -20 || x > w + 20 || y < -20 || y > h + 20) continue;
+
+            const a = st.a * (0.35 + 0.65 * Math.sin(t * st.sp + st.ph));
+            if (a < 0.02) continue;
+            ctx.fillStyle = SS.hsl(st.hue, st.sat, 88, a);
+            ctx.beginPath();
+            ctx.arc(x, y, st.r, 0, SS.TAU);
+            ctx.fill();
+
+            // Самые крупные — с ореолом
+            if (st.r > 1.7) {
+                SS.glow(ctx, x, y, st.r * 8, SS.hsl(st.hue, st.sat, 80, 0.9), a * 0.22);
+            }
+        }
+        ctx.restore();
+    },
+
+    /** Пояс из 60 звёзд: прошедшие секунды горят ярче. */
+    drawSecondRing(s, now, w, h, m) {
+        const { ctx } = s;
+        const sec = now.getSeconds();
+        const mx = w * 0.5;
+        const my = h * 0.5;
+        const R = Math.min(w * 0.40, h * 0.62);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Еле заметное кольцо-подложка
+        ctx.strokeStyle = 'rgba(140,170,230,0.045)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(mx, my, R, R, 0, 0, SS.TAU);
+        ctx.stroke();
+
+        for (let i = 0; i < 60; i++) {
+            const st = s.ringStars[i];
+            const ang = -Math.PI / 2 + (i / 60) * SS.TAU;
+            const rr = R * (1 + st.jitter);
+            const x = mx + Math.cos(ang) * rr;
+            const y = my + Math.sin(ang) * rr;
+
+            // Гаснут к «будущим» секундам, горят к прошедшим
+            const passed = i <= sec;
+            const dist = (sec - i + 60) % 60;
+            const heat = passed ? Math.max(0.12, 1 - dist / 26) : 0.08;
+
+            const a = 0.14 + heat * 0.8;
+            ctx.fillStyle = SS.hsl(200 + heat * 30, 35 + heat * 45, 78 + heat * 18, a);
+            ctx.beginPath();
+            ctx.arc(x, y, st.size * (0.8 + heat * 1.5), 0, SS.TAU);
+            ctx.fill();
+
+            if (heat > 0.75 && i === sec) {
+                SS.glow(ctx, x, y, m * 0.032, 'rgba(210,230,255,0.95)', 0.55);
+            }
+        }
+        ctx.restore();
+    },
+
+    /**
+     * Цифра-созвездие. Скелет — сегменты семисегментника, но нарисованные
+     * как светящиеся нити с яркими звёздами в узлах. Нити рисуются в три
+     * слоя (широкий ореол, средний, яркое ядро) — так фигура читается
+     * на фоне неба, а не растворяется в нём.
+     */
+    drawDigit(s, ch, x, y, dw, dh, t, idx) {
+        const { ctx } = s;
+
+        /* Узлы: TL, TR, MR, BR, BL, ML. Лёгкий сдвиг — фигура не машинная. */
+        const jitterSeed = ch.charCodeAt(0) * 13;
+        const j = (k) => Math.sin(jitterSeed + k * 2.7) * 0.018;
+
+        const nodes = [
+            { x: 0.06 + j(1), y: 0.03 + j(2) },
+            { x: 0.94 + j(3), y: 0.03 + j(4) },
+            { x: 0.94 + j(5), y: 0.50 + j(6) },
+            { x: 0.94 + j(7), y: 0.97 + j(8) },
+            { x: 0.06 + j(9), y: 0.97 + j(10) },
+            { x: 0.06 + j(11), y: 0.50 + j(12) }
+        ];
+
+        const SEG = {
+            '0': [1, 1, 1, 1, 1, 1, 0],
+            '1': [0, 1, 1, 0, 0, 0, 0],
+            '2': [1, 1, 0, 1, 1, 0, 1],
+            '3': [1, 1, 1, 1, 0, 0, 1],
+            '4': [0, 1, 1, 0, 0, 1, 1],
+            '5': [1, 0, 1, 1, 0, 1, 1],
+            '6': [1, 0, 1, 1, 1, 1, 1],
+            '7': [1, 1, 1, 0, 0, 0, 0],
+            '8': [1, 1, 1, 1, 1, 1, 1],
+            '9': [1, 1, 1, 1, 0, 1, 1]
+        };
+        const segs = SEG[ch] || SEG['0'];
+
+        /* A верх, B верх-право, C низ-право, D низ, E низ-лево, F верх-лево, G середина */
+        const SEGMAP = [[0, 1], [1, 2], [2, 3], [4, 3], [5, 4], [0, 5], [5, 2]];
+
+        const px = (k) => x + nodes[k].x * dw;
+        const py = (k) => y + nodes[k].y * dh;
+
+        const appear = SS.smoothstep(Math.min(1, s.transition * 2.2));
+        if (appear <= 0.01) return;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+
+        /* Нити: три прохода от мягкого ореола к яркому ядру */
+        const passes = [
+            { alpha: 0.13, width: dw * 0.13, color: '185,212,255' },
+            { alpha: 0.30, width: dw * 0.045, color: '210,228,255' },
+            { alpha: 0.85, width: dw * 0.013, color: '255,255,255' }
+        ];
+
+        for (let pass = 0; pass < passes.length; pass++) {
+            const ps = passes[pass];
+            ctx.strokeStyle = 'rgba(' + ps.color + ',' + (ps.alpha * appear).toFixed(3) + ')';
+            ctx.lineWidth = Math.max(1, ps.width);
+
+            for (let k = 0; k < SEGMAP.length; k++) {
+                if (!segs[k]) continue;
+                const a = SEGMAP[k][0];
+                const b = SEGMAP[k][1];
+                // Лёгкое провисание — не идеально прямой отрезок
+                const mx = (px(a) + px(b)) * 0.5 + Math.sin(k + idx * 2.1) * dw * 0.02;
+                const my = (py(a) + py(b)) * 0.5 + Math.cos(k + idx * 1.7) * dh * 0.01;
+
+                ctx.beginPath();
+                ctx.moveTo(px(a), py(a));
+                ctx.quadraticCurveTo(mx, my, px(b), py(b));
+                ctx.stroke();
+            }
+        }
+
+        /* Звёзды в узлах — фигура читается как созвездие */
+        const used = {};
+        for (let k = 0; k < SEGMAP.length; k++) {
+            if (!segs[k]) continue;
+            used[SEGMAP[k][0]] = 1;
+            used[SEGMAP[k][1]] = 1;
+        }
+
+        for (const nk in used) {
+            const k = Number(nk);
+            const nx = px(k);
+            const ny = py(k);
+            const flicker = 0.8 + 0.2 * Math.sin(t * 1.7 + k * 2.3 + idx * 1.1);
+            const a = flicker * appear;
+
+            // Ореол звезды
+            SS.glow(ctx, nx, ny, dw * 0.42, 'rgba(190,215,255,0.95)', a * 0.55);
+
+            // Ядро
+            ctx.fillStyle = 'rgba(255,255,255,' + (a * 0.98).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(nx, ny, Math.max(1.8, dw * 0.045), 0, SS.TAU);
+            ctx.fill();
+
+            // Четырёхлучевое перекрестье — только у ярких узлов
+            const len = dw * 0.11 * a;
+            ctx.strokeStyle = 'rgba(225,240,255,' + (a * 0.55).toFixed(3) + ')';
+            ctx.lineWidth = Math.max(0.7, dw * 0.010);
+            ctx.beginPath();
+            ctx.moveTo(nx - len, ny);
+            ctx.lineTo(nx + len, ny);
+            ctx.moveTo(nx, ny - len);
+            ctx.lineTo(nx, ny + len);
+            ctx.stroke();
+        }
+
+        /* Фоновые звёздочки рядом — созвездие не висит в пустоте */
+        for (let k = 0; k < 5; k++) {
+            const s1 = Math.sin(jitterSeed * 3.1 + k * 7.7) * 0.5 + 0.5;
+            const s2 = Math.cos(jitterSeed * 1.9 + k * 3.3) * 0.5 + 0.5;
+            const sx = x + (s1 * 1.5 - 0.25) * dw;
+            const sy = y + (s2 * 1.4 - 0.2) * dh;
+            const a = (0.18 + 0.16 * Math.sin(t * 1.2 + k * 2.4)) * appear;
+            if (a < 0.03) continue;
+            ctx.fillStyle = 'rgba(200,220,255,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(sx, sy, Math.max(0.8, dw * 0.013), 0, SS.TAU);
+            ctx.fill();
+        }
+
+        ctx.restore();
+    },
+
+
+    /** Двоеточие: две звезды, мигают в такт секундам. */
+    drawColon(s, x, y, dh, cw, t) {
+        const { ctx } = s;
+        const now = new Date();
+        const phase = now.getSeconds() % 2 === 0 ? 1 : 0.55;
+        const appear = SS.smoothstep(Math.min(1, s.transition * 1.6));
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 2; i++) {
+            const cy = y + dh * (0.32 + i * 0.36);
+            const cx = x + cw * 0.5;
+            const flicker = 0.85 + 0.15 * Math.sin(t * 2.2 + i * 1.4);
+            const a = 0.62 * flicker * phase * appear;
+            SS.glow(ctx, cx, cy, cw * 0.55, 'rgba(185,215,255,0.9)', a * 0.7);
+            ctx.fillStyle = 'rgba(240,247,255,' + Math.min(1, a * 1.4).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(cx, cy, Math.max(1.5, cw * 0.10), 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    }
+});

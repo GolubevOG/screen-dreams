@@ -1,117 +1,357 @@
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+/* Particles — созвездие в туманности.
+ *
+ * Прежняя версия: точки, летающие по экрану, и линии между теми, кто
+ * близко. Идея живёт и здесь, но точек мало — они больше не «мелкая
+ * пыль», а звёзды. Линии между ближними читаются как созвездие, и это
+ * главный образ сцены.
+ *
+ * Почему так: связь по расстоянию — это буквально «созвездие».
+ * Чтобы оно не было случайной паутиной, у частиц есть общий центр
+ * притяжения, а сами они распределены по кольцу, а не по всему кадру.
+ * Получается фигура с ядром и периферией, а не равномерная сетка.
+ *
+ * Слои: глубинный градиент → туманность (пятна газа) → дальние звёзды →
+ * нити созвездия → частицы с ореолами → вспышки при сближении → виньетка.
+ */
+SS.start({
+    title: 'Particles',
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resize);
-resize();
+    init(s) {
+        s.random = SS.rng(1618);
+        s.noise = SS.makeNoise(8642);
+        s._w = 0;
+        s._h = 0;
+        this.layout(s);
+    },
 
-const particles = [];
-const particleCount = 200;
-let mouse = { x: null, y: null };
+    layout(s) {
+        const { w, h } = s;
+        if (s._w === w && s._h === h && s.parts.length) return;
+        s._w = w;
+        s._h = h;
 
-for (let i = 0; i < particleCount; i++) {
-    particles.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        vx: (Math.random() - 0.5) * 0.5,
-        vy: (Math.random() - 0.5) * 0.5,
-        size: Math.random() * 2 + 1,
-        color: `hsla(${220 + Math.random() * 40}, 70%, 60%, ${0.5 + Math.random() * 0.5})`
-    });
-}
+        const r = s.random;
+        const unit = Math.min(w, h);
 
-canvas.addEventListener('mousemove', (e) => {
-    mouse.x = e.clientX;
-    mouse.y = e.clientY;
-});
+        /* Туманность: несколько крупных пятен газа. Каждое — своё
+         * радиальное пятно с мягким краем; вместе они дают объём,
+         * которого не даст ни один градиент. */
+        s.clouds = [
+            { x: 0.26, y: 0.42, r: 0.50, h: 268, s: 68, l: 40, a: 0.52, ph: 0.0 },
+            { x: 0.60, y: 0.26, r: 0.36, h: 205, s: 76, l: 42, a: 0.42, ph: 1.9 },
+            { x: 0.76, y: 0.66, r: 0.42, h: 322, s: 64, l: 36, a: 0.46, ph: 3.7 },
+            { x: 0.44, y: 0.76, r: 0.32, h: 172, s: 70, l: 38, a: 0.34, ph: 5.1 },
+            { x: 0.88, y: 0.30, r: 0.26, h: 288, s: 72, l: 38, a: 0.32, ph: 2.6 }
+        ];
 
-canvas.addEventListener('mouseleave', () => {
-    mouse.x = null;
-    mouse.y = null;
-});
-
-const CONNECT_DIST = 100;
-const CONNECT_DIST_SQ = CONNECT_DIST * CONNECT_DIST;
-let connectTick = 0;
-const connections = [];
-
-function draw() {
-    ctx.fillStyle = 'rgba(10, 10, 15, 0.1)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    connectTick++;
-    const rebuildConnections = connectTick % 2 === 0;
-    if (rebuildConnections) connections.length = 0;
-
-    particles.forEach((p, i) => {
-        if (mouse.x !== null) {
-            const dx = mouse.x - p.x;
-            const dy = mouse.y - p.y;
-
-            if (dx * dx + dy * dy < 22500) {
-                p.vx += dx * 0.0003;
-                p.vy += dy * 0.0003;
-            }
+        /* Дальние звёзды: мелкая пыль, неподвижная относительно кадра.
+         * Даёт ощущение, что мы смотрим в глубину. */
+        s.stars = [];        for (let i = 0; i < 190; i++) {
+            s.stars.push({
+                x: r(),
+                y: r(),
+                size: 0.4 + Math.pow(r(), 2.2) * 1.9,
+                a: 0.12 + r() * 0.55,
+                ph: r() * SS.TAU,
+                sp: 0.4 + r() * 1.8,
+                hue: 200 + r() * 90
+            });
         }
 
-        p.x += p.vx;
-        p.y += p.vy;
+        /* Частицы созвездия. Мало штук: 42–60. Много точек — уже не
+         * созвездие, а шум. */
+        const count = Math.round(SS.clamp((w * h) / 19000, 40, 62));
+        s.parts = [];
+        for (let i = 0; i < count; i++) {
+            s.parts.push(this.newPart(s, true));
+        }
 
-        if (p.x < 0 || p.x > canvas.width) p.vx *= -1;
-        if (p.y < 0 || p.y > canvas.height) p.vy *= -1;
+        /* Вспышки: точки сблизились — родилась искра. */
+        s.sparks = [];
+    },
 
+    newPart(s, initial) {
+        const r = s.random;
+        const unit = Math.min(s.w, s.h);
+        /* Полярное распределение: центр плотнее, край реже. Так у
+         * фигуры есть ядро, и линии не растекаются по всему кадру. */
+        const ang = r() * SS.TAU;
+        const rad = Math.pow(r(), 0.62) * 0.42;
+        return {
+            /* Координаты в долях экрана — не зависят от размера окна */
+            ax: 0.5 + Math.cos(ang) * rad * 1.55,
+            ay: 0.47 + Math.sin(ang) * rad,
+            /* Собственный дрейф по кругу */
+            orbit: ang,
+            orbitR: rad,
+            orbitSpeed: (0.035 + r() * 0.075) * (r() < 0.5 ? -1 : 1),
+            phase: r() * SS.TAU,
+            breathSpeed: 0.35 + r() * 1.1,
+            /* Размер в пикселях — от площади экрана */
+            size: unit * (0.0030 + Math.pow(r(), 2.0) * 0.0072),
+            hue: 0,
+            /* Яркость: у трёх-четырёх частиц заметно выше остальных —
+             * так в созвездии появляются «главные звёзды» */
+            bright: 0.35 + r() * 0.65,
+            twinkle: r()
+        };
+    },
+
+    frame(s) {
+        const { ctx, w, h, t, dt } = s;
+        this.layout(s);
+
+        this.drawDeep(s, t);
+        this.drawNebula(s, t);
+        this.drawStars(s, t);
+        this.updateParts(s, t, dt);
+        this.drawLinks(s, t);
+        this.drawParts(s, t);
+        this.drawSparks(s, dt);
+        SS.vignette(ctx, w, h, 0.88);
+    },
+
+    /* ---------------------------------------------------------------- */
+    /* Глубина                                                           */
+    /* ---------------------------------------------------------------- */
+
+    drawDeep(s, t) {
+        const { ctx, w, h } = s;
+
+        /* Космос не чёрный: он тёмно-синий, с холодным свечением
+         * в одной части кадра и почти чёрным в другой. */
+        const bg = ctx.createLinearGradient(0, 0, w, h);
+        bg.addColorStop(0, 'hsl(248, 42%, 6%)');
+        bg.addColorStop(0.42, 'hsl(250, 44%, 4%)');
+        bg.addColorStop(0.72, 'hsl(240, 40%, 5%)');
+        bg.addColorStop(1, 'hsl(228, 46%, 3%)');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+    },
+
+    drawNebula(s, t) {
+        const { ctx, w, h } = s;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.clouds.length; i++) {
+            const c = s.clouds[i];
+            const breath = 1 + 0.09 * Math.sin(t * 0.18 + c.ph);
+            const cx = w * (c.x + 0.012 * Math.sin(t * 0.07 + c.ph));
+            const cy = h * (c.y + 0.014 * Math.cos(t * 0.06 + c.ph * 1.4));
+            const rr = Math.max(w, h) * c.r * breath;
+
+            const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rr);
+            g.addColorStop(0, SS.hsl(c.h, c.s, c.l, c.a));
+            g.addColorStop(0.42, SS.hsl(c.h + 8, c.s * 0.92, c.l * 0.72, c.a * 0.55));
+            g.addColorStop(0.75, SS.hsl(c.h + 16, c.s * 0.8, c.l * 0.45, c.a * 0.18));
+            g.addColorStop(1, SS.hsl(c.h + 20, c.s * 0.7, 10, 0));
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(cx, cy, rr, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        /* Пыльная «река» газа: вытянутое пятно наискось через кадр.
+         * Радиальный градиент, сжатый по одной оси, даёт мягкий край
+         * без резкой кромки, которую дал бы эллипс. */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(w * 0.52, h * 0.54);
+        ctx.rotate(-0.30);
+        ctx.scale(1, 0.19);
+        const laneR = w * 0.46;
+        const lane = ctx.createRadialGradient(0, 0, 0, 0, 0, laneR);
+        lane.addColorStop(0, 'hsla(212,74%,58%,0.10)');
+        lane.addColorStop(0.45, 'hsla(210,72%,54%,0.055)');
+        lane.addColorStop(1, 'hsla(205,68%,48%,0)');
+        ctx.fillStyle = lane;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fillStyle = p.color;
+        ctx.arc(0, 0, laneR, 0, SS.TAU);
         ctx.fill();
+        ctx.restore();
+    },
 
-        if (rebuildConnections) {
-            for (let j = i + 1; j < particles.length; j++) {
-                const dx = particles[j].x - p.x;
-                const dy = particles[j].y - p.y;
-                const distSq = dx * dx + dy * dy;
+    drawStars(s, t) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.stars.length; i++) {
+            const st = s.stars[i];
+            /* Мерцание: каждая звезда «дышит» со своей частотой */
+            const tw = 0.55 + 0.45 * Math.sin(t * st.sp + st.ph);
+            const a = st.a * tw;
+            if (a < 0.01) continue;
+            const x = st.x * w;
+            const y = st.y * h;
+            ctx.fillStyle = SS.hsl(st.hue, 55, 82, a);
+            ctx.beginPath();
+            ctx.arc(x, y, st.size, 0, SS.TAU);
+            ctx.fill();
 
-                if (distSq < CONNECT_DIST_SQ) {
-                    connections.push(
-                        p.x, p.y,
-                        particles[j].x, particles[j].y,
-                        0.2 * (1 - Math.sqrt(distSq) / CONNECT_DIST)
-                    );
+            /* У самых ярких — крестик блика. Редко, поэтому дёшево. */
+            if (st.size > 1.9 && tw > 0.85) {
+                ctx.strokeStyle = SS.hsl(st.hue, 40, 88, a * 0.42);
+                ctx.lineWidth = 0.6;
+                ctx.beginPath();
+                ctx.moveTo(x - st.size * 2.4, y);
+                ctx.lineTo(x + st.size * 2.4, y);
+                ctx.moveTo(x, y - st.size * 2.4);
+                ctx.lineTo(x, y + st.size * 2.4);
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+    },
+
+    /* ---------------------------------------------------------------- */
+    /* Частицы                                                           */
+    /* ---------------------------------------------------------------- */
+
+    updateParts(s, t, dt) {
+        for (let i = 0; i < s.parts.length; i++) {
+            const p = s.parts[i];
+            /* Медленное обращение вокруг центра: фигура не застывает,
+             * но и не разлетается — скорость на глаз едва заметна. */
+            p.orbit += p.orbitSpeed * dt * 0.35;
+            p.ax = 0.5 + Math.cos(p.orbit) * p.orbitR * 1.55;
+            p.ay = 0.47 + Math.sin(p.orbit) * p.orbitR;
+        }
+
+        /* Вспышки при сближении: если две частицы подошли близко и фазы
+         * совпали — на стыке рождается искра. Плотность событий
+         * намеренно низкая: это акцент, а не фейерверк. */
+        if (s.sparks.length < 40) {
+            for (let i = 0; i < s.parts.length; i++) {
+                const a = s.parts[i];
+                const b = s.parts[(i + 1) % s.parts.length];
+                const dx = (a.ax - b.ax) * s.w;
+                const dy = (a.ay - b.ay) * s.h;
+                const d = Math.sqrt(dx * dx + dy * dy);
+                const tresh = Math.min(s.w, s.h) * 0.055;
+                if (d < tresh && s.random() < dt * 0.9) {
+                    s.sparks.push({
+                        x: (a.ax + b.ax) * 0.5 * s.w,
+                        y: (a.ay + b.ay) * 0.5 * s.h,
+                        life: 1,
+                        max: 0.5 + s.random() * 1.0,
+                        size: Math.min(s.w, s.h) * (0.006 + s.random() * 0.014),
+                        hue: 200 + s.random() * 90
+                    });
                 }
             }
         }
-    });
+    },
 
-    for (let k = 0; k < connections.length; k += 5) {
-        ctx.beginPath();
-        ctx.moveTo(connections[k], connections[k + 1]);
-        ctx.lineTo(connections[k + 2], connections[k + 3]);
-        ctx.strokeStyle = `rgba(102, 126, 234, ${connections[k + 4]})`;
-        ctx.stroke();
-    }
+    /** Нити между близкими частицами — собственно «созвездие». */
+    drawLinks(s, t) {
+        const { ctx, w, h } = s;
+        const unit = Math.min(w, h);
+        const maxD = unit * 0.235;
+        const maxD2 = maxD * maxD;
 
-    requestAnimationFrame(draw);
-}
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
 
-draw();
+        /* Один путь на все линии: рисование по одной стоило бы ~700
+         * вызовов в кадр, а так — один. Но у линий разная яркость,
+         * поэтому группируем в три «корзины» по расстоянию. */
+        for (let bucket = 0; bucket < 3; bucket++) {
+            const lo = bucket / 3;
+            const hi = (bucket + 1) / 3;
+            const alpha = 0.28 * (1 - bucket * 0.30);
 
-function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-    } else {
-        document.exitFullscreen();
-    }
-}
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            window.location.href = '../../index.html';
+            ctx.beginPath();
+            let any = false;
+            for (let i = 0; i < s.parts.length; i++) {
+                const a = s.parts[i];
+                const ax = a.ax * w;
+                const ay = a.ay * h;
+                for (let j = i + 1; j < s.parts.length; j++) {
+                    const b = s.parts[j];
+                    const dx = b.ax * w - ax;
+                    const dy = b.ay * h - ay;
+                    const d2 = dx * dx + dy * dy;
+                    if (d2 > maxD2) continue;
+                    const k = Math.sqrt(d2) / maxD;
+                    if (k < lo || k >= hi) continue;
+                    ctx.moveTo(ax, ay);
+                    ctx.lineTo(b.ax * w, b.ay * h);
+                    any = true;
+                }
+            }
+            if (!any) continue;
+            ctx.strokeStyle = SS.hsl(212 - bucket * 14, 68, 62, alpha);
+            ctx.lineWidth = 1.15 - bucket * 0.25;
+            ctx.stroke();
         }
+        ctx.restore();
+    },
+
+    drawParts(s, t) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let i = 0; i < s.parts.length; i++) {
+            const p = s.parts[i];
+            const x = p.ax * w;
+            const y = p.ay * h;
+            /* Дыхание: размер и яркость пульсируют */
+            const breath = 0.82 + 0.18 * Math.sin(t * p.breathSpeed + p.phase);
+            const size = p.size * breath;
+            const a = p.bright * (0.72 + 0.28 * Math.sin(t * p.breathSpeed * 1.7 + p.phase));
+
+            /* Ореол: шире для главных звёзд */
+            const halo = size * (p.bright > 0.8 ? 9 : 5.5);
+            SS.glow(ctx, x, y, halo, SS.hsl(205 + p.twinkle * 40, 85, 72, 0.95), a * 0.30);
+
+            /* Ядро: почти белое, чтобы читалось как источник света */
+            ctx.fillStyle = SS.hsl(200 + p.twinkle * 30, 60, 92, Math.min(1, a * 1.15));
+            ctx.beginPath();
+            ctx.arc(x, y, size, 0, SS.TAU);
+            ctx.fill();
+
+            /* Тонкое кольцо вокруг главных — «орбита» */
+            if (p.bright > 0.85) {
+                ctx.strokeStyle = SS.hsl(210, 70, 74, a * 0.22);
+                ctx.lineWidth = 0.8;
+                ctx.beginPath();
+                ctx.arc(x, y, size * 3.2, 0, SS.TAU);
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+    },
+
+    drawSparks(s, dt) {
+        const { ctx } = s;
+        if (!s.sparks.length) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = s.sparks.length - 1; i >= 0; i--) {
+            const sp = s.sparks[i];
+            sp.life -= dt / sp.max;
+            if (sp.life <= 0) {
+                s.sparks.splice(i, 1);
+                continue;
+            }
+            /* Расширяющееся кольцо плюс точка: искра «раскрывается» */
+            const k = 1 - sp.life;
+            const r = sp.size * (0.5 + k * 2.6);
+            const a = sp.life * sp.life;
+            ctx.strokeStyle = SS.hsl(sp.hue, 80, 78, a * 0.55);
+            ctx.lineWidth = 1.2 * sp.life + 0.3;
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, r, 0, SS.TAU);
+            ctx.stroke();
+            ctx.fillStyle = SS.hsl(sp.hue, 70, 92, a * 0.75);
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, sp.size * 0.35 * sp.life, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
     }
 });

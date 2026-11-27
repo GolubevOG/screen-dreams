@@ -1,70 +1,717 @@
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+/* Rain — ночной город за стеклом, залитым дождём.
+ *
+ * Прошлая версия — просто палочки на чёрном фоне. Здесь появилось
+ * стекло и то, что за ним: кварталы с горящими окнами, фонари, мокрая
+ * улица. Дождь идёт в двух слоях сразу — капли ползут по стеклу
+ * (передний план, резкие) и струи летят в воздухе (дальний, размытые).
+ *
+ * Капля на стекле живёт по-настоящему: гравитация тянет её вниз, но
+ * поверхностное натяжение и трение держат. Капля набирает массу,
+ * срывается, оставляет за собой мокрый след. Мелкая капля висит почти
+ * неподвижно и только дрожит — крупная сбегает быстро. Это и есть
+ * «дождь по стеклу», а не анимация падающих точек.
+ *
+ * За стеклом — расфокусированный город: пятна окон вместо домов.
+ * Так и видит глаз через мокрое стекло ночью.
+ *
+ * Слои: ночное небо → силуэты домов → окна и фонари → отражения в
+ * лужах → струи в воздухе → капли на стекле → потёки → блик стекла →
+ * виньетка.
+ */
+SS.start({
+    title: 'Rain',
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resize);
-resize();
+    init(s) {
+        s.rnd = SS.rng(5150);
+        s.noise = SS.makeNoise(8080);
+        this.layout(s);
+    },
 
-const drops = [];
-const dropCount = 500;
+    layout(s) {
+        const { w, h } = s;
+        const r = s.rnd;
 
-for (let i = 0; i < dropCount; i++) {
-    drops.push({
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        length: Math.random() * 20 + 10,
-        speed: Math.random() * 10 + 10,
-        opacity: Math.random() * 0.3 + 0.1,
-        width: Math.random() * 1.5 + 0.5
-    });
-}
-
-function draw() {
-    ctx.fillStyle = 'rgba(10, 10, 15, 0.1)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    drops.forEach(drop => {
-        const gradient = ctx.createLinearGradient(drop.x, drop.y, drop.x, drop.y + drop.length);
-        gradient.addColorStop(0, `rgba(150, 180, 255, 0)`);
-        gradient.addColorStop(1, `rgba(150, 180, 255, ${drop.opacity})`);
-
-        ctx.beginPath();
-        ctx.moveTo(drop.x, drop.y);
-        ctx.lineTo(drop.x, drop.y + drop.length);
-        ctx.strokeStyle = gradient;
-        ctx.lineWidth = drop.width;
-        ctx.stroke();
-
-        drop.y += drop.speed;
-
-        if (drop.y > canvas.height) {
-            drop.y = -drop.length;
-            drop.x = Math.random() * canvas.width;
+        /* --- Кварталы: дальние ниже и бледнее (воздушная перспектива) --- */
+        s.blocks = [];
+        const layers = 3;
+        for (let L = 0; L < layers; L++) {
+            const p = L / (layers - 1);
+            let x = -w * 0.05;
+            while (x < w * 1.05) {
+                const bw = w * (0.05 + r() * 0.09) * (0.7 + p * 0.6);
+                const bh = h * (0.10 + r() * 0.26) * (0.55 + p * 0.75);
+                const baseY = h * (0.60 + p * 0.06);
+                s.blocks.push({
+                    x: x,
+                    w: bw,
+                    h: bh,
+                    baseY: baseY,
+                    layer: L,
+                    /* Окна: сетка с шагом в долях корпуса */
+                    cols: 2 + Math.floor(r() * 3),
+                    rows: 2 + Math.floor(r() * 5),
+                    lit: 0.35 + r() * 0.5,
+                    seed: r() * 1000,
+                    hue: 32 + r() * 22
+                });
+                x += bw + w * (0.004 + r() * 0.014);
+            }
         }
-    });
 
-    requestAnimationFrame(draw);
-}
+        /* --- Струи в воздухе: z даёт масштаб и скорость --- */
+        s.streaks = [];
+        for (let i = 0; i < 320; i++) {
+            const z = Math.pow(r(), 1.8);
+            s.streaks.push({
+                x: r() * w * 1.15 - w * 0.1,
+                y: r() * h * 1.1,
+                z: z,
+                len: h * (0.02 + z * 0.10),
+                vy: h * (0.55 + z * 0.9),
+                a: 0.06 + z * 0.24,
+                wob: r() * SS.TAU
+            });
+        }
 
-draw();
+        /* --- Капли на стекле ---
+         * Их около сотни: каждая рисуется телом с градиентом, бликом и
+         * кромкой. Больше — уже не читается как стекло, а только ест
+         * кадр. */
+        s.drops = [];
+        const dc = 78;
+        for (let i = 0; i < dc; i++) s.drops.push(this.newDrop(s, true));
 
-function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-    } else {
-        document.exitFullscreen();
-    }
-}
+        /* --- Потёки: капли, которые уже прочертили дорожку --- */
+        s.trails = [];
+        for (let i = 0; i < 26; i++) {
+            s.trails.push({
+                x: r() * w,
+                y: r() * h * 0.7,
+                len: h * (0.08 + r() * 0.3),
+                wd: 0.8 + r() * 2.2,
+                a: 0.04 + r() * 0.10,
+                life: 0.5 + r() * 0.5
+            });
+        }
 
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            window.location.href = '../../index.html';
+        /* Точка схода для уличных фонарей — они стоят вдоль улицы.
+         * Список храним здесь: по нему же считаются пятна блеска на
+         * мокром асфальте под каждым фонарём. */
+        s.streetY = h * 0.66;
+        s.lamps = [
+            { x: 0.16, scale: 1.0 },
+            { x: 0.63, scale: 0.8 },
+            { x: 0.92, scale: 0.55 }
+        ];
+    },
+
+    newDrop(s, initial) {
+        const r = s.rnd;
+        /* Капля ближе к зрителю крупнее: r — радиус, m — её масса.
+         * Масса ограничивает длину пути: крупная успевает сбежать,
+         * мелкая едва трогается с места. */
+        const radius = 1.4 + Math.pow(r(), 2.4) * 7.5;
+        return {
+            x: r() * s.w,
+            y: initial ? r() * s.h : -r() * s.h * 0.1 - 6,
+            r: radius,
+            m: radius * radius,
+            /* Пока капля висит, она только дышит — «held» */
+            held: r() < 0.4,
+            vy: 0,
+            vx: 0,
+            wob: r() * SS.TAU,
+            wobSpeed: 0.7 + r() * 2.1,
+            a: 0.30 + r() * 0.5,
+            /* За каплей остаётся влажный след: он тает со временем */
+            trace: 0
+        };
+    },
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+
+        /* --- Небо: тёмный синий, чуть теплее к горизонту от города --- */
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, '#050810');
+        sky.addColorStop(0.32, '#0a1120');
+        sky.addColorStop(0.52, '#101b2e');
+        /* К горизонту небо НЕ светлеет: раньше здесь был светлый стоп,
+         * и в просвет между основанием домов и асфальтом пробивалась
+         * ровная голубая лента через весь кадр. Ночью у самой земли
+         * небо темнее всего. */
+        sky.addColorStop(0.66, '#080e19');
+        sky.addColorStop(1, '#05080f');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        /* Зарево города у горизонта — свет от тысяч окон, рассеянный
+         * в мокром воздухе.
+         *
+         * Одно широкое пятно на всю ширину давало ровную светящуюся
+         * ленту через кадр. Зарево неровное: где-то плотнее квартал,
+         * где-то пустырь. Поэтому несколько пятен разного размера. */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const glows = [
+            { x: 0.18, y: 0.00, r: 0.30, c: 'rgba(90,120,180,0.85)', a: 0.075 },
+            { x: 0.44, y: -0.02, r: 0.26, c: 'rgba(80,110,170,0.85)', a: 0.055 },
+            { x: 0.68, y: 0.01, r: 0.34, c: 'rgba(95,125,185,0.85)', a: 0.070 },
+            { x: 0.92, y: -0.01, r: 0.24, c: 'rgba(85,115,175,0.85)', a: 0.050 },
+            { x: 0.30, y: -0.05, r: 0.20, c: 'rgba(220,160,90,0.85)', a: 0.075 },
+            { x: 0.78, y: -0.02, r: 0.17, c: 'rgba(230,170,100,0.85)', a: 0.060 }
+        ];
+        for (let i = 0; i < glows.length; i++) {
+            const gl = glows[i];
+            SS.glow(ctx, gl.x * w, s.streetY + gl.y * h, gl.r * w, gl.c, gl.a);
+        }
+        ctx.restore();
+
+        this.drawBlocks(s, t);
+        this.drawStreetLights(s, t);
+        this.drawStreet(s, t);
+
+        /* Мокрая улица: отражения фонарей вытянуты вертикально, потому
+         * что вода на асфальте размазывает источник света в столбик */
+        this.drawReflections(s, t);
+
+        /* Мгла между городом и стеклом: воздух полон водяной пыли */
+        this.drawHaze(s, t);
+
+        this.drawStreaks(s, t, s.dt);
+        this.drawTrails(s, t);
+        this.updateDrops(s, t, s.dt);
+        this.drawDrops(s, t);
+        this.drawForeground(s, t);
+
+        /* Блик на стекле: влага ловит свет и разбивает его в мягкую
+         * полосу поперёк кадра */
+        ctx.save();
+        const sheen = ctx.createLinearGradient(w * 0.1, 0, w * 0.95, h);
+        sheen.addColorStop(0, 'rgba(150,180,230,0)');
+        sheen.addColorStop(0.42, 'rgba(150,180,230,0.035)');
+        sheen.addColorStop(0.5, 'rgba(170,200,240,0.055)');
+        sheen.addColorStop(0.58, 'rgba(150,180,230,0.02)');
+        sheen.addColorStop(1, 'rgba(150,180,230,0)');
+        ctx.fillStyle = sheen;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
+
+        SS.vignette(ctx, w, h, 0.82);
+    },
+
+    drawBlocks(s, t) {
+        const { ctx, w, h } = s;
+        for (let i = 0; i < s.blocks.length; i++) {
+            const b = s.blocks[i];
+            const p = b.layer / 2;
+
+            /* Дома не чёрные: их подсвечивает город. Дальние — светлее
+             * за счёт дымки, ближние — темнее */
+            const top = 16 - p * 9;
+            const g = ctx.createLinearGradient(0, b.baseY - b.h, 0, b.baseY);
+            g.addColorStop(0, SS.hsl(214, 26 - p * 10, top + 7, 1));
+            g.addColorStop(0.55, SS.hsl(216, 24 - p * 8, Math.max(5, top - 1), 1));
+            g.addColorStop(1, SS.hsl(220, 22 - p * 8, Math.max(3, top - 9), 1));
+            ctx.fillStyle = g;
+            ctx.fillRect(b.x, b.baseY - b.h, b.w, b.h);
+
+            /* Боковой объём: левый край корпуса в тени, правый ловит
+             * зарево. Без этого фасад — плоская доска. */
+            const side = ctx.createLinearGradient(b.x, 0, b.x + b.w, 0);
+            side.addColorStop(0, 'rgba(0,0,0,0.30)');
+            side.addColorStop(0.55, 'rgba(0,0,0,0)');
+            side.addColorStop(1, 'rgba(140,170,220,0.06)');
+            ctx.fillStyle = side;
+            ctx.fillRect(b.x, b.baseY - b.h, b.w, b.h);
+
+            /* Окна: не все горят, часть погасла. Сетка мелкая и с
+             * перемычками — иначе корпус читается как детский конструктор.
+             * Горящее окно не плоский квадрат: вокруг него ореол, потому
+             * что свет проходит через мокрое стекло и пыль. */
+            const cw = b.w / b.cols;
+            const ch = b.h / b.rows;
+            const ww = cw * 0.52;
+            const wh = ch * 0.34;
+
+            for (let cy = 0; cy < b.rows; cy++) {
+                for (let cx = 0; cx < b.cols; cx++) {
+                    const seed = b.seed + cx * 7.3 + cy * 13.1;
+                    const on = (Math.sin(seed) * 0.5 + 0.5) < b.lit;
+                    if (!on) continue;
+                    const flick = 0.6 + 0.4 * Math.sin(t * 0.35 + seed * 1.7);
+                    const a = (0.20 + flick * 0.55) * (0.78 - p * 0.34);
+                    if (a < 0.02) continue;
+
+                    const wx = b.x + cw * (cx + 0.24);
+                    const wy = b.baseY - b.h + ch * (cy + 0.30);
+
+                    ctx.fillStyle = SS.hsl(b.hue, 72, 58, a);
+                    ctx.fillRect(wx, wy, ww, wh);
+
+                    /* Ядро окна: ближе к центру ярче — свет не заливает
+                     * проём ровно, он собирается в середине */
+                    ctx.fillStyle = SS.hsl(b.hue + 8, 80, 78, a * 0.75);
+                    ctx.fillRect(wx + ww * 0.2, wy + wh * 0.2, ww * 0.6, wh * 0.6);
+                }
+            }
+
+            /* Верх здания: свечение от окон «протекает» над крышей —
+             * тёплый ореол, а не рамка */
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            SS.glow(ctx, b.x + b.w * 0.5, b.baseY - b.h * 0.72,
+                b.w * 0.85, SS.hsl(b.hue, 85, 60, 0.9), 0.06 * (1 - p * 0.5));
+            ctx.restore();
+
+            /* Кромка крыши: подсвечена заревом, отделяет дом от неба */
+            ctx.fillStyle = 'rgba(150,180,225,0.10)';
+            ctx.fillRect(b.x, b.baseY - b.h, b.w, 1);
+        }
+    },
+
+    /* Уличные фонари: три вдоль улицы, дальние мельче. Свет тёплый,
+     * контраст к холодному городу. */
+    drawStreetLights(s, t) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        for (let i = 0; i < s.lamps.length; i++) {
+            const lp = s.lamps[i];
+            const lx = w * lp.x;
+            const ly = s.streetY - h * 0.075 * lp.scale;
+            const breath = 0.88 + 0.12 * Math.sin(t * 0.7 + i * 2.1);
+
+            /* Столб */
+            ctx.strokeStyle = 'rgba(6,10,16,0.9)';
+            ctx.lineWidth = 2.2 * lp.scale;
+            ctx.beginPath();
+            ctx.moveTo(lx, s.streetY + h * 0.005);
+            ctx.lineTo(lx, ly);
+            ctx.stroke();
+
+            /* Ореол: мокрая пыль вокруг фонаря светится сильнее */
+            ctx.globalCompositeOperation = 'lighter';
+            SS.glow(ctx, lx, ly, Math.min(w, h) * 0.17 * lp.scale,
+                'rgba(255,190,110,0.95)', 0.22 * breath);
+            SS.glow(ctx, lx, ly, Math.min(w, h) * 0.05 * lp.scale,
+                'rgba(255,236,200,1)', 0.55 * breath);
+
+            /* Лампа */
+            ctx.fillStyle = 'rgba(255,244,214,' + (0.85 * breath).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(lx, ly, 2.6 * lp.scale, 0, SS.TAU);
+            ctx.fill();
+            ctx.globalCompositeOperation = 'source-over';
+        }
+        ctx.restore();
+    },
+
+    /* Улица: мокрый асфальт. Светлая полоса у горизонта переходит в
+     * почти чёрный передний план — так работает перспектива. */
+    drawStreet(s, t) {
+        const { ctx, w, h } = s;
+
+        /* Улица НЕ начинается резкой горизонтальной линией: заливка
+         * стартует выше тротуара и первые двадцать процентов градиента
+         * прозрачны. Дождь размывает стык домов и асфальта — там не
+         * видно границы, только полоса блеска. */
+        const top = s.streetY - h * 0.09;
+        const g = ctx.createLinearGradient(0, top, 0, h);
+        g.addColorStop(0, 'rgba(16,24,37,0)');
+        g.addColorStop(0.22, 'rgba(16,24,37,0.62)');
+        g.addColorStop(0.36, 'rgba(10,16,24,0.95)');
+        g.addColorStop(0.62, 'rgba(7,12,18,1)');
+        g.addColorStop(1, 'rgba(3,6,10,1)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, top, w, h - top);
+
+        /* Блеск на тротуаре: не полоса через весь кадр — она читалась
+         * как светящаяся лента, а локальные пятна там, где фонари
+         * ложатся на мокрый асфальт. Асфальт отражает источник, а не
+         * горизонт целиком. */
+        for (let i = 0; i < s.lamps.length; i++) {
+            const lp = s.lamps[i];
+            const lx = lp.x * w;
+            const rad = w * 0.055 * (0.7 + lp.scale * 0.6);
+            const rg = ctx.createRadialGradient(lx, s.streetY + h * 0.008, 0, lx, s.streetY + h * 0.008, rad);
+            rg.addColorStop(0, 'rgba(150,180,225,0.16)');
+            rg.addColorStop(0.5, 'rgba(130,162,212,0.07)');
+            rg.addColorStop(1, 'rgba(120,150,200,0)');
+            ctx.fillStyle = rg;
+            ctx.beginPath();
+            /* Не прямоугольник: у прямоугольной заливки видны прямые
+             * верхний и нижний края, и они ложились полосой через
+             * улицу. Круг с прозрачной кромкой — только пятно. */
+            ctx.ellipse(lx, s.streetY + h * 0.010, rad, h * 0.022, 0, 0, SS.TAU);
+            ctx.fill();
+        }
+
+        /* Пятна воды: неоднородная мокрота. Мягкие пятна, асфальт не
+         * расчерчен на плитки. */
+        ctx.save();
+        for (let i = 0; i < 10; i++) {
+            const nx = (i + 0.4) / 10 + Math.sin(i * 3.7) * 0.03;
+            const py = s.streetY + (h - s.streetY) * (0.16 + (i % 4) * 0.20);
+            const rad = w * (0.09 + (i % 3) * 0.06);
+            const g2 = ctx.createRadialGradient(nx * w, py, 0, nx * w, py, rad);
+            g2.addColorStop(0, 'rgba(110,150,205,' + (0.04 + (i % 3) * 0.015).toFixed(3) + ')');
+            g2.addColorStop(1, 'rgba(110,150,205,0)');
+            ctx.fillStyle = g2;
+            ctx.fillRect(nx * w - rad, py - rad * 0.45, rad * 2, rad * 0.9);
+        }
+        ctx.restore();
+    },
+
+    /* Отражения: столбик света на мокром асфальте. Он не ровный, а
+     * дробится рябью — поэтому рисуем цепочкой коротких штрихов. */
+    drawReflections(s, t) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        const src = [
+            { x: 0.16, a: 0.62, hue: 34, sc: 1.0 },
+            { x: 0.63, a: 0.42, hue: 36, sc: 0.82 },
+            { x: 0.92, a: 0.28, hue: 32, sc: 0.6 },
+            { x: 0.40, a: 0.20, hue: 202, sc: 0.7 },
+            { x: 0.78, a: 0.16, hue: 196, sc: 0.65 }
+        ];
+
+        for (let i = 0; i < src.length; i++) {
+            const r = src[i];
+            const rx = w * r.x;
+            const top = s.streetY + h * 0.004;
+            /* Отражение не тянется до низа кадра: лужа локальна, а не
+             * бесконечная дорожка. Столб гаснет на трети улицы. */
+            const len = (h - top) * 0.42 * r.sc;
+            const halfW = w * 0.030 * r.sc;
+
+            /* Мокрый асфальт — вертикальное зеркало с размытием:
+             * источник вытягивается в столб, сужающийся книзу */
+            for (let layer = 0; layer < 3; layer++) {
+                const k = layer / 2;
+                const tw = halfW * (1 - k * 0.55);
+                const ta = r.a * (0.09 + k * 0.13);
+                const tg = ctx.createLinearGradient(0, top, 0, top + len);
+                /* У верхней кромки столб не начинается сразу во всю
+                 * яркость: иначе получается горизонтальный отрез на
+                 * уровне тротуара через весь кадр. Отражение втекает
+                 * из-под домов в первые проценты длины. */
+                tg.addColorStop(0, SS.hsl(r.hue, 85, 70, 0));
+                tg.addColorStop(0.10, SS.hsl(r.hue, 85, 70, ta * 0.75));
+                tg.addColorStop(0.28, SS.hsl(r.hue, 82, 62, ta * 0.6));
+                tg.addColorStop(1, SS.hsl(r.hue, 75, 50, 0));
+                ctx.fillStyle = tg;
+                ctx.beginPath();
+                ctx.moveTo(rx - tw, top);
+                ctx.lineTo(rx + tw, top);
+                ctx.lineTo(rx + tw * 0.35, top + len);
+                ctx.lineTo(rx - tw * 0.35, top + len);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            /* Рябь поперёк столба: вода не стоит, по ней бьёт дождь */
+            for (let k = 0; k < 7; k++) {
+                const p = k / 7;
+                const yy = top + len * p;
+                const jitter = Math.sin(t * 2.3 + k * 2.1 + i * 3.1) * halfW * 1.4 * p;
+                const wd = halfW * (0.9 - p * 0.5);
+                const a = r.a * (1 - p) * 0.20;
+                if (a < 0.005) continue;
+                ctx.fillStyle = SS.hsl(r.hue, 82, 72, a);
+                ctx.beginPath();
+                ctx.ellipse(rx + jitter, yy, wd, h * 0.0032, 0, 0, SS.TAU);
+                ctx.fill();
+            }
+        }
+
+        /* Круги от капель в лужах у фонарей: расходятся кольца, гаснут.
+         * Это и есть «дождь по мокрому асфальту», а не статичный блик. */
+        for (let i = 0; i < src.length; i++) {
+            const r = src[i];
+            const rx = w * r.x;
+            const baseY = s.streetY + (h - s.streetY) * (0.16 + (i % 3) * 0.12);
+
+            for (let k = 0; k < 3; k++) {
+                /* Каждый круг стартует со своим сдвигом фазы */
+                const ph = (t * 0.75 + k / 3 + i * 0.37) % 1;
+                const rad = w * 0.040 * r.sc * ph;
+                const a = (1 - ph) * (1 - ph) * r.a * 0.34;
+                if (a < 0.006) continue;
+                ctx.strokeStyle = SS.hsl(r.hue, 80, 74, a);
+                ctx.lineWidth = 1.2;
+                ctx.beginPath();
+                ctx.ellipse(rx, baseY, rad, rad * 0.22, 0, 0, SS.TAU);
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+    },
+
+    /* Мгла между городом и стеклом: водяная пыль. Раньше это были четыре
+     * широких пятна ровно на уровне улицы — они сливались в светящуюся
+     * ленту через весь кадр. Пыль висит над городом неровно, поэтому
+     * пятна мелкие, разнесены по высоте и слабые. */
+    drawHaze(s, t) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 6; i++) {
+            const x = w * ((i * 0.19 + t * 0.006) % 1.25 - 0.12);
+            const y = s.streetY - h * (0.10 + (i % 3) * 0.085);
+            SS.glow(ctx, x, y, w * 0.115, 'rgba(120,150,200,0.9)', 0.022);
+        }
+        ctx.restore();
+    },
+
+    drawStreaks(s, t, dt) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.lineCap = 'round';
+
+        /* Струи: 320 отдельных градиентов в кадре — дорого. Группируем
+         * по трём полосам альфы и толщины: на глаз разницы нет, а
+         * создание градиента на каждую струю съедало половину бюджета. */
+        const bands = [
+            { lo: 0.00, hi: 0.10, alpha: 0.055, lw: 0.9 },
+            { lo: 0.10, hi: 0.20, alpha: 0.15, lw: 1.6 },
+            { lo: 0.20, hi: 1.00, alpha: 0.28, lw: 2.4 }
+        ];
+
+        for (let b = 0; b < bands.length; b++) {
+            const band = bands[b];
+            ctx.strokeStyle = 'rgba(190,214,248,' + band.alpha + ')';
+            ctx.lineWidth = band.lw;
+            ctx.beginPath();
+
+            let any = false;
+            for (let i = 0; i < s.streaks.length; i++) {
+                const st = s.streaks[i];
+
+                /* Движение обновляем в первом проходе, чтобы не делать
+                 * это трижды на одну и ту же струю */
+                if (b === 0) {
+                    st.y += st.vy * dt;
+                    st.x -= st.vy * 0.10 * dt;
+                    if (st.y - st.len > h) {
+                        st.y = -st.len;
+                        st.x = s.rnd() * w * 1.2 - w * 0.1;
+                    }
+                }
+
+                if (st.a < band.lo || st.a >= band.hi) continue;
+                ctx.moveTo(st.x, st.y - st.len);
+                ctx.lineTo(st.x, st.y);
+                any = true;
+            }
+            if (any) ctx.stroke();
+        }
+
+        /* Верхушки самых ярких струй: короткая светлая точка, в которой
+         * дождь заканчивается. Без неё штрихи висят в воздухе. */
+        ctx.fillStyle = 'rgba(226,240,255,0.30)';
+        ctx.beginPath();
+        let any = false;
+        for (let i = 0; i < s.streaks.length; i++) {
+            const st = s.streaks[i];
+            if (st.a < 0.18) continue;
+            ctx.moveTo(st.x + 1.2, st.y);
+            ctx.arc(st.x, st.y, 1.2, 0, SS.TAU);
+            any = true;
+        }
+        if (any) ctx.fill();
+
+        ctx.restore();
+    },
+
+    drawTrails(s, t) {
+        const { ctx } = s;
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let i = 0; i < s.trails.length; i++) {
+            const tr = s.trails[i];
+            const a = tr.a * (0.6 + 0.4 * Math.sin(t * 0.4 + i));
+            const g = ctx.createLinearGradient(tr.x, tr.y, tr.x, tr.y + tr.len);
+            g.addColorStop(0, 'rgba(180,205,245,0)');
+            g.addColorStop(0.5, 'rgba(180,205,245,' + a.toFixed(3) + ')');
+            g.addColorStop(1, 'rgba(180,205,245,0)');
+            ctx.strokeStyle = g;
+            ctx.lineWidth = tr.wd;
+            ctx.beginPath();
+            ctx.moveTo(tr.x, tr.y);
+            ctx.lineTo(tr.x + Math.sin(t * 0.3 + i) * tr.wd, tr.y + tr.len);
+            ctx.stroke();
+        }
+        ctx.restore();
+    },
+
+    /* Физика капли. Пока натяжение держит — капля дрожит на месте.
+     * Как только масса превысила порог, она срывается и разгоняется,
+     * пока трение о стекло не сравняет силы. */
+    updateDrops(s, t, dt) {
+        const { w, h } = s;
+        for (let i = 0; i < s.drops.length; i++) {
+            const d = s.drops[i];
+            d.wob += d.wobSpeed * dt;
+
+            if (d.held) {
+                /* Висит: дрожит от капель, попадающих рядом */
+                d.x += Math.sin(d.wob) * 1.4 * dt;
+                if (d.m > 26 && s.rnd() < 0.004) d.held = false;
+            } else {
+                /* Сбегает: ускорение от силы тяжести минус вязкое
+                 * сопротивление, пропорциональное скорости */
+                d.vy += (d.m * 9.0 - d.vy * 5.2) * dt;
+                d.y += d.vy * dt;
+                /* Крупная капля идёт почти прямо, мелкую сносит */
+                d.x += Math.sin(d.wob * 1.7) * 3.5 * dt / (1 + d.m * 0.05);
+
+                /* Оставляет влажный след, который потом испаряется */
+                if (d.vy > 30 && s.rnd() < 0.25) d.trace = Math.min(1, d.trace + dt * 2);
+            }
+
+            /* Ушла за нижний край — родилась заново сверху */
+            if (d.y > h + 12 || d.x < -12 || d.x > w + 12) {
+                s.drops[i] = this.newDrop(s, false);
+            }
+        }
+    },
+
+    /* Передний план: капли вплотную к объективу, полностью расфокусированные.
+     * Они «сжимают» сцену — так снимает камера у самого мокрого окна.
+     * Рисуем их аддитивно: у настоящей расфокусированной капли яркая
+     * кромка и прозрачная середина, тёмных клякс на стекле не бывает. */
+    drawForeground(s, t) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 9; i++) {
+            /* Медленный дрейф вниз: капля ползёт по внешней стороне стекла */
+            const ph = (t * 0.03 + i * 0.111) % 1;
+            const x = (i * 0.113 + 0.05) * w + Math.sin(t * 0.4 + i) * w * 0.010;
+            const y = h * (1.10 - ph * 1.20);
+            const rad = Math.min(w, h) * (0.030 + (i % 3) * 0.014);
+            const a = 0.030 + (i % 3) * 0.012;
+
+            const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
+            /* Профиль расфокуса: не кольцо, а плавное «пятно с тонким
+             * светлым краем». Резкий стоп на 0.88 давал обруч, будто на
+             * стекле наклеен кружок: между 0.55 и краем яркость должна
+             * меняться без скачков. */
+            g.addColorStop(0, 'rgba(150,185,235,' + (a * 0.40).toFixed(3) + ')');
+            g.addColorStop(0.35, 'rgba(158,192,238,' + (a * 0.52).toFixed(3) + ')');
+            g.addColorStop(0.62, 'rgba(172,204,244,' + (a * 0.70).toFixed(3) + ')');
+            g.addColorStop(0.80, 'rgba(196,222,255,' + (a * 0.86).toFixed(3) + ')');
+            g.addColorStop(0.92, 'rgba(198,224,255,' + (a * 0.48).toFixed(3) + ')');
+            g.addColorStop(1, 'rgba(180,212,250,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.ellipse(x, y, rad, rad * 1.15, 0, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    drawDrops(s, t) {
+        const { ctx } = s;
+
+        /* Капля — самый дорогой объект кадра: тело с радиальным
+         * градиентом, блик, кромка. Поэтому блик и кромку собираем в
+         * общие пути по группам, а градиент тела оставляем только
+         * крупным каплям — мелкая всё равно читается как точка света. */
+        const cores = [];
+        const rims = [];
+        const smalls = [];
+
+        for (let i = 0; i < s.drops.length; i++) {
+            const d = s.drops[i];
+
+            /* След: влажная дорожка позади капли, сужается книзу */
+            if (d.trace > 0.02 && d.vy > 20) {
+                const len = Math.min(d.vy * 0.55, 90);
+                const g = ctx.createLinearGradient(d.x, d.y - len, d.x, d.y);
+                g.addColorStop(0, 'rgba(170,200,240,0)');
+                g.addColorStop(1, 'rgba(180,210,250,' + (d.a * 0.28 * d.trace).toFixed(3) + ')');
+                ctx.strokeStyle = g;
+                ctx.lineWidth = d.r * 1.1;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(d.x, d.y - len);
+                ctx.lineTo(d.x, d.y);
+                ctx.stroke();
+            }
+
+            const r = d.r;
+            /* Сбегающая капля вытянута по ходу движения */
+            const squash = d.held ? 1 : 1 + Math.min(d.vy * 0.004, 0.7);
+
+            if (r < 3.2) {
+                /* Мелкая капля — просто светлая точка, без градиента */
+                smalls.push(d.x, d.y, r, d.a);
+            } else {
+                /* Тело: линза. Свет сверху — верхняя кромка светлая,
+                 * снизу капля собирает свет города в яркую точку. */
+                const bodyG = ctx.createRadialGradient(
+                    d.x - r * 0.35, d.y - r * 0.4, r * 0.12,
+                    d.x, d.y, r
+                );
+                bodyG.addColorStop(0, 'rgba(235,246,255,' + Math.min(1, d.a * 1.5).toFixed(3) + ')');
+                bodyG.addColorStop(0.45, 'rgba(150,185,235,' + (d.a * 0.7).toFixed(3) + ')');
+                bodyG.addColorStop(0.85, 'rgba(60,90,140,' + (d.a * 0.55).toFixed(3) + ')');
+                bodyG.addColorStop(1, 'rgba(30,50,80,' + (d.a * 0.4).toFixed(3) + ')');
+                ctx.fillStyle = bodyG;
+                ctx.beginPath();
+                ctx.ellipse(d.x, d.y, r, r * squash, 0, 0, SS.TAU);
+                ctx.fill();
+
+                cores.push(d.x + r * 0.15, d.y + r * 0.35, Math.max(0.4, r * 0.22), d.a * 0.85);
+                rims.push(d.x, d.y, r, r * squash, d.a * 0.45);
+            }
+        }
+
+        /* Мелкие капли: точки одним путём */
+        if (smalls.length) {
+            ctx.fillStyle = 'rgba(196,218,252,0.42)';
+            ctx.beginPath();
+            for (let i = 0; i < smalls.length; i += 4) {
+                const x = smalls[i];
+                const y = smalls[i + 1];
+                const rr = smalls[i + 2];
+                ctx.moveTo(x + rr, y);
+                ctx.arc(x, y, rr, 0, SS.TAU);
+            }
+            ctx.fill();
+        }
+
+        /* Нижняя точка капли: там она работает линзой и светит ярко */
+        if (cores.length) {
+            ctx.fillStyle = 'rgba(255,255,255,0.7)';
+            ctx.beginPath();
+            for (let i = 0; i < cores.length; i += 4) {
+                const x = cores[i];
+                const y = cores[i + 1];
+                const rr = cores[i + 2];
+                ctx.moveTo(x + rr, y);
+                ctx.arc(x, y, rr, 0, SS.TAU);
+            }
+            ctx.fill();
+        }
+
+        /* Тёмное ребро по контуру — капля отделяется от фона */
+        if (rims.length) {
+            ctx.strokeStyle = 'rgba(10,18,30,0.32)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let i = 0; i < rims.length; i += 5) {
+                const x = rims[i];
+                const y = rims[i + 1];
+                const rx = rims[i + 2];
+                const ry = rims[i + 3];
+                ctx.moveTo(x + rx, y);
+                ctx.ellipse(x, y, rx, ry, 0, 0, SS.TAU);
+            }
+            ctx.stroke();
         }
     }
 });

@@ -1,0 +1,471 @@
+/* Pulsar — вращающаяся нейтронная звезда с конусами излучения.
+ *
+ * Конусы — два луча, наклонённые на 22° друг к другу, как у настоящего
+ * пульсара: они чертят в пространстве двойной конус. Каждый луч рисуется
+ * как треугольник от полюса, залитый градиентом вдоль оси и накрытый
+ * мягким свечением. Магнитные линии — ломаные кривые, выходящие из полюсов
+ * и выгибающиеся наружу; они качаются вместе со звездой.
+ *
+ * Слои (сзади вперёд):
+ *   1. глубокий фон с туманностью и звёздами
+ *   2. магнитные линии поля (за звездой и перед ней)
+ *   3. два конуса излучения
+ *   4. корона звезды на offscreen-слое
+ *   5. сама звезда с магнитными полюсами и крапинами
+ *   6. вспышка на полюсе и виньетка
+ */
+SS.start({
+    title: 'Pulsar',
+
+    init(s) {
+        s.rng = SS.rng(777777);
+
+        s.low = document.createElement('canvas');
+        s.low.width = Math.max(2, Math.round(s.w / 2));
+        s.low.height = Math.max(2, Math.round(s.h / 2));
+        s.lowCtx = s.low.getContext('2d');
+
+        s.cx = s.w * 0.5;
+        s.cy = s.h * 0.5;
+        s.R = Math.min(s.w, s.h) * 0.055;
+        s.beamHalf = 0.135;      // полутень конуса (радианы)
+        s.beamTilt = 0.0;        // магнитная ось поперёк луча зрения → конусы вверх/вниз
+        s.spin = 0.22;           // скорость прецессии, рад/с
+
+        // Магнитные линии: параметры «пузыря» диполя
+        s.fieldLines = [];
+        for (let i = 0; i < 16; i++) {
+            s.fieldLines.push({
+                off: (i / 15 - 0.5) * 2,       // ширина пузыря
+                bulge: 1.7 + Math.abs(i / 15 - 0.5) * 3.2,
+                alpha: 0.09 + 0.16 * Math.sin((i / 15) * Math.PI)
+            });
+        }
+
+        s.stars = [];
+        const n = Math.round((s.w * s.h) / 480);
+        for (let i = 0; i < n; i++) {
+            s.stars.push({
+                x: s.rng() * s.w,
+                y: s.rng() * s.h,
+                r: 0.25 + s.rng() * 1.6,
+                phase: s.rng() * SS.TAU,
+                sp: 0.25 + s.rng() * 1.5,
+                tone: s.rng()
+            });
+        }
+
+        // Туманность: облака плазмы вокруг пульсара, каждое своего оттенка
+        s.clouds = [];
+        for (let i = 0; i < 120; i++) {
+            const ang = s.rng() * SS.TAU;
+            const rad = Math.pow(s.rng(), 0.5) * Math.min(s.w, s.h) * 0.95;
+            s.clouds.push({
+                x: s.cx + Math.cos(ang) * rad,
+                y: s.cy + Math.sin(ang) * rad,
+                r: Math.min(s.w, s.h) * (0.05 + s.rng() * 0.34),
+                hue: 150 + s.rng() * 170,
+                a: 0.07 + s.rng() * 0.18,
+                drift: 0.08 + s.rng() * 0.22,
+                ph: s.rng() * SS.TAU
+            });
+        }
+
+        // Пылинки, выметаемые лучом
+        s.motes = [];
+        for (let i = 0; i < 260; i++) {
+            s.motes.push({
+                a: s.rng() * SS.TAU,
+                rad: 0.2 + s.rng() * 1.2,
+                sz: 0.4 + s.rng() * 1.5,
+                sp: 0.04 + s.rng() * 0.14,
+                tone: s.rng()
+            });
+        }
+
+        // Зерно: маленькая шумовая плитка, растягивается на кадр. Даёт
+        // микровариации яркости и убирает «пластиковую» заливку фона.
+        s.grain = document.createElement('canvas');
+        s.grain.width = 256;
+        s.grain.height = 144;
+        const gctx = s.grain.getContext('2d');
+        const img = gctx.createImageData(256, 144);
+        for (let i = 0; i < img.data.length; i += 4) {
+            const v = 110 + Math.floor(s.rng() * 110);
+            img.data[i] = v;
+            img.data[i + 1] = v;
+            img.data[i + 2] = v;
+            img.data[i + 3] = 255;
+        }
+        gctx.putImageData(img, 0, 0);
+    },
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+        const breathe = 0.5 + 0.5 * Math.sin(t * 0.22);
+        const zoom = 1 + 0.04 * Math.sin(t * 0.20);
+
+        ctx.save();
+        ctx.translate(s.cx, s.cy);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-s.cx, -s.cy);
+
+        this.drawSpace(s, breathe);
+        this.drawBeams(s, breathe);
+        this.drawField(s, breathe, false);
+        this.buildCorona(s, breathe);
+        this.compositeCorona(s);
+        this.drawStar(s, breathe);
+        this.drawField(s, breathe, true);
+        this.drawFlares(s, breathe);
+
+        ctx.restore();
+        SS.vignette(ctx, w, h, 0.9);
+    },
+
+    drawSpace(s, breathe) {
+        const { ctx, w, h } = s;
+        const bg = ctx.createRadialGradient(s.cx, s.cy, 0, s.cx, s.cy, Math.hypot(w, h) * 0.7);
+        bg.addColorStop(0, '#0a1424');
+        bg.addColorStop(0.18, '#081322');
+        bg.addColorStop(0.36, '#070d18');
+        bg.addColorStop(0.55, '#060a14');
+        bg.addColorStop(0.72, '#040710');
+        bg.addColorStop(0.88, '#020409');
+        bg.addColorStop(1, '#010206');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Облака плазмы
+        for (let i = 0; i < s.clouds.length; i++) {
+            const c = s.clouds[i];
+            const dx = Math.sin(s.t * c.drift * 0.10 + c.ph) * c.r * 0.3;
+            const dy = Math.cos(s.t * c.drift * 0.07 + c.ph * 1.4) * c.r * 0.3;
+            SS.glow(ctx, c.x + dx, c.y + dy, c.r, SS.hsl(c.hue, 68, 48, 0.5), c.a * (0.7 + breathe * 0.6));
+        }
+
+        for (let i = 0; i < s.stars.length; i++) {
+            const st = s.stars[i];
+            const tw = 0.4 + 0.6 * Math.sin(s.t * st.sp + st.phase);
+            const a = tw * 0.68;
+            if (a < 0.03) continue;
+            const hue = 190 + st.tone * 60;
+            ctx.fillStyle = SS.hsl(hue, 40 + st.tone * 40, 78 + st.tone * 12, a);
+            ctx.beginPath();
+            ctx.arc(st.x, st.y, st.r, 0, SS.TAU);
+            ctx.fill();
+            if (st.r > 1.1) {
+                SS.glow(ctx, st.x, st.y, st.r * 5, SS.hsl(hue, 60, 70, 0.5), a * 0.3);
+            }
+        }
+
+        // Зерно поверх звёзд — очень слабо, только чтобы фон не был заливкой
+        ctx.globalAlpha = 0.05 + breathe * 0.02;
+        ctx.drawImage(s.grain, 0, 0, w, h);
+        ctx.globalAlpha = 1;
+
+        // Пылинки вокруг звезды: медленно всплывают от неё
+        for (let i = 0; i < s.motes.length; i++) {
+            const m = s.motes[i];
+            const a = m.a + s.t * 0.03;
+            const r = s.R * (1.5 + m.rad * 6.5) * (1 + 0.05 * Math.sin(s.t * 0.4 + m.a));
+            const px = s.cx + Math.cos(a) * r;
+            const py = s.cy + Math.sin(a) * r * 0.9;
+            const tw = 0.35 + 0.65 * Math.sin(s.t * m.sp * 6 + m.a);
+            ctx.fillStyle = SS.hsl(188 + m.tone * 24, 82, 78, 0.5 * tw);
+            ctx.beginPath();
+            ctx.arc(px, py, m.sz, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    /** Ось луча: наклон магнитной оси, медленно прецессирует. */
+    beamAxis(s, which) {
+        // Оба конуса жёстко связаны: ось диполя качается как прожектор маяка
+        const precess = Math.sin(s.t * s.spin) * 0.55 + Math.sin(s.t * s.spin * 0.37) * 0.18;
+        const base = which === 0 ? -Math.PI * 0.5 + s.beamTilt : Math.PI * 0.5 + s.beamTilt;
+        return base + precess;
+    },
+
+    /** Конус: треугольник от полюса, растущий к краю экрана. */
+    drawBeams(s, breathe) {
+        const { ctx, w, h } = s;
+        const R = s.R;
+        const diag = Math.hypot(w, h);
+
+        // Яркость: когда конус смотрит на нас — вспышка
+        const flash = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(s.t * 0.85), 2.2);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let which = 0; which < 2; which++) {
+            const ax = this.beamAxis(s, which);
+            const spread = s.beamHalf * (1 + 0.12 * Math.sin(s.t * 0.7 + which));
+            const len = diag * 0.95;
+            const tipX = s.cx + Math.cos(ax) * R * 0.9;
+            const tipY = s.cy + Math.sin(ax) * R * 0.9;
+            const endX = s.cx + Math.cos(ax) * len;
+            const endY = s.cy + Math.sin(ax) * len;
+            const px = -Math.sin(ax);
+            const py = Math.cos(ax);
+            const halfW = Math.tan(spread) * len;
+
+            const f = which === 0 ? 1 : 0.62;
+            const alpha = (0.14 + flash * 0.30) * f * (0.75 + breathe * 0.35);
+
+            const grad = ctx.createLinearGradient(tipX, tipY, endX, endY);
+            grad.addColorStop(0, 'rgba(210,248,255,' + Math.min(1, alpha * 2.2).toFixed(3) + ')');
+            grad.addColorStop(0.10, 'rgba(126,218,255,' + Math.min(1, alpha * 1.5).toFixed(3) + ')');
+            grad.addColorStop(0.45, 'rgba(58,146,228,' + (alpha * 0.55).toFixed(3) + ')');
+            grad.addColorStop(1, 'rgba(26,64,150,0)');
+
+            ctx.beginPath();
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(endX + px * halfW, endY + py * halfW);
+            ctx.lineTo(endX - px * halfW, endY - py * halfW);
+            ctx.closePath();
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            // Ядро луча — узкая яркая полоса вдоль оси
+            const coreW = halfW * 0.13;
+            const g2 = ctx.createLinearGradient(tipX, tipY, endX, endY);
+            g2.addColorStop(0, 'rgba(255,255,255,' + Math.min(1, alpha * 1.8).toFixed(3) + ')');
+            g2.addColorStop(0.35, 'rgba(196,240,255,' + Math.min(1, alpha * 0.85).toFixed(3) + ')');
+            g2.addColorStop(1, 'rgba(90,160,230,0)');
+            ctx.beginPath();
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(endX + px * coreW, endY + py * coreW);
+            ctx.lineTo(endX - px * coreW, endY - py * coreW);
+            ctx.closePath();
+            ctx.fillStyle = g2;
+            ctx.fill();
+
+            // Боковые «усы» конуса — тонкие линии вдоль границы
+            ctx.beginPath();
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(endX + px * halfW * 0.92, endY + py * halfW * 0.92);
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(endX - px * halfW * 0.92, endY - py * halfW * 0.92);
+            ctx.strokeStyle = 'rgba(170,232,255,' + (alpha * 0.9).toFixed(3) + ')';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+        }
+        ctx.restore();
+    },
+
+    /** Магнитные линии диполя: петли из северного полюса в южный.
+     *  Диполь наклонён к оси конусов и медленно вращается — так сразу
+     *  читается не «кольцо», а вытянутый магнитный пузырь.
+     *  before === false — дальняя половина, true — ближняя. */
+    drawField(s, breathe, before) {
+        const { ctx } = s;
+        const R = s.R;
+        const t = s.t;
+
+        ctx.save();
+        if (before) {
+            ctx.beginPath();
+            ctx.rect(0, 0, s.w, s.h);
+            ctx.arc(s.cx, s.cy, R * 1.04, 0, SS.TAU, true);
+            ctx.clip('evenodd');
+        }
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+
+        // Наклон оси диполя относительно вертикали кадра
+        const tilt = 0.62 + Math.sin(t * 0.13) * 0.13;
+        const rot = tilt;
+
+        for (let i = 0; i < s.fieldLines.length; i++) {
+            const fl = s.fieldLines[i];
+            const w = Math.abs(fl.off);
+            // Чем шире петля, тем сильнее она вытянута вдоль оси — так
+            // семейство линий читается как вытянутый магнитный пузырь,
+            // а не как набор концентрических колец.
+            const spread = R * (0.55 + w * 2.5);
+            const along = R * (1.05 + w * w * 5.2);
+            const side = fl.off >= 0 ? 1 : -1;
+
+            ctx.save();
+            ctx.translate(s.cx, s.cy);
+            ctx.rotate(rot);
+            ctx.beginPath();
+            for (let p = 0; p <= 28; p++) {
+                const u = p / 28;
+                const x = side * spread * Math.sin(u * Math.PI);
+                const y = -along * Math.cos(u * Math.PI);
+                if (p === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            const alpha = fl.alpha * (before ? 1.20 : 0.45) * (0.62 + breathe * 0.55);
+            ctx.strokeStyle = SS.hsl(192, 88, 74, Math.min(1, alpha));
+            ctx.lineWidth = before ? 1.4 : 1.0;
+            ctx.stroke();
+
+            // Частицы, бегущие по линии: две-три точки на каждой петле
+            if (before) {
+                for (let k = 0; k < 2; k++) {
+                    const u = ((t * (0.10 + w * 0.14) + k * 0.5 + fl.off * 0.3) % 1 + 1) % 1;
+                    const x = side * spread * Math.sin(u * Math.PI);
+                    const y = -along * Math.cos(u * Math.PI);
+                    const bright = Math.sin(u * Math.PI);
+                    if (bright < 0.12) continue;
+                    ctx.beginPath();
+                    ctx.arc(x, y, 1.5 + bright * 1.4, 0, SS.TAU);
+                    ctx.fillStyle = 'rgba(226,252,255,' + (bright * 0.85).toFixed(3) + ')';
+                    ctx.fill();
+                }
+            }
+            ctx.restore();
+        }
+        ctx.restore();
+    },
+
+    /** Корона на offscreen-слое: мягкое гало и лучи по магнитным полюсам. */
+    buildCorona(s, breathe) {
+        const { lowCtx, w } = s;
+        const sc = s.low.width / w;
+        const R = s.R;
+        const t = s.t;
+
+        lowCtx.setTransform(1, 0, 0, 1, 0, 0);
+        lowCtx.clearRect(0, 0, s.low.width, s.low.height);
+        lowCtx.save();
+        lowCtx.scale(sc, sc);
+        lowCtx.globalCompositeOperation = 'lighter';
+
+        const g = lowCtx.createRadialGradient(s.cx, s.cy, R * 0.5, s.cx, s.cy, R * 4.6);
+        g.addColorStop(0, 'rgba(220,252,255,0.80)');
+        g.addColorStop(0.18, 'rgba(126,222,255,0.40)');
+        g.addColorStop(0.55, 'rgba(52,140,216,0.14)');
+        g.addColorStop(1, 'rgba(24,64,150,0)');
+        lowCtx.fillStyle = g;
+        lowCtx.beginPath();
+        lowCtx.arc(s.cx, s.cy, R * 4.6, 0, SS.TAU);
+        lowCtx.fill();
+
+        // Полярные струи — короткие лучи вдоль магнитной оси
+        lowCtx.lineCap = 'round';
+        for (let which = 0; which < 2; which++) {
+            const ax = this.beamAxis(s, which);
+            for (let k = 0; k < 16; k++) {
+                const jitter = (k / 15 - 0.5) * 0.42;
+                const a = ax + jitter;
+                const fl = 0.55 + 0.45 * Math.sin(t * 1.4 + k * 2.1 + which);
+                const len = R * (1.6 + fl * 2.4);
+                const x1 = s.cx + Math.cos(ax) * R * 0.98;
+                const y1 = s.cy + Math.sin(ax) * R * 0.98;
+                const x2 = s.cx + Math.cos(a) * len;
+                const y2 = s.cy + Math.sin(a) * len;
+                const grad = lowCtx.createLinearGradient(x1, y1, x2, y2);
+                grad.addColorStop(0, 'rgba(226,252,255,' + (0.20 * fl).toFixed(3) + ')');
+                grad.addColorStop(1, 'rgba(60,150,220,0)');
+                lowCtx.strokeStyle = grad;
+                lowCtx.lineWidth = 1.2 + fl * 1.8;
+                lowCtx.beginPath();
+                lowCtx.moveTo(x1, y1);
+                lowCtx.lineTo(x2, y2);
+                lowCtx.stroke();
+            }
+        }
+        lowCtx.restore();
+    },
+
+    compositeCorona(s) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(' + Math.round(20 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(s.low, 0, 0, s.low.width, s.low.height, 0, 0, w, h);
+        ctx.filter = 'blur(' + Math.round(5 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.65;
+        ctx.drawImage(s.low, 0, 0, s.low.width, s.low.height, 0, 0, w, h);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    },
+
+    /** Сама звезда: раскалённый шар с полюсами и крапинами. */
+    drawStar(s, breathe) {
+        const { ctx, t } = s;
+        const R = s.R;
+        const pulse = 1 + 0.015 * Math.sin(t * 2.4);
+
+        // Тень под звездой — чтобы она читалась на фоне свечения
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, R * 1.02, 0, SS.TAU);
+        ctx.fillStyle = 'rgba(2,6,14,0.55)';
+        ctx.fill();
+
+        const core = ctx.createRadialGradient(
+            s.cx - R * 0.28, s.cy - R * 0.30, R * 0.04,
+            s.cx, s.cy, R * pulse
+        );
+        core.addColorStop(0, '#ffffff');
+        core.addColorStop(0.30, '#e6fbff');
+        core.addColorStop(0.62, '#a8e6ff');
+        core.addColorStop(0.88, '#4fb4ea');
+        core.addColorStop(1, '#1e6cb8');
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, R * pulse, 0, SS.TAU);
+        ctx.fillStyle = core;
+        ctx.fill();
+
+        // Крапины — неоднородности поверхности
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, R * pulse, 0, SS.TAU);
+        ctx.clip();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 7; k++) {
+            const a = t * 0.5 + k * 1.9;
+            const rad = R * (0.30 + 0.30 * ((k * 7) % 5) / 5);
+            const px = s.cx + Math.cos(a) * rad;
+            const py = s.cy + Math.sin(a * 1.4) * rad;
+            const sz = R * (0.10 + 0.06 * (k % 3));
+            SS.glow(ctx, px, py, sz * 2.2, 'rgba(255,255,255,0.6)', 0.16);
+        }
+        ctx.restore();
+
+        // Магнитные полюса — две горячие точки на оси
+        const ax = this.beamAxis(s, 0);
+        const nx = Math.cos(ax);
+        const ny = Math.sin(ax);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let sg = -1; sg <= 1; sg += 2) {
+            const px = s.cx + nx * R * 0.92 * sg;
+            const py = s.cy + ny * R * 0.92 * sg;
+            SS.glow(ctx, px, py, R * 0.86, 'rgba(255,255,255,0.9)', 0.55);
+            SS.glow(ctx, px, py, R * 0.42, 'rgba(200,248,255,1)', 0.8);
+        }
+        ctx.restore();
+
+        // Лимб
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, R * 1.01, 0, SS.TAU);
+        ctx.strokeStyle = 'rgba(228,252,255,' + (0.55 + breathe * 0.25).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1.2, R * 0.05);
+        ctx.stroke();
+        ctx.restore();
+    },
+
+    drawFlares(s, breathe) {
+        const { ctx, t } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const flash = 0.5 + 0.5 * Math.sin(t * 1.24);
+        SS.glow(ctx, s.cx, s.cy, s.R * 2.6, 'rgba(150,232,255,0.6)', 0.22 * flash * (0.7 + breathe * 0.5));
+        SS.glow(ctx, s.cx, s.cy, s.R * 1.3, 'rgba(255,255,255,0.85)', 0.30 * flash);
+        ctx.restore();
+    }
+});

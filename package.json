@@ -1,0 +1,16 @@
+{
+  "name": "screen-dreams",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Коллекция интерактивных скринсейверов для браузера",
+  "type": "module",
+  "scripts": {
+    "shoot": "node tools/shoot.mjs",
+    "posters": "node tools/shoot.mjs --posters",
+    "audit": "node tools/audit.mjs",
+    "serve": "python -m http.server 8899"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}

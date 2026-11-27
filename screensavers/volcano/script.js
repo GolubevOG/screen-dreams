@@ -1,0 +1,581 @@
+/* Volcano — извержение вулкана ночью.
+ *
+ * Слои (сзади вперёд):
+ *   1. ночное небо: градиент + звёзды + низкие пепловые облака
+ *   2. зарево, жерло, бомбы и потоки лавы — на offscreen-слое половинного разрешения
+ *   3. дальний хребет (размытый, приглушённый) — глубина
+ *   4. главный конус с кратером и раскалённой кромкой
+ *   5. столб пепла: пыхи, подсвеченные снизу кратером
+ *   6. бомбы с хвостами, потоки по склону
+ *   7. искры и оседающий пепел на переднем плане
+ *   8. земля с зерном и виньетка
+ *
+ * Свет: единственный источник — кратер. Всё остальное его отражает.
+ */
+SS.start({
+    title: 'Volcano',
+
+    init(s) {
+        s.noise = SS.makeNoise(9081);
+        s.random = SS.rng(4711);
+
+        // Offscreen-слой свечения: половинное разрешение
+        s.gw = Math.max(2, Math.round(s.w / 2));
+        s.gh = Math.max(2, Math.round(s.h / 2));
+        s.glowCv = document.createElement('canvas');
+        s.glowCv.width = s.gw;
+        s.glowCv.height = s.gh;
+        s.glowCtx = s.glowCv.getContext('2d');
+
+        s.groundY = s.h * 0.86;
+        s.cx = s.w * 0.44;
+        s.peakY = s.h * 0.36;
+        s.craterW = Math.min(s.w * 0.072, s.h * 0.12);
+
+        // Профиль главного конуса: куски с контрфорсами, а не гладкий треугольник
+        s.ridge = [];
+        const step = 4;
+        for (let x = -step; x <= s.w + step; x += step) {
+            const dx = Math.abs(x - s.cx);
+            let y;
+            if (dx < s.craterW) {
+                const k = dx / s.craterW;
+                y = s.peakY + (1 - k * k) * s.h * 0.03;
+            } else {
+                const t = (dx - s.craterW) / (s.w * 0.58);
+                const base = s.peakY + Math.pow(t, 0.78) * (s.groundY - s.peakY) * 1.04;
+                const rough = (s.noise.fbm(x * 0.0055, 5.5, 5, 2.15, 0.52) - 0.5) * s.h * 0.09;
+                const spur = Math.sin(x * 0.0075 + 0.9) * s.h * 0.026;
+                const notch = Math.pow(Math.abs(Math.sin(x * 0.0125)), 6) * s.h * 0.012;
+                y = base + (rough + spur) * Math.pow(t, 0.7) - notch * t;
+            }
+            s.ridge.push({ x: x, y: Math.min(y, s.groundY) });
+        }
+
+        // Дальний хребет — вторая гряда за конусом
+        s.farRidge = [];
+        for (let x = -step; x <= s.w + step; x += step) {
+            const n = s.noise.fbm(x * 0.0022, 31.7, 4, 2.1, 0.52);
+            const n2 = s.noise.fbm(x * 0.008, 71.3, 3, 2.3, 0.4);
+            const y = s.groundY - Math.pow(n * 0.7 + n2 * 0.3, 1.5) * s.h * 0.26 - s.h * 0.02;
+            s.farRidge.push({ x: x, y: y });
+        }
+
+        // Бомбы лавы
+        s.bombs = [];
+        for (let i = 0; i < 190; i++) {
+            s.bombs.push(this.spawnBomb(s, s.random() * 1.8));
+        }
+
+        // Пыхи пепла
+        s.puffs = [];
+        for (let i = 0; i < 110; i++) {
+            s.puffs.push({
+                life: s.random(),
+                speed: 0.05 + s.random() * 0.11,
+                dx: (s.random() - 0.5) * 1.6,
+                drift: (s.random() - 0.5) * 0.7,
+                size: 0.55 + s.random() * 1.6,
+                shade: s.random(),
+                wobble: s.random() * SS.TAU
+            });
+        }
+
+        // Искры, вылетающие вверх из жерла
+        s.sparks = [];
+        for (let i = 0; i < 260; i++) {
+            s.sparks.push(this.spawnSpark(s, s.random()));
+        }
+
+        // Пепел, медленно оседающий в воздухе
+        s.ash = [];
+        for (let i = 0; i < 420; i++) {
+            s.ash.push({
+                x: s.random() * s.w,
+                y: s.random() * s.h,
+                r: 0.4 + s.random() * 1.6,
+                vy: 8 + s.random() * 26,
+                vx: -10 - s.random() * 22,
+                phase: s.random() * SS.TAU
+            });
+        }
+
+        // Потоки лавы: сползают по видимой грани конуса, от жерла вниз
+        s.flows = [];
+        const branches = [
+            { dir: -1, reach: 0.20, drop: 0.62, wob: 1.0 },
+            { dir: 1, reach: 0.17, drop: 0.50, wob: 1.5 },
+            { dir: -1, reach: 0.09, drop: 0.34, wob: 2.3 },
+            { dir: 1, reach: 0.11, drop: 0.40, wob: 0.6 }
+        ];
+        for (let k = 0; k < branches.length; k++) {
+            const br = branches[k];
+            const pts = [];
+            const startX = s.cx + br.dir * s.craterW * (0.5 + k * 0.14);
+            const N = 26;
+            for (let i = 0; i <= N; i++) {
+                const p = i / N;
+                // x уходит вбок медленнее, y падает быстрее — поток стекает по грани
+                const x = startX + br.dir * Math.pow(p, 1.15) * s.w * br.reach;
+                const y = s.peakY + Math.pow(p, 0.78) * (s.groundY - s.peakY) * br.drop;
+                pts.push({
+                    x: x + Math.sin(p * 9 + br.wob * 4) * s.w * 0.005 * p,
+                    y: y,
+                    p: p
+                });
+            }
+            s.flows.push({ pts: pts, phase: k * 1.7, width: 1 - k * 0.1 });
+        }
+    },
+
+    spawnBomb(s, delay) {
+        const r = s.random;
+        return {
+            x: s.cx + (r() - 0.5) * s.craterW * 1.6,
+            y: s.peakY + s.h * 0.008,
+            vx: (r() - 0.5) * s.w * 0.26,
+            vy: -s.h * (0.40 + r() * 0.62),
+            r: 1.4 + r() * 4.2,
+            life: -delay * 0.22,
+            maxLife: 1.5 + r() * 1.6,
+            hot: r()
+        };
+    },
+
+    spawnSpark(s, life) {
+        return {
+            x: s.cx + (s.random() - 0.5) * s.craterW * 1.9,
+            y: s.peakY + s.random() * s.h * 0.01,
+            vx: (s.random() - 0.5) * 70,
+            vy: -70 - s.random() * 190,
+            r: 0.5 + s.random() * 2.2,
+            life: life,
+            rate: 0.16 + s.random() * 0.4
+        };
+    },
+
+    frame(s) {
+        const { ctx, w, h } = s;
+
+        this.drawSky(s);
+        this.drawFarRidge(s);
+        this.buildGlow(s);
+        this.blitGlow(s);
+        this.drawMountain(s);
+        this.drawFlows(s);
+        this.drawPuffs(s);
+        this.drawBombs(s);
+        this.drawSparks(s);
+        this.drawAsh(s);
+        SS.vignette(ctx, w, h, 0.82);
+    },
+
+    drawSky(s) {
+        const { ctx, w, h } = s;
+        const sky = ctx.createLinearGradient(0, 0, 0, s.groundY);
+        sky.addColorStop(0, '#05060f');
+        sky.addColorStop(0.18, '#0a0b1c');
+        sky.addColorStop(0.36, '#101021');
+        sky.addColorStop(0.54, '#1a1022');
+        sky.addColorStop(0.72, '#2a1520');
+        sky.addColorStop(0.88, '#3a1b16');
+        sky.addColorStop(1, '#48200f');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, s.groundY);
+
+        // Холодная дымка справа — там воздух не подсвечен кратером
+        const cool = ctx.createRadialGradient(w * 0.92, h * 0.12, 0, w * 0.92, h * 0.12, w * 0.55);
+        cool.addColorStop(0, 'rgba(46,62,104,0.22)');
+        cool.addColorStop(0.55, 'rgba(32,40,72,0.10)');
+        cool.addColorStop(1, 'rgba(20,24,48,0)');
+        ctx.fillStyle = cool;
+        ctx.fillRect(0, 0, w, s.groundY);
+
+        // Звёзды в верхней трети — там воздух ещё чистый
+        ctx.save();
+        const starN = 90;
+        for (let i = 0; i < starN; i++) {
+            const sx = ((i * 197.3) % 1) * 0 + (i * 79.7) % w;
+            const sy = ((i * 37.1) % (h * 0.34));
+            const tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(s.t * 0.9 + i));
+            const a = tw * 0.5 * (1 - sy / (h * 0.4));
+            if (a <= 0.02) continue;
+            ctx.fillStyle = 'rgba(206,214,240,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(sx, sy, 0.6 + (i % 3) * 0.35, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        // Низкие пепловые облака, подсвеченные от кратера снизу
+        ctx.save();
+        for (let i = 0; i < 22; i++) {
+            const ny = 0.03 + (i / 22) * 0.72;
+            const y = h * ny;
+            const cw = w * (0.30 + Math.sin(i * 2.1) * 0.2);
+            const x = ((i * 173 + s.t * (2 + (i % 3))) % (w + cw)) - cw * 0.5;
+            const lit = Math.pow(ny, 2.2);
+            const a = 0.05 + lit * 0.11 + 0.02 * Math.sin(i * 1.7 + s.t * 0.24);
+            const g = ctx.createLinearGradient(0, y - h * 0.05, 0, y + h * 0.08);
+            g.addColorStop(0, 'rgba(48,30,46,0)');
+            g.addColorStop(0.55, 'rgba(' + Math.round(56 + lit * 70) + ',' + Math.round(30 + lit * 24) + ',' + Math.round(44 + lit * 8) + ',' + a.toFixed(3) + ')');
+            g.addColorStop(1, 'rgba(' + Math.round(120 + lit * 90) + ',' + Math.round(46 + lit * 22) + ',26,' + (a * 0.9).toFixed(3) + ')');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.ellipse(x, y, cw * 0.5, h * 0.05, 0, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    drawFarRidge(s) {
+        const { ctx, w, h } = s;
+        ctx.beginPath();
+        ctx.moveTo(-10, s.groundY + 4);
+        for (let i = 0; i < s.farRidge.length; i++) ctx.lineTo(s.farRidge[i].x, s.farRidge[i].y);
+        ctx.lineTo(w + 10, s.groundY + 4);
+        ctx.closePath();
+        const g = ctx.createLinearGradient(0, h * 0.45, 0, s.groundY);
+        g.addColorStop(0, 'rgba(34,22,34,0.92)');
+        g.addColorStop(1, 'rgba(14,9,16,0.96)');
+        ctx.fillStyle = g;
+        ctx.fill();
+    },
+
+    /** Всё свечение рисуется на половинном слое: зарево, жерло, бомбы, потоки. */
+    buildGlow(s) {
+        const { glowCtx, gw, gh, w, h, t } = s;
+        const kx = gw / w;
+        const ky = gh / h;
+        const breathe = 0.70 + 0.30 * Math.sin(t * 0.40) + 0.10 * Math.sin(t * 1.11);
+
+        glowCtx.clearRect(0, 0, gw, gh);
+        glowCtx.globalCompositeOperation = 'lighter';
+
+        // Общее зарево за горой
+        const z = glowCtx.createRadialGradient(
+            s.cx * kx, (s.peakY + h * 0.05) * ky, 0,
+            s.cx * kx, (s.peakY + h * 0.05) * ky, w * 0.55 * kx
+        );
+        z.addColorStop(0, 'rgba(255,138,48,' + (0.44 * breathe).toFixed(3) + ')');
+        z.addColorStop(0.30, 'rgba(226,76,26,' + (0.22 * breathe).toFixed(3) + ')');
+        z.addColorStop(0.62, 'rgba(140,38,26,' + (0.10 * breathe).toFixed(3) + ')');
+        z.addColorStop(1, 'rgba(60,16,14,0)');
+        glowCtx.fillStyle = z;
+        glowCtx.fillRect(0, 0, gw, gh);
+
+        // Раскалённое жерло
+        SS.glow(glowCtx, s.cx * kx, s.peakY * ky, s.craterW * 2.6 * kx,
+            'rgba(255,150,60,' + (0.75 * breathe).toFixed(3) + ')', 0.9);
+        SS.glow(glowCtx, s.cx * kx, (s.peakY - h * 0.006) * ky, s.craterW * 1.15 * kx,
+            'rgba(255,250,220,' + (0.95 * breathe).toFixed(3) + ')', 0.9);
+
+        // Бомбы
+        for (let i = 0; i < s.bombs.length; i++) {
+            const b = s.bombs[i];
+            if (b.life <= 0 || b.life > b.maxLife) continue;
+            const fade = 1 - b.life / b.maxLife;
+            const heat = 0.45 + b.hot * 0.55;
+            const r = b.r * (3.0 + heat * 4.2);
+            SS.glow(glowCtx, b.x * kx, b.y * ky, r * kx,
+                'rgba(255,' + Math.round(126 + heat * 96) + ',64,' + (0.60 * heat * fade).toFixed(3) + ')', 1);
+        }
+
+        // Потоки по склону
+        for (let f = 0; f < s.flows.length; f++) {
+            const fl = s.flows[f];
+            for (let i = 0; i < fl.pts.length; i++) {
+                const p = fl.pts[i];
+                const a = 0.34 * (1 - p.p * 0.5) * (0.6 + 0.4 * Math.sin(t * 1.6 + p.p * 9 + fl.phase));
+                SS.glow(glowCtx, p.x * kx, p.y * ky, (16 + p.p * 10) * kx,
+                    'rgba(255,' + Math.round(124 + p.p * 44) + ',44,' + a.toFixed(3) + ')', 1);
+            }
+        }
+
+        glowCtx.globalCompositeOperation = 'source-over';
+    },
+
+    blitGlow(s) {
+        const { ctx, w, h, gw, gh } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(' + Math.round(26 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.52;
+        ctx.drawImage(s.glowCv, 0, 0, gw, gh, 0, 0, w, h);
+        ctx.filter = 'blur(' + Math.round(7 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.44;
+        ctx.drawImage(s.glowCv, 0, 0, gw, gh, 0, 0, w, h);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    },
+
+    drawMountain(s) {
+        const { ctx, w, h } = s;
+        const ridge = s.ridge;
+
+        ctx.beginPath();
+        ctx.moveTo(-10, s.groundY + 4);
+        for (let i = 0; i < ridge.length; i++) ctx.lineTo(ridge[i].x, ridge[i].y);
+        ctx.lineTo(w + 10, s.groundY + 4);
+        ctx.closePath();
+
+        const g = ctx.createLinearGradient(0, s.peakY - h * 0.05, 0, s.groundY);
+        g.addColorStop(0, '#1e1017');
+        g.addColorStop(0.30, '#170c13');
+        g.addColorStop(0.70, '#0d0710');
+        g.addColorStop(1, '#06040b');
+        ctx.fillStyle = g;
+        ctx.fill();
+
+        // Тёплая подсветка склона со стороны кратера + борозды
+        ctx.save();
+        ctx.clip();
+        ctx.globalCompositeOperation = 'lighter';
+        const lg = ctx.createRadialGradient(s.cx, s.peakY, s.craterW * 0.3, s.cx, s.peakY, Math.max(w, h) * 0.6);
+        lg.addColorStop(0, 'rgba(206,82,30,0.38)');
+        lg.addColorStop(0.35, 'rgba(132,44,18,0.14)');
+        lg.addColorStop(1, 'rgba(40,10,6,0)');
+        ctx.fillStyle = lg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Борозды — тёмные прожилки от кратера вниз
+        for (let i = 0; i < 26; i++) {
+            const side = i % 2 === 0 ? -1 : 1;
+            const seed = s.noise(i * 3.7, 12.1);
+            const x0 = s.cx + side * s.craterW * (0.5 + seed * 0.5);
+            const spread = s.w * (0.10 + seed * 0.34);
+            ctx.beginPath();
+            ctx.moveTo(x0, s.peakY + h * 0.01);
+            for (let k = 1; k <= 8; k++) {
+                const p = k / 8;
+                const x = x0 + side * Math.pow(p, 0.9) * spread;
+                const y = s.peakY + p * (s.groundY - s.peakY) * 1.02;
+                ctx.lineTo(x + Math.sin(p * 5 + seed * 9) * w * 0.008, y);
+            }
+            ctx.strokeStyle = 'rgba(0,0,0,' + (0.16 + seed * 0.16).toFixed(3) + ')';
+            ctx.lineWidth = 1 + seed * 5;
+            ctx.stroke();
+        }
+        ctx.restore();
+
+        // Раскалённая кромка кратера
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        for (let i = 0; i < ridge.length - 1; i++) {
+            const dx = Math.abs(ridge[i].x - s.cx);
+            if (dx > s.craterW * 2.2) continue;
+            const a = Math.max(0, 1 - dx / (s.craterW * 2.2));
+            ctx.strokeStyle = 'rgba(255,' + Math.round(140 + a * 84) + ',66,' + (a * 0.55).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.moveTo(ridge[i].x, ridge[i].y);
+            ctx.lineTo(ridge[i + 1].x, ridge[i + 1].y);
+            ctx.stroke();
+        }
+        ctx.restore();
+
+        // Земля переднего плана с зерном
+        const fgTop = s.groundY - h * 0.015;
+        const fg = ctx.createLinearGradient(0, fgTop, 0, h);
+        fg.addColorStop(0, '#120a12');
+        fg.addColorStop(0.35, '#0a0610');
+        fg.addColorStop(1, '#030206');
+        ctx.fillStyle = fg;
+        ctx.fillRect(0, fgTop, w, h - fgTop);
+
+        // Отсвет лавы на земле у подножия — тёплые пятна
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 7; i++) {
+            const px = s.cx + (s.noise(i * 9.1, 2.2) - 0.5) * w * 0.7;
+            const pn = s.noise(i * 4.3, 7.7);
+            const py = fgTop + (h - fgTop) * (0.10 + pn * 0.55);
+            const pr = (w * 0.12) * (0.5 + pn);
+            const pa = 0.10 * (0.6 + 0.4 * Math.sin(s.t * 0.8 + i * 2.1));
+            const rg = ctx.createRadialGradient(px, py, 0, px, py, pr);
+            rg.addColorStop(0, 'rgba(255,120,40,' + pa.toFixed(3) + ')');
+            rg.addColorStop(0.5, 'rgba(180,64,26,' + (pa * 0.4).toFixed(3) + ')');
+            rg.addColorStop(1, 'rgba(60,18,10,0)');
+            ctx.fillStyle = rg;
+            ctx.beginPath();
+            ctx.ellipse(px, py, pr, pr * 0.35, 0, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        // Зерно земли: пятна пепла и камни
+        ctx.save();
+        for (let i = 0; i < 260; i++) {
+            const gx = s.noise(i * 1.7, 3.3) * w;
+            const gp = s.noise(i * 2.9, 8.1);
+            const gy = fgTop + Math.pow(gp, 1.5) * (h - fgTop);
+            const r = 1 + s.noise(i * 5.1, 1.9) * 4;
+            const a = 0.03 + s.noise(i * 7.3, 4.4) * 0.09;
+            const warm = Math.max(0, 1 - (gy - fgTop) / (h - fgTop)) * 0.5;
+            ctx.fillStyle = 'rgba(' + Math.round(60 + warm * 70) + ',' + Math.round(48 + warm * 26) + ',' + Math.round(52) + ',' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.ellipse(gx, gy, r * 2.2, r, 0, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    drawFlows(s) {
+        const { ctx, t } = s;
+        ctx.save();
+        // Лава не должна вылезать за силуэт конуса
+        ctx.beginPath();
+        ctx.moveTo(s.ridge[0].x, s.h);
+        for (let i = 0; i < s.ridge.length; i++) ctx.lineTo(s.ridge[i].x, s.ridge[i].y);
+        ctx.lineTo(s.ridge[s.ridge.length - 1].x, s.h);
+        ctx.closePath();
+        ctx.clip();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (let f = 0; f < s.flows.length; f++) {
+            const fl = s.flows[f];
+            for (let i = 1; i < fl.pts.length; i++) {
+                const a0 = fl.pts[i - 1];
+                const a1 = fl.pts[i];
+                const pulse = 0.5 + 0.5 * Math.sin(t * 1.5 - a1.p * 11 + fl.phase);
+                const alpha = (0.42 - a1.p * 0.30) * (0.55 + pulse * 0.7);
+                ctx.strokeStyle = 'rgba(255,' + Math.round(152 - a1.p * 62) + ',52,' + alpha.toFixed(3) + ')';
+                ctx.lineWidth = (4.2 - a1.p * 2.6) * fl.width * (0.8 + pulse * 0.45);
+                ctx.beginPath();
+                ctx.moveTo(a0.x, a0.y);
+                ctx.lineTo(a1.x, a1.y);
+                ctx.stroke();
+            }
+            for (let i = 1; i < fl.pts.length; i += 2) {
+                const p = fl.pts[i];
+                const pulse = 0.5 + 0.5 * Math.sin(t * 2.1 - p.p * 10 + fl.phase);
+                ctx.strokeStyle = 'rgba(255,240,180,' + (0.34 * (1 - p.p) * pulse).toFixed(3) + ')';
+                ctx.lineWidth = 1.7;
+                ctx.beginPath();
+                ctx.moveTo(fl.pts[i - 1].x, fl.pts[i - 1].y);
+                ctx.lineTo(p.x, p.y);
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+    },
+
+    drawPuffs(s) {
+        const { ctx, h, t } = s;
+        for (let i = 0; i < s.puffs.length; i++) {
+            const p = s.puffs[i];
+            const life = (p.life + t * p.speed) % 1;
+            const y = s.peakY - life * h * 0.82;
+            const spread = s.w * (0.02 + life * 0.30 * p.size);
+            const x = s.cx + p.dx * s.craterW * (0.8 + life * 5) + Math.sin(life * 3 + p.wobble) * spread * 0.5
+                + p.drift * life * s.w * 0.16;
+            const r = s.h * (0.028 + life * 0.15 * p.size);
+            const fade = Math.sin(Math.min(1, life * 1.1) * Math.PI) * (1 - life * 0.2);
+            if (fade <= 0.02) continue;
+
+            // Внизу пых подсвечен кратером, вверху — серый пепел на фоне неба
+            const lit = Math.max(0, 1 - life * 1.6);
+            const base = 62 + p.shade * 40 + life * 18;
+            const g = ctx.createRadialGradient(x, y + r * 0.22, 0, x, y, r);
+            g.addColorStop(0, 'rgba(' + Math.round(base + lit * 150) + ',' +
+                Math.round(base * 0.78 + lit * 76) + ',' + Math.round(base * 0.9 + lit * 26) + ',' +
+                (fade * (0.42 + lit * 0.26)).toFixed(3) + ')');
+            g.addColorStop(0.45, 'rgba(' + Math.round(base * 0.92) + ',' + Math.round(base * 0.66) + ',' +
+                Math.round(base * 0.84) + ',' + (fade * 0.26).toFixed(3) + ')');
+            g.addColorStop(1, 'rgba(26,18,26,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.ellipse(x, y, r * 0.95, r * 1.08, 0, 0, SS.TAU);
+            ctx.fill();
+        }
+    },
+
+    drawBombs(s) {
+        const { ctx, h } = s;
+        const grav = h * 1.05;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (let i = 0; i < s.bombs.length; i++) {
+            const b = s.bombs[i];
+            b.life += s.dt;
+            b.vy += grav * s.dt;
+            b.x += b.vx * s.dt;
+            b.y += b.vy * s.dt;
+
+            if (b.life > b.maxLife || b.y > s.groundY + 20) {
+                s.bombs[i] = this.spawnBomb(s, 0);
+                continue;
+            }
+            if (b.life < 0) continue;
+
+            const fade = 1 - b.life / b.maxLife;
+            const heat = 0.5 + b.hot * 0.5;
+
+            // Хвост: короткий отрезок против вектора скорости
+            const tx = b.x - b.vx * 0.028;
+            const ty = b.y - b.vy * 0.028;
+            const tg = ctx.createLinearGradient(b.x, b.y, tx, ty);
+            tg.addColorStop(0, 'rgba(255,' + Math.round(190 * heat) + ',96,' + (0.60 * fade).toFixed(3) + ')');
+            tg.addColorStop(1, 'rgba(190,40,10,0)');
+            ctx.strokeStyle = tg;
+            ctx.lineWidth = b.r * 1.6;
+            ctx.beginPath();
+            ctx.moveTo(b.x, b.y);
+            ctx.lineTo(tx, ty);
+            ctx.stroke();
+
+            // Тело
+            ctx.fillStyle = 'rgba(255,' + Math.round(202 + heat * 50) + ',' + Math.round(146 + heat * 70) + ',' + (0.92 * fade).toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(b.x, b.y, b.r * (0.55 + fade * 0.55), 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    drawSparks(s) {
+        const { ctx, t } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.sparks.length; i++) {
+            const p = s.sparks[i];
+            p.life += s.dt * p.rate;
+            if (p.life >= 1) {
+                s.sparks[i] = this.spawnSpark(s, 0);
+                continue;
+            }
+            p.vy += 42 * s.dt;
+            p.x += (p.vx + Math.sin(t * 1.5 + i) * 16) * s.dt;
+            p.y += p.vy * s.dt;
+            const a = Math.sin(p.life * Math.PI) * 0.8;
+            if (a <= 0.02) continue;
+            ctx.fillStyle = 'rgba(255,' + Math.round(152 + p.life * 76) + ',96,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    drawAsh(s) {
+        const { ctx, w, h, t } = s;
+        ctx.save();
+        for (let i = 0; i < s.ash.length; i++) {
+            const p = s.ash[i];
+            p.y += p.vy * s.dt;
+            p.x += (p.vx + Math.sin(t * 0.6 + p.phase) * 12) * s.dt;
+            if (p.y > h + 4) { p.y = -6; p.x = s.random() * w; }
+            if (p.x < -6) p.x = w + 6;
+            const a = 0.10 + 0.16 * (0.5 + 0.5 * Math.sin(t * 1.1 + p.phase));
+            ctx.fillStyle = 'rgba(200,176,158,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    }
+});

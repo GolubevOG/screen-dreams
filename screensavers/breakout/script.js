@@ -1,0 +1,706 @@
+/* Breakout — аркейдный брейкаут с автоигрой.
+ *
+ * Слои (сзади вперёд):
+ *   1. фон: тёмно-синий градиент + дышащее свечение за полем
+ *   2. поле: едва заметная сетка и рамка арены
+ *   3. кирпичи: цветные ряды, вспышка и осколки при разбитии
+ *   4. след мяча на offscreen-слое половинного разрешения
+ *   5. платформа с подсветкой снизу, мяч с ядром
+ *   6. счёт, виньетка
+ *
+ * Физика считается в пикселях экрана со скоростями в px/сек, поэтому
+ * картинка одинаково быстрая на любом FPS. Платформу ведёт ИИ:
+ * предсказывает точку падения мяча с учётом отскоков от стен,
+ * мышь перехватывает управление на 2.5 секунды.
+ */
+SS.start({
+    title: 'Breakout',
+
+    init(s) {
+        s.random = SS.rng(71803);
+
+        // Границы арены
+        s.margin = Math.round(s.w * 0.055);
+        s.arenaL = s.margin;
+        s.arenaR = s.w - s.margin;
+        s.arenaT = Math.round(s.h * 0.075);
+        s.arenaB = 0.93 * s.h;
+
+        // Платформа
+        s.paddleH = Math.max(6, Math.round(s.h * 0.017));
+        s.paddleW = Math.round((s.arenaR - s.arenaL) * 0.155);
+        s.paddleY = s.h * 0.828;
+        s.paddleX = (s.arenaL + s.arenaR) * 0.5;
+        s.paddleTarget = s.paddleX;
+
+        // Мяч
+        s.ballR = Math.max(5, Math.round(s.h * 0.0095));
+        s.ballSpeed = s.h * 1.06;
+        s.ball = { x: (s.arenaL + s.arenaR) * 0.5, y: s.h * 0.52, vx: 0, vy: 0 };
+
+        // Слой следа: половинное разрешение, гасится каждый кадр
+        s.trailScale = 0.5;
+        s.trail = document.createElement('canvas');
+        s.trail.width = Math.max(2, Math.round(s.w * s.trailScale));
+        s.trail.height = Math.max(2, Math.round(s.h * s.trailScale));
+        s.trailCtx = s.trail.getContext('2d');
+
+        // Кирпичи
+        s.flash = 0;          // вспышка всего поля при разбитии
+        s.shake = 0;
+        s.score = 0;
+        s.combo = 0;
+        s.particles = [];
+        s.hits = [];          // временные вспышки на месте разбитых кирпичей
+        s.pointerUntil = -99; // до какого времени мышь управляет платформой
+        s.pointerX = s.paddleX;
+
+        // Пыль в объёме арены: медленно плывущие точки дают глубину
+        s.dust = [];
+        const dustN = Math.round((s.arenaR - s.arenaL) * (s.paddleY - s.arenaT) / 9000);
+        for (let i = 0; i < dustN; i++) {
+            s.dust.push({
+                x: s.arenaL + s.random() * (s.arenaR - s.arenaL),
+                y: s.arenaT + s.random() * (s.paddleY - s.arenaT),
+                r: 0.5 + s.random() * 1.4,
+                vx: (s.random() - 0.5) * 7,
+                vy: -4 - s.random() * 10,
+                a: 0.07 + s.random() * 0.16,
+                phase: s.random() * SS.TAU
+            });
+        }
+
+        this.buildBricks(s, true);
+        this.serveBall(s, 1);
+        this.seedTrail(s);
+    },
+
+    /** Кладка кирпичей: ширина подбирается под экран, цвета — по рядам. */
+    buildBricks(s, first) {
+        const arenaW = s.arenaR - s.arenaL;
+        s.cols = Math.max(6, Math.min(14, Math.round(arenaW / (s.h * 0.115))));
+        s.rows = 6;
+        s.gap = Math.max(3, Math.round(s.h * 0.0058));
+        s.brickH = Math.round(s.h * 0.034);
+        s.brickW = (arenaW - s.gap * (s.cols - 1)) / s.cols;
+        s.bricksTop = s.arenaT + s.h * (first ? 0.055 : 0.07);
+
+        // Ряды от бирюзового к фиолетовому — узкий диапазон hue
+        s.rowHue = [186, 200, 216, 236, 258, 282];
+
+        s.bricks = [];
+        for (let r = 0; r < s.rows; r++) {
+            for (let c = 0; c < s.cols; c++) {
+                s.bricks.push({
+                    x: s.arenaL + c * (s.brickW + s.gap),
+                    y: s.bricksTop + r * (s.brickH + s.gap),
+                    w: s.brickW,
+                    h: s.brickH,
+                    row: r,
+                    col: c,
+                    hue: s.rowHue[r % s.rowHue.length],
+                    alive: true,
+                    hp: 1,
+                    lit: 0
+                });
+            }
+        }
+        s.bricksLeft = s.bricks.length;
+    },
+
+    /** Запуск мяча с платформы под случайным углом вверх. */
+    serveBall(s, dir) {
+        const b = s.ball;
+        b.x = s.paddleX;
+        b.y = s.paddleY - s.paddleH - s.ballR * 1.4;
+        const angle = (-Math.PI / 2) + (s.random() - 0.5) * 0.9;
+        const speed = s.ballSpeed * (0.94 + s.random() * 0.12);
+        b.vx = Math.cos(angle) * speed * (dir || 1);
+        b.vy = Math.sin(angle) * speed;
+        s.ballPrev = { x: b.x, y: b.y };
+    },
+
+    /** Первый кадр должен быть полным: рисуем «историю» следа назад по траектории. */
+    seedTrail(s) {
+        const g = s.trailCtx;
+        const k = s.trailScale;
+        g.clearRect(0, 0, s.trail.width, s.trail.height);
+        g.globalCompositeOperation = 'lighter';
+        const b = s.ball;
+        const len = Math.hypot(b.vx, b.vy) || 1;
+        for (let i = 0; i < 46; i++) {
+            const d = i * 9;
+            const x = (b.x - (b.vx / len) * d) * k;
+            const y = (b.y - (b.vy / len) * d) * k;
+            const a = (1 - i / 46) * 0.10;
+            const r = Math.max(1.2, s.ballR * k * (1 - i / 70));
+            const grad = g.createRadialGradient(x, y, 0, x, y, r * 3.2);
+            grad.addColorStop(0, 'rgba(190,245,255,' + a.toFixed(3) + ')');
+            grad.addColorStop(1, 'rgba(120,190,255,0)');
+            g.fillStyle = grad;
+            g.beginPath();
+            g.arc(x, y, r * 3.2, 0, SS.TAU);
+            g.fill();
+        }
+        g.globalCompositeOperation = 'source-over';
+    },
+
+    onPointerMove(p, s) {
+        s.pointerX = p.x;
+        s.pointerUntil = s.t + 2.5;
+    },
+
+    onPointerDown(p, s) {
+        s.pointerX = p.x;
+        s.pointerUntil = s.t + 3.5;
+        // Клик — всплеск искр у платформы и ускорение мяча
+        for (let i = 0; i < 18; i++) {
+            const a = -Math.PI / 2 + (s.random() - 0.5) * 2.2;
+            const sp = s.h * (0.15 + s.random() * 0.5);
+            s.particles.push({
+                x: p.x, y: s.paddleY,
+                vx: Math.cos(a) * sp,
+                vy: Math.sin(a) * sp,
+                life: 0.6 + s.random() * 0.5,
+                max: 1.1,
+                r: 1 + s.random() * 2.2,
+                hue: 195 + s.random() * 60
+            });
+        }
+        const sp = Math.hypot(s.ball.vx, s.ball.vy) || 1;
+        const boost = Math.min(s.ballSpeed * 1.55, sp * 1.12);
+        s.ball.vx = (s.ball.vx / sp) * boost;
+        s.ball.vy = (s.ball.vy / sp) * boost;
+        s.flash = Math.max(s.flash, 0.45);
+    },
+
+    frame(s) {
+        const dt = s.dt;
+        this.stepGame(s, dt);
+        this.drawScene(s);
+    },
+
+    /* ---------------- логика ---------------- */
+
+    stepGame(s, dt) {
+        const b = s.ball;
+        const prevX = b.x;
+        const prevY = b.y;
+
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+
+        // Стены и потолок
+        if (b.x - s.ballR < s.arenaL) {
+            b.x = s.arenaL + s.ballR;
+            b.vx = Math.abs(b.vx);
+            this.spark(s, b.x, b.y, 4, 200);
+        } else if (b.x + s.ballR > s.arenaR) {
+            b.x = s.arenaR - s.ballR;
+            b.vx = -Math.abs(b.vx);
+            this.spark(s, b.x, b.y, 4, 200);
+        }
+        if (b.y - s.ballR < s.arenaT) {
+            b.y = s.arenaT + s.ballR;
+            b.vy = Math.abs(b.vy);
+            this.spark(s, b.x, b.y, 4, 200);
+        }
+
+        // Платформа
+        const py = s.paddleY;
+        if (
+            b.vy > 0 &&
+            b.y + s.ballR >= py &&
+            b.y - s.ballR <= py + s.paddleH + 2 &&
+            b.x >= s.paddleX - s.paddleW * 0.5 - s.ballR &&
+            b.x <= s.paddleX + s.paddleW * 0.5 + s.ballR
+        ) {
+            b.y = py - s.ballR;
+            // Угол отскока зависит от точки попадания: край — острее
+            const hit = SS.clamp((b.x - s.paddleX) / (s.paddleW * 0.5), -1, 1);
+            const angle = -Math.PI / 2 + hit * 1.05;
+            let speed = Math.hypot(b.vx, b.vy) * 1.012;
+            speed = Math.min(speed, s.ballSpeed * 1.6);
+            b.vx = Math.cos(angle) * speed;
+            b.vy = Math.sin(angle) * speed;
+            s.combo = 0;
+            for (let i = 0; i < 8; i++) {
+                this.spark(s, b.x, py, 1, 160);
+            }
+        }
+
+        // Потеря мяча — новый розыгрыш, кирпичи остаются
+        if (b.y - s.ballR > s.h + 20) {
+            s.shake = 0.35;
+            this.serveBall(s, b.vx > 0 ? -1 : 1);
+            s.paddleTarget = s.paddleX;
+        }
+
+        // Кирпичи: AABB-проверка только для соседних по сетке клеток
+        this.collideBricks(s, prevX, prevY);
+
+        // ИИ платформы
+        let target;
+        if (s.t < s.pointerUntil) {
+            target = s.pointerX;
+        } else {
+            target = b.vy > 0 ? this.predictX(s) : (s.arenaL + s.arenaR) * 0.5;
+            // Небольшое опоздание делает игру «живой»
+            target += Math.sin(s.t * 1.7) * s.paddleW * 0.08;
+        }
+        const maxSpeed = s.h * 1.5;
+        const dx = target - s.paddleX;
+        const step = SS.clamp(dx, -maxSpeed * dt, maxSpeed * dt);
+        s.paddleX += step;
+        s.paddleX = SS.clamp(
+            s.paddleX,
+            s.arenaL + s.paddleW * 0.5,
+            s.arenaR - s.paddleW * 0.5
+        );
+
+        // След мяча: интерполируем между кадрами, чтобы линия была непрерывной
+        this.pushTrail(s, prevX, prevY, b.x, b.y, dt);
+
+        // Частицы
+        for (let i = s.particles.length - 1; i >= 0; i--) {
+            const p = s.particles[i];
+            p.life -= dt;
+            if (p.life <= 0) {
+                s.particles.splice(i, 1);
+                continue;
+            }
+            p.vy += s.h * 1.6 * dt;
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.vx *= 1 - 1.2 * dt;
+        }
+
+        // Вспышки разбитых кирпичей
+        for (let i = s.hits.length - 1; i >= 0; i--) {
+            s.hits[i].life -= dt * 2.4;
+            if (s.hits[i].life <= 0) s.hits.splice(i, 1);
+        }
+
+        for (let i = 0; i < s.bricks.length; i++) {
+            const br = s.bricks[i];
+            if (br.lit > 0) br.lit = Math.max(0, br.lit - dt * 3);
+        }
+
+        // Пыль: вверх, с заворотом у потолка
+        const dustTop = s.arenaT;
+        const dustBot = s.paddleY;
+        for (let i = 0; i < s.dust.length; i++) {
+            const d = s.dust[i];
+            d.x += (d.vx + Math.sin(s.t * 0.6 + d.phase) * 4) * dt;
+            d.y += d.vy * dt;
+            if (d.y < dustTop) {
+                d.y = dustBot;
+                d.x = s.arenaL + s.random() * (s.arenaR - s.arenaL);
+            }
+            if (d.x < s.arenaL) d.x = s.arenaR;
+            else if (d.x > s.arenaR) d.x = s.arenaL;
+        }
+
+        s.flash = Math.max(0, s.flash - dt * 2.2);
+        s.shake = Math.max(0, s.shake - dt * 2.6);
+
+        // Волна полностью снесена — новая кладка
+        if (s.bricksLeft <= 0) {
+            this.buildBricks(s, false);
+            s.flash = 1;
+        }
+    },
+
+    /** Предсказание X мяча на линии платформы с учётом отскоков от стен. */
+    predictX(s) {
+        const b = s.ball;
+        const targetY = s.paddleY - s.ballR;
+        if (b.vy <= 1) return (s.arenaL + s.arenaR) * 0.5;
+        const t = (targetY - b.y) / b.vy;
+        let x = b.x + b.vx * t;
+        const left = s.arenaL + s.ballR;
+        const right = s.arenaR - s.ballR;
+        const span = right - left;
+        if (span <= 1) return (left + right) * 0.5;
+        // Складывание координаты: треугольная волна вместо цикла отскоков
+        let p = (x - left) % (span * 2);
+        if (p < 0) p += span * 2;
+        if (p > span) p = span * 2 - p;
+        return left + p;
+    },
+
+    collideBricks(s, prevX, prevY) {
+        const b = s.ball;
+        // Проверяем только те клетки, куда мяч мог попасть
+        const minCol = Math.max(0, Math.floor((Math.min(prevX, b.x) - s.ballR - s.arenaL) / (s.brickW + s.gap)) - 1);
+        const maxCol = Math.min(s.cols - 1, Math.floor((Math.max(prevX, b.x) + s.ballR - s.arenaL) / (s.brickW + s.gap)) + 1);
+        const minRow = Math.max(0, Math.floor((Math.min(prevY, b.y) - s.ballR - s.bricksTop) / (s.brickH + s.gap)) - 1);
+        const maxRow = Math.min(s.rows - 1, Math.floor((Math.max(prevY, b.y) + s.ballR - s.bricksTop) / (s.brickH + s.gap)) + 1);
+
+        for (let r = minRow; r <= maxRow; r++) {
+            for (let c = minCol; c <= maxCol; c++) {
+                const idx = r * s.cols + c;
+                const br = s.bricks[idx];
+                if (!br || !br.alive) continue;
+
+                const cx = SS.clamp(b.x, br.x, br.x + br.w);
+                const cy = SS.clamp(b.y, br.y, br.y + br.h);
+                const dx = b.x - cx;
+                const dy = b.y - cy;
+                if (dx * dx + dy * dy > s.ballR * s.ballR) continue;
+
+                // Нормаль по меньшему проникновению: сверху/снизу или слева/справа
+                const overlapX = Math.min(b.x + s.ballR - br.x, br.x + br.w - (b.x - s.ballR));
+                const overlapY = Math.min(b.y + s.ballR - br.y, br.y + br.h - (b.y - s.ballR));
+
+                if (overlapX < overlapY) {
+                    b.vx = -b.vx;
+                    b.x += b.vx > 0 ? s.ballR - dx : -(s.ballR + dx);
+                } else {
+                    b.vy = -b.vy;
+                    b.y += b.vy > 0 ? s.ballR - dy : -(s.ballR + dy);
+                }
+
+                this.breakBrick(s, br);
+                return;
+            }
+        }
+    },
+
+    breakBrick(s, br) {
+        br.alive = false;
+        s.bricksLeft--;
+        s.combo++;
+        s.score += 10 * Math.min(4, s.combo);
+        s.flash = Math.min(1, s.flash + 0.16);
+        s.shake = Math.min(0.5, s.shake + 0.09);
+
+        s.hits.push({
+            x: br.x + br.w * 0.5,
+            y: br.y + br.h * 0.5,
+            w: br.w,
+            h: br.h,
+            hue: br.hue,
+            life: 1
+        });
+
+        // Осколки: 9–14 кусочков с разлётом от центра
+        const n = 9 + Math.floor(s.random() * 6);
+        for (let i = 0; i < n; i++) {
+            const a = s.random() * SS.TAU;
+            const sp = s.h * (0.12 + s.random() * 0.42);
+            s.particles.push({
+                x: br.x + s.random() * br.w,
+                y: br.y + s.random() * br.h,
+                vx: Math.cos(a) * sp,
+                vy: Math.sin(a) * sp - s.h * 0.08,
+                life: 0.45 + s.random() * 0.6,
+                max: 1.05,
+                r: 1.2 + s.random() * 2.6,
+                hue: br.hue + (s.random() - 0.5) * 16
+            });
+        }
+    },
+
+    spark(s, x, y, n, speedBase) {
+        for (let i = 0; i < n; i++) {
+            const a = s.random() * SS.TAU;
+            const sp = speedBase * (0.4 + s.random());
+            s.particles.push({
+                x: x, y: y,
+                vx: Math.cos(a) * sp,
+                vy: Math.sin(a) * sp,
+                life: 0.25 + s.random() * 0.3,
+                max: 0.55,
+                r: 1 + s.random() * 1.8,
+                hue: 190 + s.random() * 40
+            });
+        }
+    },
+
+    pushTrail(s, x0, y0, x1, y1, dt) {
+        const g = s.trailCtx;
+        const k = s.trailScale;
+
+        // Затухание: доля, зависящая от dt, чтобы шлейф жил одинаково при любом FPS
+        const fade = 1 - Math.pow(0.90, dt * 60);
+        g.globalCompositeOperation = 'destination-out';
+        g.fillStyle = 'rgba(0,0,0,' + fade.toFixed(4) + ')';
+        g.fillRect(0, 0, s.trail.width, s.trail.height);
+
+        g.globalCompositeOperation = 'lighter';
+        const speed = Math.hypot(x1 - x0, y1 - y0);
+        const steps = Math.max(1, Math.min(12, Math.ceil(speed / (s.ballR * 0.7))));
+        for (let i = 0; i < steps; i++) {
+            const u = i / steps;
+            const x = SS.lerp(x0, x1, u) * k;
+            const y = SS.lerp(y0, y1, u) * k;
+            const r = s.ballR * k * 1.5;
+            const grad = g.createRadialGradient(x, y, 0, x, y, r);
+            grad.addColorStop(0, 'rgba(220,252,255,0.55)');
+            grad.addColorStop(0.35, 'rgba(120,200,255,0.32)');
+            grad.addColorStop(1, 'rgba(90,150,255,0)');
+            g.fillStyle = grad;
+            g.beginPath();
+            g.arc(x, y, r, 0, SS.TAU);
+            g.fill();
+        }
+        g.globalCompositeOperation = 'source-over';
+    },
+
+    /* ---------------- отрисовка ---------------- */
+
+    drawScene(s) {
+        const { ctx, w, h, t } = s;
+
+        ctx.save();
+        if (s.shake > 0.01) {
+            const m = s.shake * s.h * 0.012;
+            ctx.translate((s.random() - 0.5) * m, (s.random() - 0.5) * m);
+        }
+
+        const breathe = 0.5 + 0.5 * Math.sin(t * 0.32);
+
+        /* 1. Фон */
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, '#070d1c');
+        bg.addColorStop(0.45, '#050a16');
+        bg.addColorStop(1, '#02040a');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Свечение за полем — «дыхание» сцены
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, w * 0.5, h * 0.30, w * 0.62, 'rgba(40,110,190,0.55)', 0.10 + breathe * 0.05);
+        SS.glow(ctx, w * 0.20, h * 0.75, w * 0.40, 'rgba(120,70,200,0.45)', 0.05 + breathe * 0.03);
+        ctx.restore();
+
+        /* 2. Поле */
+        this.drawField(s);
+
+        /* 2б. Пыль */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.dust.length; i++) {
+            const d = s.dust[i];
+            const a = d.a * (0.6 + 0.4 * Math.sin(t * 1.3 + d.phase));
+            ctx.fillStyle = 'rgba(160,210,255,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(d.x, d.y, d.r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        /* 3. Кирпичи */
+        this.drawBricks(s);
+
+        /* 4. След + мяч */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(s.trail, 0, 0, s.trail.width, s.trail.height, 0, 0, w, h);
+        ctx.restore();
+
+        this.drawBall(s);
+        this.drawPaddle(s);
+
+        /* 5. Частицы */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.particles.length; i++) {
+            const p = s.particles[i];
+            const a = Math.max(0, p.life / p.max);
+            ctx.fillStyle = SS.hsl(p.hue, 95, 68, a * 0.95);
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r * (0.5 + a * 0.8), 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        /* 6. Вспышка поля при разбитии */
+        if (s.flash > 0.01) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const fg = ctx.createRadialGradient(w * 0.5, h * 0.3, 0, w * 0.5, h * 0.3, w * 0.7);
+            fg.addColorStop(0, 'rgba(140,210,255,' + (s.flash * 0.10).toFixed(3) + ')');
+            fg.addColorStop(1, 'rgba(60,110,200,0)');
+            ctx.fillStyle = fg;
+            ctx.fillRect(0, 0, w, h);
+            ctx.restore();
+        }
+
+        this.drawHud(s);
+        ctx.restore();
+
+        SS.vignette(ctx, w, h, 0.62);
+    },
+
+    drawField(s) {
+        const { ctx } = s;
+        const arenaW = s.arenaR - s.arenaL;
+
+        // Сетка, почти сливающаяся с фоном
+        ctx.save();
+        ctx.strokeStyle = 'rgba(110,170,235,0.055)';
+        ctx.lineWidth = 1;
+        const step = arenaW / s.cols;
+        for (let c = 0; c <= s.cols; c++) {
+            const x = Math.round(s.arenaL + c * step) + 0.5;
+            ctx.beginPath();
+            ctx.moveTo(x, s.arenaT);
+            ctx.lineTo(x, s.paddleY + s.h * 0.04);
+            ctx.stroke();
+        }
+        const vstep = s.h * 0.06;
+        for (let y = s.arenaT; y < s.paddleY; y += vstep) {
+            const yy = Math.round(y) + 0.5;
+            ctx.beginPath();
+            ctx.moveTo(s.arenaL, yy);
+            ctx.lineTo(s.arenaR, yy);
+            ctx.stroke();
+        }
+
+        // Светящиеся направляющие стен
+        ctx.globalCompositeOperation = 'lighter';
+        const pulse = 0.5 + 0.5 * Math.sin(s.t * 0.5);
+        const edge = ctx.createLinearGradient(s.arenaL, 0, s.arenaR, 0);
+        edge.addColorStop(0, 'rgba(90,190,255,' + (0.10 + pulse * 0.06).toFixed(3) + ')');
+        edge.addColorStop(0.5, 'rgba(120,150,255,0.04)');
+        edge.addColorStop(1, 'rgba(160,110,240,' + (0.10 + pulse * 0.06).toFixed(3) + ')');
+        ctx.fillStyle = edge;
+        ctx.fillRect(s.arenaL - 2, s.arenaT - 2, arenaW + 4, 2);
+        ctx.fillRect(s.arenaL - 2, s.arenaT, 2, s.h * 0.79);
+        ctx.fillRect(s.arenaR, s.arenaT, 2, s.h * 0.79);
+        ctx.restore();
+    },
+
+    drawBricks(s) {
+        const { ctx } = s;
+        ctx.save();
+        for (let i = 0; i < s.bricks.length; i++) {
+            const br = s.bricks[i];
+            if (!br.alive) continue;
+
+            const r = Math.min(br.h * 0.3, 6);
+            const grad = ctx.createLinearGradient(br.x, br.y, br.x, br.y + br.h);
+            grad.addColorStop(0, SS.hsl(br.hue, 82, 62));
+            grad.addColorStop(0.55, SS.hsl(br.hue, 78, 48));
+            grad.addColorStop(1, SS.hsl(br.hue - 8, 72, 34));
+
+            ctx.beginPath();
+            this.roundRect(ctx, br.x, br.y, br.w, br.h, r);
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            // Светлая кромка сверху — объём
+            ctx.beginPath();
+            this.roundRect(ctx, br.x + 1, br.y + 1, br.w - 2, br.h * 0.28, r * 0.6);
+            ctx.fillStyle = SS.hsl(br.hue, 95, 82, 0.30);
+            ctx.fill();
+        }
+        ctx.restore();
+
+        // Вспышки на месте разбитых кирпичей
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.hits.length; i++) {
+            const hit = s.hits[i];
+            const a = hit.life * hit.life;
+            const grow = 1 + (1 - hit.life) * 0.5;
+            const cw = hit.w * grow;
+            const ch = hit.h * grow;
+            const g = ctx.createRadialGradient(hit.x, hit.y, 0, hit.x, hit.y, cw * 0.85);
+            g.addColorStop(0, SS.hsl(hit.hue, 100, 90, a * 0.55));
+            g.addColorStop(0.5, SS.hsl(hit.hue, 100, 70, a * 0.20));
+            g.addColorStop(1, SS.hsl(hit.hue, 100, 60, 0));
+            ctx.fillStyle = g;
+            ctx.fillRect(hit.x - cw, hit.y - ch, cw * 2, ch * 2);
+        }
+        ctx.restore();
+    },
+
+    drawBall(s) {
+        const { ctx } = s;
+        const b = s.ball;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Аура
+        const breathe = 0.85 + 0.15 * Math.sin(s.t * 3.1);
+        SS.glow(ctx, b.x, b.y, s.ballR * 5.5, 'rgba(130,215,255,0.8)', 0.30 * breathe);
+
+        // Ядро
+        const core = ctx.createRadialGradient(b.x - s.ballR * 0.3, b.y - s.ballR * 0.3, 0, b.x, b.y, s.ballR);
+        core.addColorStop(0, '#ffffff');
+        core.addColorStop(0.55, '#cdefff');
+        core.addColorStop(1, '#7cc4f5');
+        ctx.fillStyle = core;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, s.ballR, 0, SS.TAU);
+        ctx.fill();
+        ctx.restore();
+    },
+
+    drawPaddle(s) {
+        const { ctx } = s;
+        const x = s.paddleX - s.paddleW * 0.5;
+        const y = s.paddleY;
+        const pw = s.paddleW;
+        const ph = s.paddleH;
+        const hot = Math.min(1, Math.abs(s.ball.x - s.paddleX) < pw ? 1.6 : 0);
+        const pulse = 0.6 + 0.4 * Math.sin(s.t * 2.4);
+
+        ctx.save();
+        // Мягкий свет под платформой
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, s.paddleX, y + ph * 0.5, pw * 0.85, 'rgba(90,190,255,0.7)', 0.20 + pulse * 0.08);
+        SS.glow(ctx, s.paddleX, y + ph * 0.5, pw * 0.35, 'rgba(190,240,255,0.7)', 0.18 + hot * 0.10);
+
+        // Тело
+        const g = ctx.createLinearGradient(x, y, x, y + ph);
+        g.addColorStop(0, '#e8fbff');
+        g.addColorStop(0.45, '#7fd4ff');
+        g.addColorStop(1, '#2c7fc4');
+        ctx.beginPath();
+        this.roundRect(ctx, x, y, pw, ph, ph * 0.5);
+        ctx.fillStyle = g;
+        ctx.fill();
+
+        // Тонкая светящаяся полоса по центру
+        ctx.globalAlpha = 0.8;
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.fillRect(x + pw * 0.18, y + ph * 0.30, pw * 0.64, Math.max(1, ph * 0.16));
+        ctx.restore();
+    },
+
+    drawHud(s) {
+        const { ctx, w } = s;
+        ctx.save();
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = '600 ' + Math.round(s.h * 0.026) + 'px ui-monospace, "Courier New", monospace';
+        ctx.fillStyle = 'rgba(190,225,255,0.62)';
+        ctx.fillText(String(s.score).padStart(5, '0'), Math.round(w * 0.055), Math.round(s.h * 0.022));
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = 'rgba(150,190,235,0.34)';
+        ctx.font = '500 ' + Math.round(s.h * 0.017) + 'px ui-monospace, "Courier New", monospace';
+        ctx.fillText('BRICKS ' + s.bricksLeft, Math.round(w - w * 0.055), Math.round(s.h * 0.028));
+        ctx.restore();
+    },
+
+    roundRect(ctx, x, y, w, h, r) {
+        const rr = Math.min(r, w * 0.5, h * 0.5);
+        ctx.moveTo(x + rr, y);
+        ctx.lineTo(x + w - rr, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+        ctx.lineTo(x + w, y + h - rr);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+        ctx.lineTo(x + rr, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+        ctx.lineTo(x, y + rr);
+        ctx.quadraticCurveTo(x, y, x + rr, y);
+    }
+});

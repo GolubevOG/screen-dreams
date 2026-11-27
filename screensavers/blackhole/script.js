@@ -1,0 +1,376 @@
+/* Black Hole — чёрная дыра с аккреционным диском.
+ *
+ * Главный приём: диск рисуется в полярных координатах напрямую на холсте.
+ * Спиральные волокна вещества — это ломаные, идущие от внутренней кромки
+ * к внешней с закруткой и доплеровским усилением на ближней стороне
+ * (левая половина диска летит на нас — она ярче и голубее, правая уходит
+ * в красное). Излучение за горизонтом линзируется: над и под тенью
+ * появляются дуги «второго изображения» диска.
+ *
+ * Слои (сзади вперёд):
+ *   1. глубокий фон с холодной туманностью и звёздами
+ *   2. дальняя половина диска (за тенью)
+ *   3. фотонное кольцо + тень горизонта
+ *   4. ближняя половина диска с яркостью и закруткой
+ *   5. линзированные дуги над и под тенью
+ *   6. свечение короны и виньетка
+ */
+SS.start({
+    title: 'Black Hole',
+
+    init(s) {
+        s.rng = SS.rng(31337);
+
+        s.low = document.createElement('canvas');
+        s.low.width = Math.max(2, Math.round(s.w / 2));
+        s.low.height = Math.max(2, Math.round(s.h / 2));
+        s.lowCtx = s.low.getContext('2d');
+
+        s.cx = s.w * 0.5;
+        s.cy = s.h * 0.5;
+        s.R = Math.min(s.w, s.h) * 0.125;       // радиус горизонта событий
+        s.diskIn = s.R * 1.42;                   // внутренняя кромка диска
+        s.diskOut = Math.min(s.w, s.h) * 0.70;   // внешняя кромка
+        s.tilt = 0.30;                           // наклон диска: сплюснутость эллипса
+
+        // Волокна диска. Каждое — свой радиус старта, шаг закрутки и яркость.
+        s.filaments = [];
+        for (let i = 0; i < 420; i++) {
+            const u = Math.pow(s.rng(), 0.55);   // гуще у внутренней кромки
+            s.filaments.push({
+                r0: s.diskIn + (s.diskOut - s.diskIn) * u,
+                span: 0.8 + s.rng() * 3.6,
+                thick: 0.6 + s.rng() * 2.6,
+                bright: 0.35 + s.rng() * 0.85,
+                phase: s.rng() * SS.TAU,
+                heat: s.rng()
+            });
+        }
+
+        // Мелкая пыль в диске — точки, чтобы вещество не выглядело линиями
+        s.grains = [];
+        for (let i = 0; i < 1400; i++) {
+            const u = Math.pow(s.rng(), 0.55);
+            s.grains.push({
+                r: s.diskIn + (s.diskOut - s.diskIn) * u,
+                a: s.rng() * SS.TAU,
+                omega: 0.55 / Math.pow(u + 0.25, 1.4), // кеплеровское вращение
+                size: 0.4 + s.rng() * 1.5,
+                heat: s.rng()
+            });
+        }
+
+        s.stars = [];
+        const n = Math.round((s.w * s.h) / 2600);
+        for (let i = 0; i < n; i++) {
+            s.stars.push({
+                x: s.rng() * s.w,
+                y: s.rng() * s.h,
+                r: 0.3 + s.rng() * 1.4,
+                phase: s.rng() * SS.TAU,
+                sp: 0.3 + s.rng() * 1.2,
+                warm: s.rng() > 0.85
+            });
+        }
+    },
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+        const breathe = 0.5 + 0.5 * Math.sin(t * 0.24);
+        const zoom = 1 + 0.045 * Math.sin(t * 0.21);   // дыхание сцены
+
+        ctx.save();
+        ctx.translate(s.cx, s.cy);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-s.cx, -s.cy);
+
+        this.drawSpace(s, breathe);
+        this.drawHalo(s, breathe);
+        this.buildDisk(s, breathe, false);
+        this.compositeDisk(s, 0.75);
+        this.drawShadow(s, breathe);
+        this.buildDisk(s, breathe, true);
+        this.compositeDisk(s, 1);
+        this.drawShadowCore(s);
+        this.drawNearArc(s, breathe);
+        this.drawLens(s, breathe);
+        this.drawStarsFront(s);
+
+        ctx.restore();
+        SS.vignette(ctx, w, h, 0.9);
+    },
+
+    drawSpace(s, breathe) {
+        const { ctx, w, h } = s;
+        const bg = ctx.createRadialGradient(s.cx, s.cy, 0, s.cx, s.cy, Math.hypot(w, h) * 0.62);
+        bg.addColorStop(0, '#0a0a12');
+        bg.addColorStop(0.42, '#070710');
+        bg.addColorStop(1, '#020206');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, w * 0.18, h * 0.20, Math.max(w, h) * 0.42, 'rgba(60,52,120,0.5)', 0.16 + breathe * 0.05);
+        SS.glow(ctx, w * 0.86, h * 0.78, Math.max(w, h) * 0.40, 'rgba(96,44,60,0.5)', 0.13 + breathe * 0.04);
+        ctx.restore();
+    },
+
+    drawStarsFront(s) {
+        const { ctx, t } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.stars.length; i++) {
+            const st = s.stars[i];
+            const tw = 0.4 + 0.6 * Math.sin(t * st.sp + st.phase);
+            const a = tw * 0.55;
+            if (a < 0.03) continue;
+            ctx.fillStyle = st.warm
+                ? 'rgba(255,226,200,' + a.toFixed(3) + ')'
+                : 'rgba(200,216,255,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(st.x, st.y, st.r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    /** Готовит offscreen-слой диска: nearHalf === false — дальняя половина, true — ближняя. */
+    buildDisk(s, breathe, nearHalf) {
+        const { lowCtx, w } = s;
+        const sc = s.low.width / w;
+        const t = s.t;
+
+        lowCtx.setTransform(1, 0, 0, 1, 0, 0);
+        lowCtx.clearRect(0, 0, s.low.width, s.low.height);
+        lowCtx.save();
+        lowCtx.scale(sc, sc);
+
+        // Обрезаем слой половиной диска: дальняя — верх, ближняя — низ.
+        // Так каждая половина рисуется независимо, без ветвлений в цикле.
+        lowCtx.beginPath();
+        if (nearHalf) lowCtx.rect(0, s.cy, w, s.h - s.cy);
+        else lowCtx.rect(0, 0, w, s.cy);
+        lowCtx.clip();
+
+        lowCtx.globalCompositeOperation = 'lighter';
+        lowCtx.lineCap = 'round';
+
+        const cx = s.cx;
+        const cy = s.cy;
+        const tilt = s.tilt;
+
+        for (let i = 0; i < s.filaments.length; i++) {
+            const f = s.filaments[i];
+            const u = (f.r0 - s.diskIn) / (s.diskOut - s.diskIn);
+            const omega = 0.30 / Math.pow(u + 0.16, 1.3);
+            const a0 = f.phase + t * omega;
+            const steps = 14;
+
+            lowCtx.beginPath();
+            for (let p = 0; p <= steps; p++) {
+                const q = p / steps;
+                const a = a0 + q * f.span;
+                const r = f.r0 * (1 + q * 0.10);
+                const x = cx + Math.cos(a) * r;
+                const y = cy + Math.sin(a) * r * tilt;
+                if (p === 0) lowCtx.moveTo(x, y);
+                else lowCtx.lineTo(x, y);
+            }
+
+            const heat = 1 - u * 0.85;              // внутренний край горячее
+            // Щели плотности: волокна группируются в кольца разной яркости
+            const band = 0.55 + 0.45 * Math.sin(u * 26 + f.phase * 0.35);
+            const dop = nearHalf ? 1 : 0.5;         // доплер: ближняя сторона ярче
+            // Доплеровский сдвиг: ближняя сторона уходит в белый и голубой,
+            // дальняя — в тёмно-красный. Отсюда весь цветовой диапазон диска.
+            const hue = nearHalf ? 26 - heat * 10 : 8 + heat * 6;
+            const sat = nearHalf ? 96 - heat * 34 : 96 - heat * 18;
+            const lit = nearHalf ? 52 + heat * 36 : 34 + heat * 26;
+            const alpha = (0.075 + heat * 0.20) * f.bright * band * dop * (0.7 + breathe * 0.5);
+            lowCtx.strokeStyle = SS.hsl(hue, sat, lit, Math.min(1, alpha));
+            lowCtx.lineWidth = f.thick * (0.8 + heat * 2.2);
+            lowCtx.stroke();
+        }
+
+        // Пыль
+        for (let i = 0; i < s.grains.length; i++) {
+            const g = s.grains[i];
+            const a = g.a + t * g.omega;
+            const x = cx + Math.cos(a) * g.r;
+            const y = cy + Math.sin(a) * g.r * tilt;
+            const u = (g.r - s.diskIn) / (s.diskOut - s.diskIn);
+            const dop = nearHalf ? 1 : 0.45;
+            const a2 = Math.min(1, (0.30 * (1 - u * 0.8) + 0.03) * dop * (0.7 + breathe * 0.5));
+            lowCtx.fillStyle = g.heat > 0.6
+                ? 'rgba(255,228,182,' + a2.toFixed(3) + ')'
+                : 'rgba(255,148,88,' + a2.toFixed(3) + ')';
+            lowCtx.beginPath();
+            lowCtx.arc(x, y, g.size * (0.6 + (1 - u) * 1.2), 0, SS.TAU);
+            lowCtx.fill();
+        }
+
+        lowCtx.restore();
+    },
+
+    compositeDisk(s, strength) {
+        const { ctx, w, h } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.filter = 'blur(' + Math.round(14 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.72 * strength;
+        ctx.drawImage(s.low, 0, 0, s.low.width, s.low.height, 0, 0, w, h);
+        ctx.filter = 'blur(' + Math.round(3.5 * s.quality) + 'px)';
+        ctx.globalAlpha = 0.55 * strength;
+        ctx.drawImage(s.low, 0, 0, s.low.width, s.low.height, 0, 0, w, h);
+        ctx.filter = 'none';
+        ctx.globalAlpha = 1;
+        ctx.restore();
+    },
+
+    /** Тень горизонта: чёрный диск, чуть сплющенный, с резкой границей. */
+    drawShadow(s, breathe) {
+        const { ctx } = s;
+        const R = s.R;
+        const pulse = 1 + 0.012 * Math.sin(s.t * 0.5);
+
+        // Сама тень
+        ctx.beginPath();
+        ctx.ellipse(s.cx, s.cy, R * pulse, R * 0.93 * pulse, 0, 0, SS.TAU);
+        ctx.fillStyle = '#000000';
+        ctx.fill();
+
+        // Фотонное кольцо — тонкий горячий обод по границе тени
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.beginPath();
+        ctx.ellipse(s.cx, s.cy, R * 1.02, R * 0.95, 0, 0, SS.TAU);
+        ctx.strokeStyle = 'rgba(255,226,182,' + (0.62 + breathe * 0.2).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1.2, R * 0.028);
+        ctx.stroke();
+
+        // Внешний ореол кольца — узкий и тёплый, не серый
+        ctx.beginPath();
+        ctx.ellipse(s.cx, s.cy, R * 1.055, R * 0.983, 0, 0, SS.TAU);
+        ctx.strokeStyle = 'rgba(255,168,92,' + (0.20 + breathe * 0.10).toFixed(3) + ')';
+        ctx.lineWidth = Math.max(1.6, R * 0.055);
+        ctx.stroke();
+        ctx.restore();
+    },
+
+    /** Возвращает непрозрачную черноту в тени: блюр диска её слегка подсвечивал. */
+    drawShadowCore(s) {
+        const { ctx } = s;
+        const R = s.R;
+        const g = ctx.createRadialGradient(s.cx, s.cy, 0, s.cx, s.cy, R * 0.96);
+        g.addColorStop(0, '#000000');
+        g.addColorStop(0.72, '#000000');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(s.cx, s.cy, R * 0.94, R * 0.88, 0, 0, SS.TAU);
+        ctx.clip();
+        ctx.fillStyle = g;
+        ctx.fillRect(s.cx - R, s.cy - R, R * 2, R * 2);
+        ctx.restore();
+    },
+
+    /** Ближняя часть диска, проходящая перед горизонтом: яркая дуга по нижней кромке. */
+    drawNearArc(s, breathe) {
+        const { ctx } = s;
+        const R = s.R;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (let k = 0; k < 4; k++) {
+            const rx = R * (1.015 + k * 0.055);
+            const ry = R * (0.945 + k * 0.05);
+            const alpha = (0.40 - k * 0.09) * (0.65 + breathe * 0.55);
+            ctx.beginPath();
+            for (let p = 0; p <= 24; p++) {
+                const a = 0.16 + (p / 24) * (Math.PI - 0.32);
+                const x = s.cx + Math.cos(a) * rx;
+                const y = s.cy + Math.sin(a) * ry;
+                if (p === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.strokeStyle = SS.hsl(32 + k * 4, 96, 64 - k * 4, alpha);
+            ctx.lineWidth = Math.max(1.2, R * (0.05 - k * 0.009));
+            ctx.stroke();
+        }
+        ctx.restore();
+    },
+
+    /** Линзированные дуги: свет диска, обогнувший тень сверху и снизу. */
+    drawLens(s, breathe) {
+        const { ctx } = s;
+        const R = s.R;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+
+        // Верхняя группа — главное «второе изображение» диска над тенью
+        for (let k = 0; k < 5; k++) {
+            const rx = R * (1.03 + k * 0.075);
+            const ry = R * (0.96 + k * 0.065);
+            const spread = 1.30 - k * 0.05;
+            const alpha = (0.30 - k * 0.055) * (0.6 + breathe * 0.6);
+            ctx.beginPath();
+            for (let p = 0; p <= 30; p++) {
+                const u = p / 30;
+                const a = -Math.PI * 0.5 - spread + u * spread * 2;
+                const x = s.cx + Math.cos(a) * rx;
+                const y = s.cy + Math.sin(a) * ry;
+                if (p === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.strokeStyle = SS.hsl(36 + k * 4, 98, 66 - k * 5, alpha);
+            ctx.lineWidth = Math.max(1, R * (0.030 - k * 0.005));
+            ctx.stroke();
+        }
+
+        // Нижняя дуга — слабая, свет уходит за горизонт
+        for (let k = 0; k < 2; k++) {
+            const rx = R * (1.02 + k * 0.08);
+            const ry = R * (0.95 + k * 0.07);
+            const spread = 0.92 - k * 0.12;
+            ctx.beginPath();
+            for (let p = 0; p <= 20; p++) {
+                const u = p / 20;
+                const a = Math.PI * 0.5 - spread + u * spread * 2;
+                const x = s.cx + Math.cos(a) * rx;
+                const y = s.cy + Math.sin(a) * ry;
+                if (p === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.strokeStyle = SS.hsl(28, 96, 58, (0.16 - k * 0.05) * (0.6 + breathe * 0.6));
+            ctx.lineWidth = Math.max(1, R * 0.028);
+            ctx.stroke();
+        }
+        ctx.restore();
+    },
+
+    /** Гало вокруг диска — рисуется до тени, чтобы её не подсвечивать. */
+    drawHalo(s, breathe) {
+        const { ctx } = s;
+        const R = s.R;
+        const pulse = 0.9 + 0.1 * Math.sin(s.t * 0.42);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, s.cx, s.cy - R * 0.05, R * 5.4, 'rgba(255,120,50,0.5)', 0.14 * pulse * (0.7 + breathe * 0.5));
+        SS.glow(ctx, s.cx, s.cy, R * 3.0, 'rgba(255,172,104,0.5)', 0.10 * pulse * (0.7 + breathe * 0.5));
+        ctx.restore();
+    },
+
+    drawGlow(s, breathe) {
+        const { ctx } = s;
+        const R = s.R;
+        const pulse = 0.9 + 0.1 * Math.sin(s.t * 0.42);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, s.cx, s.cy, R * 5.2, 'rgba(255,124,52,0.5)', 0.16 * pulse * (0.7 + breathe * 0.5));
+        SS.glow(ctx, s.cx, s.cy, R * 2.6, 'rgba(255,178,108,0.5)', 0.14 * pulse * (0.7 + breathe * 0.5));
+        ctx.restore();
+    }
+});

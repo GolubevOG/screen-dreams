@@ -1,128 +1,421 @@
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+/* Game of Life — клеточный автомат Конвея.
+ *
+ * Правило Конвея невероятно простое: у живой клетки с двумя или тремя
+ * соседями жизнь продолжается, у мёртвой с тремя — рождается. Всё.
+ * Из этого правила вырастают глайдеры, осцилляторы, пушки и целые
+ * самоподдерживающиеся конструкции. Поэтому сцена не «случайные
+ * пиксели», а поселение: в поле высажены известные фигуры —
+ * пульсары, R-пентомино, жёлудь и пушка Госпера, которая бесконечно
+ * печатает глайдеры. Плюс немного случайной затравки, чтобы между
+ * ними жило что-то неожиданное.
+ *
+ * Цвет — это Возраст. Клетка рождается почти белой с жёлтым
+ * отливом, взрослеет в зелёный, старится в холодный сине-зелёный.
+ * Так видно, где кипит жизнь, а где структура застыла.
+ *
+ * Смерть оставляет след: отдельный массив затухания хранит, чем было
+ * занято место. Умершие клетки гаснут несколько секунд, и поле
+ * превращается в фосфорный экран осциллографа, а не в чистую доску.
+ */
+SS.start({
+    title: 'Game of Life',
 
-const CELL = 8;
-const STEP_FRAMES = 7;
+    init(s) {
+        s.random = SS.rng(31337);
+        s.acc = 0;
+        s.generation = 0;
+        this.build(s);
+    },
 
-let cols, rows, grid, next, age;
-let frame = 0;
-let generation = 0;
+    /** Поле и затравка. Пересобирается при изменении размера окна. */
+    build(s) {
+        const { w, h } = s;
 
-function resize() {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-    initGrid();
-}
-window.addEventListener('resize', resize);
-resize();
+        /* Клетка примерно от 10 до 14 px: мельче — каша, крупнее — пусто */
+        s.cell = Math.max(7, Math.round(Math.min(w, h) / 62));
+        s.cols = Math.max(8, Math.floor(w / s.cell));
+        s.rows = Math.max(8, Math.floor(h / s.cell));
 
-function initGrid() {
-    cols = Math.max(1, Math.floor(canvas.width / CELL));
-    rows = Math.max(1, Math.floor(canvas.height / CELL));
-    grid = new Uint8Array(cols * rows);
-    next = new Uint8Array(cols * rows);
-    age = new Uint8Array(cols * rows);
+        /* Смещение: нецентрованный в пикселях сетки остаток отдаём
+         * полям, а не прижимаем к левому краю */
+        s.ox = (w - s.cols * s.cell) * 0.5;
+        s.oy = (h - s.rows * s.cell) * 0.5;
 
-    for (let i = 0; i < grid.length; i++) {
-        if (Math.random() < 0.14) {
-            grid[i] = 1;
-            age[i] = 1;
-        }
-    }
-    generation = 0;
-}
+        const n = s.cols * s.rows;
+        s.grid = new Uint8Array(n);
+        s.next = new Uint8Array(n);
+        s.age = new Uint16Array(n);
+        /* След смерти: 1 — только что умерла, гаснет к нулю */
+        s.decay = new Float32Array(n);
 
-function countNeighbors(x, y) {
-    let n = 0;
-    for (let dy = -1; dy <= 1; dy++) {
-        const yy = (y + dy + rows) % rows;
-        const rowOff = yy * cols;
-        for (let dx = -1; dx <= 1; dx++) {
-            if (dx === 0 && dy === 0) continue;
-            const xx = (x + dx + cols) % cols;
-            n += grid[rowOff + xx];
-        }
-    }
-    return n;
-}
-
-function step() {
-    for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < cols; x++) {
-            const idx = y * cols + x;
-            const alive = grid[idx];
-            const n = countNeighbors(x, y);
-
-            next[idx] = alive ? (n === 2 || n === 3 ? 1 : 0) : (n === 3 ? 1 : 0);
-
-            if (next[idx]) {
-                age[idx] = alive ? Math.min(250, age[idx] + 1) : 1;
-            } else {
-                age[idx] = 0;
+        /* Штамм: у каждой области поля свой оттенок. Плавный шум, а не
+         * случайность — поэтому соседние колонии одного штамма, и на
+         * экране видны цветовые пятна, а не рябь из пикселей. */
+        const noise = SS.makeNoise(6161);
+        s.strain = new Uint8Array(n);
+        for (let y = 0; y < s.rows; y++) {
+            for (let x = 0; x < s.cols; x++) {
+                const v = noise(x * 0.055, y * 0.075);
+                s.strain[y * s.cols + x] = Math.min(4, Math.floor(v * 5.2));
             }
         }
-    }
 
-    const tmp = grid;
-    grid = next;
-    next = tmp;
-    generation++;
-}
+        const r = s.random;
 
-function cellColor(a) {
-    if (a <= 1) return 'rgb(190, 255, 170)';
-    const k = Math.min(60, a) / 60;
-    const r = Math.round(190 - 150 * k);
-    const g = Math.round(255 - 40 * k);
-    const b = Math.round(170 + 70 * k);
-    return `rgb(${r}, ${g}, ${b})`;
-}
+        /* Известные фигуры — они и создают читаемую жизнь */
+        const pulsar = [
+            '..OOO...OOO..',
+            '.............',
+            'O....O.O....O',
+            'O....O.O....O',
+            'O....O.O....O',
+            '..OOO...OOO..',
+            '.............',
+            '..OOO...OOO..',
+            'O....O.O....O',
+            'O....O.O....O',
+            'O....O.O....O',
+            '.............',
+            '..OOO...OOO..'
+        ];
+        const pentomino = ['.OO', 'OO.', '.O.'];
+        const acorn = ['.O.....', '...O...', 'OO..OOO'];
+        /* Пушка Госпера: 36×9, печатает глайдер раз в 30 поколений */
+        const gun = [
+            '........................O...........',
+            '......................O.O...........',
+            '............OO......OO............OO',
+            '...........O...O....OO............OO',
+            'OO........O.....O...OO..............',
+            'OO........O...O.OO....O.O...........',
+            '..........O.....O.......O...........',
+            '...........O...O....................',
+            '............OO......................'
+        ];
 
-function draw() {
-    ctx.fillStyle = '#04120a';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const stamp = (pattern, cx, cy) => {
+            for (let y = 0; y < pattern.length; y++) {
+                for (let x = 0; x < pattern[y].length; x++) {
+                    if (pattern[y][x] !== 'O') continue;
+                    /* Тор: поле замкнуто по краям, поэтому глайдеры,
+                     * ушедшие за границу, возвращаются с другой стороны */
+                    const gx = (cx + x) % s.cols;
+                    const gy = (cy + y) % s.rows;
+                    const idx = gy * s.cols + gx;
+                    s.grid[idx] = 1;
+                    s.age[idx] = 1;
+                }
+            }
+        };
 
-    frame++;
-    if (frame % STEP_FRAMES === 0) {
-        step();
-    }
+        stamp(gun, Math.round(s.cols * 0.05), Math.round(s.rows * 0.10));
+        stamp(pulsar, Math.round(s.cols * 0.62), Math.round(s.rows * 0.16));
+        stamp(pulsar, Math.round(s.cols * 0.24), Math.round(s.rows * 0.66));
+        stamp(pentomino, Math.round(s.cols * 0.80), Math.round(s.rows * 0.70));
+        stamp(acorn, Math.round(s.cols * 0.46), Math.round(s.rows * 0.44));
 
-    for (let y = 0; y < rows; y++) {
-        const py = y * CELL;
-        for (let x = 0; x < cols; x++) {
-            const idx = y * cols + x;
-            if (grid[idx]) {
-                ctx.fillStyle = cellColor(age[idx]);
-                ctx.fillRect(x * CELL, py, CELL - 1, CELL - 1);
+        /* Неподвижные фигуры — постоянные цветные якоря композиции.
+         * Блок и пчелиные соты не меняются никогда, поэтому поле
+         * не может вымереть до пустоты: в кадре всегда есть жизнь. */
+        const block = ['OO', 'OO'];
+        const beehive = ['.OO.', 'O..O', '.OO.'];
+        const loaf = ['.OO.', 'O..O', '.O.O', '..O.'];
+        const anchors = [
+            [Math.round(s.cols * 0.13), Math.round(s.rows * 0.40), block],
+            [Math.round(s.cols * 0.35), Math.round(s.rows * 0.22), beehive],
+            [Math.round(s.cols * 0.55), Math.round(s.rows * 0.78), loaf],
+            [Math.round(s.cols * 0.72), Math.round(s.rows * 0.44), block],
+            [Math.round(s.cols * 0.90), Math.round(s.rows * 0.26), beehive],
+            [Math.round(s.cols * 0.08), Math.round(s.rows * 0.86), loaf],
+            [Math.round(s.cols * 0.44), Math.round(s.rows * 0.60), block],
+            [Math.round(s.cols * 0.62), Math.round(s.rows * 0.92), block],
+            [Math.round(s.cols * 0.28), Math.round(s.rows * 0.94), beehive]
+        ];
+        for (let i = 0; i < anchors.length; i++) {
+            stamp(anchors[i][2], anchors[i][0], anchors[i][1]);
+        }
+
+        /* Случайная затравка: редкие одиночки и двойки.
+         * Плотный «суп» вымирает за десять поколений и оставляет
+         * пустой экран, поэтому его здесь нет. */
+        const sprinkle = Math.floor(s.cols * s.rows * 0.030);
+        for (let i = 0; i < sprinkle; i++) {
+            const idx = Math.floor(r() * n);
+            s.grid[idx] = 1;
+            s.age[idx] = 1;
+            /* Часто ставим пару — двойка живёт дольше одиночки */
+            if (r() < 0.5 && idx + 1 < n) {
+                s.grid[idx + 1] = 1;
+                s.age[idx + 1] = 1;
             }
         }
-    }
+    },
 
-    ctx.font = '14px monospace';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'bottom';
-    ctx.fillStyle = 'rgba(160, 255, 180, 0.35)';
-    ctx.fillText('поколение: ' + generation, 16, canvas.height - 14);
+    /** Одно поколение. Тор по краям: поле без стен. */
+    step(s) {
+        const { cols, rows, grid, next, age, decay } = s;
+        const n = cols * rows;
 
-    requestAnimationFrame(draw);
-}
+        for (let y = 0; y < rows; y++) {
+            const up = ((y - 1 + rows) % rows) * cols;
+            const dn = ((y + 1) % rows) * cols;
+            const cur = y * cols;
 
-requestAnimationFrame(draw);
+            for (let x = 0; x < cols; x++) {
+                const lf = (x - 1 + cols) % cols;
+                const rt = (x + 1) % cols;
 
-function toggleFullscreen() {
-    if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen();
-    } else {
-        document.exitFullscreen();
-    }
-}
+                /* Соседи берутся по строкам: три обращения к памяти
+                 * вместо девяти — для 15 тысяч клеток это существенно */
+                const nb = grid[up + lf] + grid[up + x] + grid[up + rt]
+                    + grid[cur + lf] + grid[cur + rt]
+                    + grid[dn + lf] + grid[dn + x] + grid[dn + rt];
 
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        if (document.fullscreenElement) {
-            document.exitFullscreen();
-        } else {
-            window.location.href = '../../index.html';
+                const idx = cur + x;
+                const alive = grid[idx];
+
+                /* Правило Конвея: B3/S23 */
+                const lives = alive ? (nb === 2 || nb === 3 ? 1 : 0) : (nb === 3 ? 1 : 0);
+                next[idx] = lives;
+
+                if (lives) {
+                    /* Возраст растёт, но с потолком: старые клетки
+                     * должны оставаться различимыми, а не выцветать */
+                    age[idx] = alive ? Math.min(600, age[idx] + 1) : 1;
+                } else {
+                    if (alive) decay[idx] = 1;
+                    age[idx] = 0;
+                }
+            }
         }
+
+        /* Двойная буферизация: следующий кадр читает только что
+         * посчитанное поле, а старое уходит под запись */
+        s.grid = next;
+        s.next = grid;
+        s.generation++;
+    },
+
+    frame(s) {
+        const { ctx, w, h, t, dt } = s;
+
+        /* --- Фон: тёмная зелёно-синяя бездна --- */
+        const bg = ctx.createRadialGradient(
+            w * 0.5, h * 0.35, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.85
+        );
+        bg.addColorStop(0, '#0a1a18');
+        bg.addColorStop(0.45, '#06100f');
+        bg.addColorStop(1, '#010405');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        /* --- Пятна света в толще: два медленных сгустка разных
+         * оттенков. Плоский фон выдаёт «пустой экран», а неровный
+         * читается как подсвеченная питательная среда. --- */
+        const t2 = t * 0.06;
+        SS.glow(ctx, w * (0.30 + Math.sin(t2) * 0.10),
+            h * (0.38 + Math.cos(t2 * 1.3) * 0.10),
+            Math.max(w, h) * 0.42, 'rgba(40,120,110,0.9)', 0.16);
+        SS.glow(ctx, w * (0.72 + Math.cos(t2 * 0.8) * 0.08),
+            h * (0.62 + Math.sin(t2 * 1.1) * 0.12),
+            Math.max(w, h) * 0.36, 'rgba(96,74,40,0.9)', 0.12);
+        SS.glow(ctx, w * 0.5, h * 0.1, Math.max(w, h) * 0.30,
+            'rgba(30,90,120,0.9)', 0.10);
+
+        /* --- Сетка: еле видна, но без неё не читается масштаб --- */
+        ctx.save();
+        ctx.strokeStyle = 'rgba(120,200,180,0.035)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = 0; x <= s.cols; x++) {
+            const px = s.ox + x * s.cell;
+            ctx.moveTo(px, s.oy);
+            ctx.lineTo(px, s.oy + s.rows * s.cell);
+        }
+        for (let y = 0; y <= s.rows; y++) {
+            const py = s.oy + y * s.cell;
+            ctx.moveTo(s.ox, py);
+            ctx.lineTo(s.ox + s.cols * s.cell, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        /* --- Время: одно поколение примерно за 0.1 с.
+         * Привязка к dt, а не к кадрам: на 30 и 120 fps эволюция
+         * идёт одинаково. --- */
+        s.acc += dt;
+        const stepTime = 0.085;
+        let guard = 0;
+        while (s.acc >= stepTime && guard < 3) {
+            this.step(s);
+            s.acc -= stepTime;
+            guard++;
+        }
+
+        /* Затухание следа смерти: экспонента, независимая от fps */
+        const fade = Math.pow(0.20, dt);
+        const n = s.cols * s.rows;
+        for (let i = 0; i < n; i++) {
+            if (s.decay[i] > 0.003) s.decay[i] *= fade;
+            else if (s.decay[i] !== 0) s.decay[i] = 0;
+        }
+
+        this.drawCells(s, t);
+        this.drawMotes(s, t);
+
+        /* --- Подпись поколения: маленькая, в углу, как на приборе --- */
+        ctx.save();
+        ctx.font = '600 13px ui-monospace, monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = 'rgba(150,230,200,0.30)';
+        ctx.fillText('поколение ' + s.generation, s.ox + 2, s.oy + s.rows * s.cell + 26);
+        ctx.restore();
+
+        SS.vignette(ctx, w, h, 0.84);
+    },
+
+    /** Пылинки в среде: медленно всплывают, дают фону объём.
+     *  Это не декор ради декора — плоское поле выглядит как пустой
+     *  лист в клетку, а среда с частицами — как чашка Петри. */
+    drawMotes(s, t) {
+        const { ctx, w, h } = s;
+        if (!s.motes) {
+            const r = s.random;
+            s.motes = [];
+            for (let i = 0; i < 90; i++) {
+                s.motes.push({
+                    x: r(), y: r(),
+                    size: 0.6 + r() * 1.9,
+                    rise: 0.006 + r() * 0.020,
+                    drift: (r() - 0.5) * 0.010,
+                    phase: r() * SS.TAU,
+                    hue: 140 + r() * 80
+                });
+            }
+        }
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.motes.length; i++) {
+            const m = s.motes[i];
+            const y = ((m.y - t * m.rise) % 1 + 1) % 1 * h;
+            const x = ((m.x + t * m.drift) % 1 + 1) % 1 * w
+                + Math.sin(t * 0.5 + m.phase) * 10;
+            const a = 0.06 + 0.14 * (0.5 + 0.5 * Math.sin(t * 0.9 + m.phase));
+            ctx.fillStyle = SS.hsl(m.hue, 60, 62, a);
+            ctx.beginPath();
+            ctx.arc(x, y, m.size, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    /** Клетки. Цвет = штамм (свой у области) × возраст (свет).
+     *  Пятнадцать корзин — пятнадцать заливок, а не тысяча. */
+    drawCells(s, t) {
+        const { ctx, cols, rows, grid, age, decay, strain } = s;
+        const cell = s.cell;
+        /* Зазор между клетками: сплошные квадраты сливаются в пятно */
+        const inset = Math.max(1, cell * 0.14);
+        const size = cell - inset;
+
+        /* Штаммы: пять устойчивых оттенков в одной гамме —
+         * золото, лайм, бирюза, индиго, сирень. Это не радуга:
+         * оттенки подобраны близко по светлоте, поэтому экран
+         * не рассыпается на конфетти. */
+        const strains = [
+            { hue: 42, sat: 92, light: 62 },
+            { hue: 76, sat: 78, light: 58 },
+            { hue: 160, sat: 70, light: 52 },
+            { hue: 208, sat: 66, light: 56 },
+            { hue: 268, sat: 56, light: 62 }
+        ];
+        /* Возраст гасит и уплотняет цвет: молодое светится ярче */
+        const ageLight = [1.22, 1.0, 0.86, 0.74, 0.64];
+        const ageAlpha = [0.98, 0.96, 0.93, 0.90, 0.86];
+
+        ctx.save();
+
+        /* --- След: умершие клетки гаснут. Рисуем один раз средним
+         * тоном: разбирать след по штаммам незаметно глазу. --- */
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.beginPath();
+        let anyDecay = false;
+        for (let y = 0; y < rows; y++) {
+            const rowOff = y * cols;
+            const py = s.oy + y * cell;
+            for (let x = 0; x < cols; x++) {
+                const idx = rowOff + x;
+                if (decay[idx] < 0.02 || grid[idx]) continue;
+                ctx.rect(s.ox + x * cell + inset * 0.5,
+                    py + inset * 0.5, size, size);
+                anyDecay = true;
+            }
+        }
+        if (anyDecay) {
+            ctx.fillStyle = 'rgba(80,170,160,0.055)';
+            ctx.fill();
+        }
+
+        /* --- Живые клетки: проход по 25 корзинам --- */
+        for (let st = 0; st < strains.length; st++) {
+            const sc = strains[st];
+            for (let ab = 0; ab < ageLight.length; ab++) {
+                ctx.beginPath();
+                let any = false;
+                for (let y = 0; y < rows; y++) {
+                    const rowOff = y * cols;
+                    const py = s.oy + y * cell;
+                    for (let x = 0; x < cols; x++) {
+                        const idx = rowOff + x;
+                        if (!grid[idx]) continue;
+                        if (strain[idx] !== st) continue;
+                        if (Math.min(4, Math.floor(age[idx] / 26)) !== ab) continue;
+                        ctx.rect(s.ox + x * cell + inset * 0.5,
+                            py + inset * 0.5, size, size);
+                        any = true;
+                    }
+                }
+                if (!any) continue;
+
+                ctx.fillStyle = SS.hsl(sc.hue, sc.sat, sc.light * ageLight[ab], ageAlpha[ab]);
+                ctx.fill();
+
+                /* Ореол у молодых клеток: один аддитивный проход той же
+                 * геометрией — клетки «горят», а не приклеены к фону */
+                if (ab <= 1) {
+                    ctx.save();
+                    ctx.globalCompositeOperation = 'lighter';
+                    ctx.fillStyle = SS.hsl(sc.hue, sc.sat, sc.light, 0.065);
+                    ctx.fill();
+                    ctx.restore();
+                }
+            }
+        }
+
+        /* --- Яркие ядра у новорождённых: точка света внутри клетки --- */
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.beginPath();
+        let core = false;
+        for (let y = 0; y < rows; y++) {
+            const rowOff = y * cols;
+            const py = s.oy + y * cell;
+            for (let x = 0; x < cols; x++) {
+                const idx = rowOff + x;
+                if (!grid[idx] || age[idx] > 10) continue;
+                const cx = s.ox + x * cell + cell * 0.5;
+                const cy = py + cell * 0.5;
+                const rr = cell * 0.26;
+                ctx.moveTo(cx + rr, cy);
+                ctx.arc(cx, cy, rr, 0, SS.TAU);
+                core = true;
+            }
+        }
+        if (core) {
+            ctx.fillStyle = 'rgba(255,252,225,0.30)';
+            ctx.fill();
+        }
+        ctx.restore();
     }
 });

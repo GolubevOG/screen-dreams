@@ -1,0 +1,501 @@
+/* Disco — танцпол под зеркальным шаром.
+ *
+ * Слои: тёмный зал с градиентом и дымкой → дальние прожекторы (конусы света
+ * из-за сцены) → вращающийся диско-шар с гранями и бликами → лучи от шара
+ * веером по залу → танцпол: сетка плиток с перспективой, отражения цвета →
+ * ближние пятна-«зайчики» на полу → искры в воздухе → ритмичные вспышки
+ * барабана → зерно + виньетка.
+ *
+ * Ритм задаёт один общий такт: s.t * BPM. Всё (шары, конусы, вспышки,
+ * плитки танцпола) подчинено одной фазе, поэтому сцена «танцует» синхронно.
+ */
+SS.start({
+    title: 'Disco',
+
+    init(s) {
+        s.random = SS.rng(777001);
+        s.noise = SS.makeNoise(31337);
+
+        s.BPM = 124;
+        s.beat = 60 / s.BPM;
+
+        // Палитра: розовый, лайм, циан, янтарь, фиолет — узкий неоновый набор
+        s.colors = [
+            { h: 322, s: 100, l: 62 },
+            { h: 168, s: 100, l: 58 },
+            { h: 194, s: 100, l: 62 },
+            { h: 48, s: 100, l: 62 },
+            { h: 268, s: 92, l: 64 }
+        ];
+
+        // Прожекторы: углы разброса и цвет
+        s.spots = [];
+        for (let i = 0; i < 7; i++) {
+            s.spots.push({
+                angle: (i / 7 - 0.5) * 1.9 + 0.1,
+                spread: 0.13 + s.random() * 0.11,
+                color: s.colors[i % s.colors.length],
+                phase: s.random() * SS.TAU,
+                speed: 0.5 + s.random() * 0.9,
+                // Смещение по фазе такта — прожекторы «перещёлкиваются» не разом
+                beatOffset: Math.floor(s.random() * 4) * 0.25
+            });
+        }
+
+        // Грани шара: на сфере единичные нормали, рисуем только видимые
+        s.shardCount = s.isPreview ? 320 : 620;
+        s.shards = [];
+        for (let i = 0; i < s.shardCount; i++) {
+            // Равномерно по сфере (алгоритм Фибоначчи)
+            const y = 1 - (i / (s.shardCount - 1)) * 2;
+            const r = Math.sqrt(Math.max(0, 1 - y * y));
+            const phi = i * 2.399963229728653;
+            s.shards.push({
+                x: Math.cos(phi) * r,
+                y: y,
+                z: Math.sin(phi) * r,
+                size: 0.10 + s.random() * 0.16,
+                // Своя фиксированная искра: часть граней горит постоянно
+                spark: s.random()
+            });
+        }
+
+        // Искры в воздухе
+        s.sparks = [];
+        for (let i = 0; i < 150; i++) {
+            s.sparks.push({
+                x: s.random(),
+                y: s.random(),
+                r: 0.5 + s.random() * 1.6,
+                a: 0.15 + s.random() * 0.55,
+                vy: -0.004 - s.random() * 0.020,
+                vx: (s.random() - 0.5) * 0.008,
+                phase: s.random() * SS.TAU,
+                speed: 1.2 + s.random() * 2.6,
+                hue: s.colors[i % s.colors.length].h
+            });
+        }
+
+        // Пятна-зайчики, которые шар раскидывает по залу
+        s.dots = [];
+        for (let i = 0; i < 26; i++) {
+            s.dots.push({
+                ang: s.random() * SS.TAU,
+                dist: 0.25 + s.random() * 0.85,
+                speed: 0.20 + s.random() * 0.55,
+                wobble: s.random() * SS.TAU,
+                wobbleSpeed: 0.4 + s.random() * 1.1,
+                r: 0.014 + s.random() * 0.032,
+                hue: s.colors[i % s.colors.length].h,
+                phase: s.random() * SS.TAU
+            });
+        }
+
+        // Зерно
+        const tile = document.createElement('canvas');
+        tile.width = 128;
+        tile.height = 128;
+        const tc = tile.getContext('2d');
+        const img = tc.createImageData(128, 128);
+        for (let i = 0; i < img.data.length; i += 4) {
+            img.data[i] = 90 + s.random() * 120;
+            img.data[i + 1] = 90 + s.random() * 120;
+            img.data[i + 2] = 90 + s.random() * 120;
+            img.data[i + 3] = 255;
+        }
+        tc.putImageData(img, 0, 0);
+        s.grain = s.ctx.createPattern(tile, 'repeat');
+    },
+
+    frame(s) {
+        // Общий такт: 0 в момент удара, 1 к следующему
+        const beatPhase = (s.t / s.beat) % 1;
+        const kick = Math.pow(1 - beatPhase, 3.2);
+
+        const g = this.geometry(s);
+        this.drawHall(s, kick);
+        this.drawSpots(s, g, kick);
+        this.drawBall(s, g, kick);
+        this.drawBeams(s, g, kick);
+        this.drawFloor(s, g, kick);
+        this.drawDotLights(s, g, kick);
+        this.drawSparks(s);
+        this.drawKickFlash(s, kick);
+        this.drawGrain(s);
+        SS.vignette(s.ctx, s.w, s.h, 0.90);
+    },
+
+    geometry(s) {
+        const { w, h } = s;
+        // Шар «висит» в верхней трети, танцпол — ниже линии горизонта
+        return {
+            cx: w * 0.5,
+            cy: h * 0.30,
+            ballR: Math.min(w * 0.085, h * 0.15),
+            horizon: h * 0.62
+        };
+    },
+
+    drawHall(s, kick) {
+        const { ctx, w, h } = s;
+        const g = this.geometry(s);
+
+        // Зал: холодный свод сверху, почти чёрный низ
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, '#0b0a1a');
+        bg.addColorStop(0.45, '#0a0812');
+        bg.addColorStop(0.62, '#06050c');
+        bg.addColorStop(1, '#030206');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Дымка за шаром — цвет меняется с тактом
+        const hue = s.colors[Math.floor(s.t / s.beat) % s.colors.length].h;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, g.cx, g.cy, Math.min(w, h) * 0.95, SS.hsl(hue, 85, 45, 1), 0.12 + kick * 0.10);
+        SS.glow(ctx, w * 0.12, h * 0.55, Math.min(w, h) * 0.55, 'rgba(40,20,120,1)', 0.14);
+        SS.glow(ctx, w * 0.90, h * 0.48, Math.min(w, h) * 0.55, 'rgba(120,10,80,1)', 0.12);
+        ctx.restore();
+
+        // Сетка стен зала: тонкие вертикали, сходящиеся к шару
+        ctx.save();
+        ctx.strokeStyle = 'rgba(120,150,220,0.045)';
+        ctx.lineWidth = 1;
+        for (let i = -6; i <= 6; i++) {
+            const x = g.cx + i * w * 0.115;
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(g.cx + i * w * 0.032, g.horizon);
+            ctx.stroke();
+        }
+        ctx.restore();
+    },
+
+    /** Конусы прожекторов из-за сцены. */
+    drawSpots(s, g, kick) {
+        const { ctx, w, h } = s;
+        const srcY = -h * 0.06;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let i = 0; i < s.spots.length; i++) {
+            const sp = s.spots[i];
+            // Прожектор качается и подпрыгивает на такт своей доли
+            const sway = Math.sin(s.t * sp.speed + sp.phase) * 0.26;
+            const beat = ((s.t / s.beat) + sp.beatOffset) % 1;
+            const hit = Math.pow(1 - beat, 5);
+            const ang = sp.angle + sway;
+            const brightness = 0.16 + hit * 0.42;
+
+            const srcX = g.cx + Math.sin(sp.angle) * w * 0.10;
+            const len = h * 1.05;
+
+            // Основание конуса на полу
+            const endX = srcX + Math.sin(ang) * len;
+            const endY = srcY + Math.cos(ang) * len;
+            const halfW = Math.tan(sp.spread) * len * 0.5;
+
+            const grad = ctx.createLinearGradient(srcX, srcY, endX, endY);
+            grad.addColorStop(0, SS.hsl(sp.color.h, sp.color.s, sp.color.l, brightness * 0.95));
+            grad.addColorStop(0.5, SS.hsl(sp.color.h, sp.color.s, sp.color.l, brightness * 0.30));
+            grad.addColorStop(1, SS.hsl(sp.color.h, sp.color.s, sp.color.l, 0));
+
+            ctx.beginPath();
+            ctx.moveTo(srcX - halfW * 0.08, srcY);
+            ctx.lineTo(srcX + halfW * 0.08, srcY);
+            ctx.lineTo(endX + halfW, endY);
+            ctx.lineTo(endX - halfW, endY);
+            ctx.closePath();
+            ctx.fillStyle = grad;
+            ctx.fill();
+
+            // Яркое горло прожектора
+            SS.glow(ctx, srcX, srcY + h * 0.02, w * 0.045, SS.hsl(sp.color.h, 100, 70, 1), 0.5 + hit * 0.4);
+        }
+
+        ctx.restore();
+    },
+
+    /** Диско-шар: сфера из граней, вращается, блики вспыхивают. */
+    drawBall(s, g, kick) {
+        const { ctx } = s;
+        const cx = g.cx;
+        const cy = g.cy;
+        const R = g.ballR;
+
+        // Ореол шара
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, cx, cy, R * 4.2, 'rgba(190,220,255,1)', 0.13 + kick * 0.05);
+        SS.glow(ctx, cx, cy, R * 1.7, 'rgba(220,235,255,1)', 0.10);
+        ctx.restore();
+
+        // Тёмная сфера-основа, чтобы грани не «летали в воздухе»
+        const base = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.4, 0, cx, cy, R);
+        base.addColorStop(0, '#2a3448');
+        base.addColorStop(0.55, '#121824');
+        base.addColorStop(1, '#05070c');
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, SS.TAU);
+        ctx.fillStyle = base;
+        ctx.fill();
+
+        // Вращение: наклон оси + повороты
+        const rotY = s.t * 0.55;
+        const rotX = 0.42 + Math.sin(s.t * 0.21) * 0.16;
+        const cY = Math.cos(rotY);
+        const sY = Math.sin(rotY);
+        const cX = Math.cos(rotX);
+        const sX = Math.sin(rotX);
+
+        const beatPos = (s.t / s.beat) % 1;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, SS.TAU);
+        ctx.clip();
+
+        const shards = s.shards;
+        for (let i = 0; i < shards.length; i++) {
+            const sh = shards[i];
+
+            // Поворот вокруг Y, затем вокруг X
+            const x1 = sh.x * cY + sh.z * sY;
+            const z1 = -sh.x * sY + sh.z * cY;
+            const y2 = sh.y * cX - z1 * sX;
+            const z2 = sh.y * sX + z1 * cX;
+
+            // Только передняя полусфера
+            if (z2 < -0.05) continue;
+
+            const px = cx + x1 * R;
+            const py = cy + y2 * R;
+            // Перспектива: ближе к нам — крупнее
+            const persp = 0.72 + z2 * 0.42;
+            const sz = R * sh.size * persp;
+
+            // Освещение: прожектор сверху-слева + вспышка на такт
+            const lambert = Math.max(0, -x1 * 0.55 - y2 * 0.62 + z2 * 0.55);
+            const flick = 0.5 + 0.5 * Math.sin(s.t * 16 + sh.spark * 12);
+            const spark = sh.spark > 0.82 ? Math.pow(flick, 6) : 0;
+            const lit = lambert * 0.55 + spark * 0.9 + kick * 0.28 * sh.spark;
+
+            // Цвет грани: холодный металл, изредка цветной блик
+            const hue = 205 + sh.spark * 90;
+            const light = 42 + lit * 55;
+            ctx.fillStyle = SS.hsl(hue, 22 + spark * 60, Math.min(98, light), 0.30 + lit * 0.62);
+            ctx.fillRect(px - sz * 0.5, py - sz * 0.5, sz, sz);
+
+            // Самые яркие грани дают маленький ореол
+            if (lit > 0.85) {
+                ctx.globalCompositeOperation = 'lighter';
+                SS.glow(ctx, px, py, sz * 2.4, SS.hsl(hue, 80, 78, 1), 0.30 * lit);
+                ctx.globalCompositeOperation = 'source-over';
+            }
+        }
+
+        ctx.restore();
+
+        // Тёмная кромка сферы — объём
+        ctx.beginPath();
+        ctx.arc(cx, cy, R * 0.998, 0, SS.TAU);
+        ctx.strokeStyle = 'rgba(150,180,225,0.20)';
+        ctx.lineWidth = Math.max(1, R * 0.014);
+        ctx.stroke();
+
+        // Подвес
+        ctx.strokeStyle = 'rgba(160,190,230,0.22)';
+        ctx.lineWidth = Math.max(1, R * 0.02);
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - R);
+        ctx.lineTo(cx, 0);
+        ctx.stroke();
+    },
+
+    /** Лучи от шара — короткие световые спицы по залу. */
+    drawBeams(s, g, kick) {
+        const { ctx, w, h } = s;
+        const cx = g.cx;
+        const cy = g.cy;
+        const R = g.ballR;
+        const maxR = Math.hypot(w, h) * 0.62;
+        const count = s.isPreview ? 26 : 44;
+        const spin = s.t * 0.16;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+
+        for (let i = 0; i < count; i++) {
+            const a = spin + (i / count) * SS.TAU;
+            const rise = Math.sin(s.t * 1.6 + i * 0.9) * 0.5 + 0.5;
+            const inner = R * 1.2;
+            const outer = R * (1.8 + rise * 5.2);
+            const hue = s.colors[i % s.colors.length].h;
+            const alpha = (0.045 + rise * 0.055) * (0.75 + kick * 0.5);
+
+            const grad = ctx.createLinearGradient(
+                cx + Math.cos(a) * inner, cy + Math.sin(a) * inner,
+                cx + Math.cos(a) * outer, cy + Math.sin(a) * outer
+            );
+            grad.addColorStop(0, SS.hsl(hue, 100, 72, alpha * 1.6));
+            grad.addColorStop(1, SS.hsl(hue, 100, 60, 0));
+
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = Math.max(1, R * (0.05 + rise * 0.10));
+            ctx.beginPath();
+            ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
+            ctx.lineTo(cx + Math.cos(a) * outer, cy + Math.sin(a) * outer);
+            ctx.stroke();
+        }
+
+        ctx.restore();
+    },
+
+    /** Танцпол: плитки в перспективе, светятся по такту. */
+    drawFloor(s, g, kick) {
+        const { ctx, w, h } = s;
+        const horizon = g.horizon;
+
+        // Основание пола
+        const floorGrad = ctx.createLinearGradient(0, horizon, 0, h);
+        floorGrad.addColorStop(0, '#0a0814');
+        floorGrad.addColorStop(0.4, '#07060f');
+        floorGrad.addColorStop(1, '#040309');
+        ctx.fillStyle = floorGrad;
+        ctx.fillRect(0, horizon, w, h - horizon);
+
+        // Плитки: строки уходят к горизонту, в каждой строке — колонки
+        const cols = 14;
+        const rows = 9;
+        const beatStep = Math.floor(s.t / s.beat);
+        const cx = g.cx;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let r = 0; r < rows; r++) {
+            // Перспективное сжатие: 0 у горизонта, 1 у зрителя
+            const z0 = Math.pow(r / rows, 2.1);
+            const z1 = Math.pow((r + 1) / rows, 2.1);
+            const y0 = horizon + (h - horizon) * z0 * 1.02;
+            const y1 = horizon + (h - horizon) * z1 * 1.02;
+            const halfW0 = w * (0.06 + z0 * 0.78);
+            const halfW1 = w * (0.06 + z1 * 0.78);
+
+            for (let c = 0; c < cols; c++) {
+                const u0 = (c / cols) * 2 - 1;
+                const u1 = ((c + 1) / cols) * 2 - 1;
+
+                // Каждая плитка мигает в своём ритме, синхронном с тактом
+                const seed = (r * 37 + c * 71) % 13;
+                const pulsePhase = ((beatStep + seed) % 6) / 6;
+                const on = pulsePhase < 0.5 ? 1 - pulsePhase * 2 : 0;
+                const glowAmt = on * on * (0.35 + kick * 0.5);
+                if (glowAmt < 0.02) continue;
+
+                const hue = s.colors[(r + c) % s.colors.length].h;
+
+                ctx.beginPath();
+                ctx.moveTo(cx + u0 * halfW0, y0);
+                ctx.lineTo(cx + u1 * halfW0, y0);
+                ctx.lineTo(cx + u1 * halfW1, y1);
+                ctx.lineTo(cx + u0 * halfW1, y1);
+                ctx.closePath();
+                ctx.fillStyle = SS.hsl(hue, 100, 58, glowAmt * 0.42);
+                ctx.fill();
+            }
+        }
+
+        ctx.restore();
+
+        // Отражение шара на полу — вытянутое пятно
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(cx, horizon + (h - horizon) * 0.12);
+        ctx.scale(1, 0.20);
+        const refl = ctx.createRadialGradient(0, 0, 0, 0, 0, w * 0.30);
+        refl.addColorStop(0, 'rgba(170,205,255,0.20)');
+        refl.addColorStop(0.45, 'rgba(110,150,235,0.09)');
+        refl.addColorStop(1, 'rgba(60,80,180,0)');
+        ctx.fillStyle = refl;
+        ctx.beginPath();
+        ctx.arc(0, 0, w * 0.30, 0, SS.TAU);
+        ctx.fill();
+        ctx.restore();
+
+        // Линия горизонта — тонкая цветная полоса
+        ctx.beginPath();
+        ctx.moveTo(0, horizon);
+        ctx.lineTo(w, horizon);
+        ctx.strokeStyle = 'rgba(150,180,255,0.14)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    },
+
+    /** Зайчики от шара по всему залу. */
+    drawDotLights(s, g, kick) {
+        const { ctx, w, h } = s;
+        const cx = g.cx;
+        const cy = g.cy;
+        const maxR = Math.hypot(w, h) * 0.55;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        for (let i = 0; i < s.dots.length; i++) {
+            const d = s.dots[i];
+            const ang = d.ang + s.t * d.speed;
+            const wob = Math.sin(s.t * d.wobbleSpeed + d.wobble) * 0.16;
+            const dist = (d.dist + wob) * maxR;
+            const x = cx + Math.cos(ang) * dist;
+            const y = cy + Math.sin(ang) * dist * 0.72;
+            if (x < -60 || x > w + 60 || y < -60 || y > h + 60) continue;
+
+            const tw = 0.35 + 0.65 * Math.sin(s.t * 2.4 + d.phase);
+            const a = (0.14 + tw * 0.34) * (0.7 + kick * 0.6);
+            SS.glow(ctx, x, y, d.r * Math.min(w, h) * 2.6, SS.hsl(d.hue, 100, 68, 1), a);
+        }
+
+        ctx.restore();
+    },
+
+    drawSparks(s) {
+        const { ctx, w, h, t } = s;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < s.sparks.length; i++) {
+            const sp = s.sparks[i];
+            const x = (((sp.x + sp.vx * t) % 1) + 1) % 1 * w;
+            const y = (((sp.y + sp.vy * t) % 1) + 1) % 1 * h;
+            const tw = 0.3 + 0.7 * Math.sin(t * sp.speed + sp.phase);
+            ctx.beginPath();
+            ctx.arc(x, y, sp.r, 0, SS.TAU);
+            ctx.fillStyle = SS.hsl(sp.hue, 90, 74, sp.a * tw);
+            ctx.fill();
+        }
+        ctx.restore();
+    },
+
+    /** Вспышка на ударе барабана — короткий подъём общей яркости. */
+    drawKickFlash(s, kick) {
+        if (kick < 0.05) return;
+        const ctx = s.ctx;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, s.w * 0.5, s.h * 0.42, Math.min(s.w, s.h) * 0.95, 'rgba(150,180,255,1)', kick * 0.055);
+        ctx.restore();
+    },
+
+    drawGrain(s) {
+        const ctx = s.ctx;
+        ctx.save();
+        ctx.globalCompositeOperation = 'overlay';
+        ctx.globalAlpha = 0.085;
+        ctx.fillStyle = s.grain;
+        ctx.fillRect(0, 0, s.w, s.h);
+        ctx.restore();
+    }
+});
