@@ -113,6 +113,58 @@ SS.start({
         return (wv.baseY + this.surfaceY(wv, x, t) * wv.amp) * s.h;
     },
 
+    /**
+     * Цвет воды на абсолютной высоте y: линейная интерполяция по тем же
+     * стопам, которыми залит весь кадр ниже горизонта.
+     *
+     * Нужен затем, чтобы низ каждой волны можно было закрасить ровно
+     * тем же цветом, что и фон. Тогда граница заливки исчезает, и
+     * волна читается объёмом, а не полосой.
+     */
+    seaColorAt(s, y) {
+        const h = s.h;
+        const p = SS.clamp((y - s.horizon) / Math.max(1, h - s.horizon), 0, 1);
+        const st = s.seaStops;
+        let a = st[0];
+        let b = st[st.length - 1];
+        for (let i = 0; i < st.length - 1; i++) {
+            if (p >= st[i][0] && p <= st[i + 1][0]) {
+                a = st[i];
+                b = st[i + 1];
+                break;
+            }
+        }
+        const f = SS.clamp((p - a[0]) / Math.max(1e-6, b[0] - a[0]), 0, 1);
+        return [
+            a[1][0] + (b[1][0] - a[1][0]) * f,
+            a[1][1] + (b[1][1] - a[1][1]) * f,
+            a[1][2] + (b[1][2] - a[1][2]) * f
+        ];
+    },
+
+    /**
+     * Цвет кромки: тот же цвет воды, но подсвеченный на гребне и
+     * притемнённый в ложбине.
+     *
+     * lit > 0 — склон повёрнут к небу и к солнцу (тёплый свет),
+     * lit < 0 — ложбина в тени (холодная, глубокая).
+     */
+    seaShade(s, y, lit, near) {
+        const c = this.seaColorAt(s, y);
+        /* lit: -1 — склон в тени, +1 — склон повёрнут к небу */
+        const k = 1 + (lit > 0 ? lit * 0.55 : lit * 0.45);
+        let r = c[0] * k;
+        let g = c[1] * k;
+        let b = c[2] * k;
+        if (lit > 0) {
+            r += lit * (26 + near * 74);
+            g += lit * (18 + near * 56);
+            b += lit * (8 + near * 22);
+        }
+        const q = (v) => v < 0 ? 0 : (v > 255 ? 255 : v | 0);
+        return 'rgb(' + q(r) + ',' + q(g) + ',' + q(b) + ')';
+    },
+
     frame(s) {
         const { ctx, w, h, t, dt } = s;
         this.layout(s);
@@ -170,6 +222,19 @@ SS.start({
         sea.addColorStop(0.80, '#131c2c');
         sea.addColorStop(1, '#0e1626');
         s.seaGrad = sea;
+        /* Те же стопы числом: по ним считаем цвет воды в любой точке,
+         * чтобы низ каждой волны закрашивался ровно в цвет фона. */
+        s.seaStops = [
+            [0.000, [208, 154, 114]],
+            [0.022, [156, 116, 104]],
+            [0.055, [107, 86, 104]],
+            [0.110, [65, 66, 96]],
+            [0.200, [44, 56, 84]],
+            [0.380, [31, 43, 66]],
+            [0.600, [24, 34, 52]],
+            [0.800, [19, 28, 44]],
+            [1.000, [14, 22, 38]]
+        ];
         ctx.fillStyle = sea;
         ctx.fillRect(0, s.horizon, w, h - s.horizon);
 
@@ -237,27 +302,28 @@ SS.start({
     },
 
     /**
-     * Волна: свет ложится не линией, а искрами.
+     * Волна: объём через светотень, а не через линию.
      *
-     * На закате вода сверкает точками: каждая микрогрань, повёрнутая
-     * к солнцу, вспыхивает отдельно. Поэтому свет на гребне — набор
-     * коротких мягких бликов в створе солнца, а не полоса.
+     * Море залито единым градиентом по высоте кадра (s.seaGrad), поэтому
+     * швов между волнами нет по построению — цвет зависит только от y.
+     * Форма волны читается затенением: каждая полоска поверхности
+     * закрашивается цветом, посчитанным от высоты гребня в этой точке и
+     * от близости к солнцу. Гребень светлеет и теплеет, ложбина уходит
+     * в холодную тень. Цвет внизу полоски совпадает с фоном на той же
+     * высоте, поэтому её граница не видна.
      *
      * Что не работало раньше и почему:
      *   • обводка по профилю — сплошная светлая нить через кадр;
-     *   • светлая заливка полосы под кромкой — лента вместо воды;
-     *   • деление на корзины по яркости — рваные куски (конфетти).
-     * Точки работают, потому что их плотность и размер меняются вместе
-     * с наклоном поверхности: на плоской верхушке их много, на крутом
-     * склоне нет.
+     *   • заливка полосы под кромкой — лента вместо воды;
+     *   • деление на корзины по яркости — рваные куски (конфетти);
+     *   • отдельные блики-эллипсы — мусор, рассыпанный по воде.
+     * Полоски-квады дают непрерывную поверхность, у которой меняется
+     * яркость, а не появляется контур.
      */
     drawWave(s, i, t, sunX) {
         const { ctx, w, h } = s;
         const wv = s.waves[i];
-        /* Шаг сетки примерно 16 px: на 1280 это 80 узлов. Было 128 —
-         * вместе с четырнадцатью волнами выходило больше трёх тысяч
-         * эллипсов за кадр, а разницы в картинке не видно. */
-        const steps = Math.max(40, Math.round(w / 16));
+        const steps = Math.max(40, Math.round(w / 12));
 
         const px = new Float32Array(steps + 1);
         const py = new Float32Array(steps + 1);
@@ -270,149 +336,77 @@ SS.start({
             py[k] = (wv.baseY + ps[k] * wv.amp) * h;
         }
 
-        /* Створ солнца очень узкий: на закате сверкает только дорожка
-         * под светилом, а вся остальная вода тёмная. Раньше створ был
-         * в четверть ширины кадра, и каждая волна получала длинную
-         * светлую засветку — море распадалось на полосы. */
-        const axis = w * (0.030 + wv.depth * 0.055);
-        const lo = sunX - axis;
-        const hi = sunX + axis;
+        /* Створ солнца: у ближних волн дорожка шире — это перспектива */
+        const axis = w * (0.10 + wv.depth * 0.22);
+        /* Глубина освещённой полоски: у дальних тонкая, у ближних толще */
+        const deep = h * (0.004 + wv.depth * 0.026);
+        /* Тень под гребнем: чем ближе волна, тем она заметнее */
+        const shade = h * (0.005 + wv.depth * 0.030);
 
-        /* --- Искры на гребне --- */
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < steps; k++) {
+            const k2 = k + 1;
+            const yTop = (py[k] + py[k2]) * 0.5;
+            const xMid = (px[k] + px[k2]) * 0.5;
 
-        for (let k = 1; k < steps; k++) {
-            /* Наклон поверхности в этой точке */
-            const d = (ps[k + 1] - ps[k - 1]) * 0.5;
-            /* Плоская верхушка отражает небо — там искра */
-            const face = Math.max(0, 1 - Math.abs(d) * 2.2);
-            if (face < 0.12) continue;
+            /* Высота поверхности в этой полоске: -1..1 */
+            const hgt = (ps[k] + ps[k2]) * 0.5;
+            /* Наклон: на крутом склоне поверхность уходит от неба */
+            const slope = Math.abs(ps[k2] - ps[k]) * steps * 0.5;
+            const face = SS.clamp(1 - slope * 0.20, 0, 1);
 
-            /* Только в створе солнца */
-            const dx = (px[k] - sunX) / axis;
+            const dx = (xMid - sunX) / axis;
             const near = Math.exp(-dx * dx);
-            if (near < 0.10) continue;
 
-            const a = face * face * near
-                * (0.22 + wv.depth * 0.42)
-                * (0.45 + 0.55 * Math.sin(t * 1.7 + k * 0.9 + wv.flick));
-            if (a <= 0.012) continue;
+            /* Свет: высота гребня × обращённость к небу. В ложбине
+             * освещённость отрицательная — там тень. */
+            const lit = (hgt * 0.55 + (hgt > 0 ? 0.10 : 0)) * face
+                + near * face * 0.30;
 
-            /* Размер искры — по масштабу волны, но искра мелкая:
-             * крупное пятно сразу читается как мазок краски */
-            const sw = (1.1 + wv.depth * 4.2) * (0.55 + face * 0.7);
-            const sh = (0.45 + wv.depth * 0.95) * (0.5 + face * 0.7);
+            /* --- Тень в ложбине: широкий тёмный клин под гребнем --- */
+            if (lit < 0.02) {
+                ctx.beginPath();
+                ctx.moveTo(px[k], py[k]);
+                ctx.lineTo(px[k2], py[k2]);
+                ctx.lineTo(px[k2], py[k2] + shade);
+                ctx.lineTo(px[k], py[k] + shade);
+                ctx.closePath();
+                ctx.fillStyle = this.seaShade(s, yTop + shade * 0.5, -0.30 * face, 0);
+                ctx.fill();
+                continue;
+            }
 
-            ctx.fillStyle = 'rgba(255,' + (228 - wv.depth * 16 | 0) + ',196,'
-                + a.toFixed(3) + ')';
+            /* --- Освещённый склон: верхняя полоска вдоль кромки --- */
             ctx.beginPath();
-            ctx.ellipse(px[k], py[k] - sh * 0.4, sw, sh, 0, 0, SS.TAU);
+            ctx.moveTo(px[k], py[k]);
+            ctx.lineTo(px[k2], py[k2]);
+            ctx.lineTo(px[k2], py[k2] + deep);
+            ctx.lineTo(px[k], py[k] + deep);
+            ctx.closePath();
+            ctx.fillStyle = this.seaShade(s, yTop, lit, near);
             ctx.fill();
         }
-        ctx.restore();
 
-        /* --- Небесный свет на гребне (по всей ширине).
-         * Даже вдали от солнца вода ловит свет неба: гребни видны как
-         * бледные холодные полоски. Раньше этот свет был тёплым и
-         * ярким, и море распадалось на кремовые ленты. Здесь он
-         * холодный и очень слабый — почти незаметный по отдельности,
-         * но вместе он и даёт фактуру воды. --- */
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        for (let k = 1; k < steps; k++) {
-            const d = (ps[k + 1] - ps[k - 1]) * 0.5;
-            const face = Math.max(0, 1 - Math.abs(d) * 2.2);
-            if (face < 0.25) continue;
-
-            /* Рваная маска: без неё отдельные блики выстраиваются в
-             * сплошную линию вдоль гребня. Два несоизмеримых периода
-             * дают неровный, «дышащий» рисунок. */
-            const mask = Math.sin(k * 0.21 + wv.flick) * Math.sin(k * 0.53 + wv.ph3);
-            if (mask < 0.05) continue;
-
-            const al = face * face * mask * (0.14 + wv.depth * 0.20);
-            if (al <= 0.008) continue;
-            ctx.fillStyle = 'rgba(176,200,232,' + al.toFixed(3) + ')';
-            const sw = (3.2 + wv.depth * 7.0) * (0.6 + face * 0.7) * (0.6 + mask * 0.6);
-            ctx.beginPath();
-            ctx.ellipse(px[k], py[k] + 0.5, sw, 0.9 + wv.depth * 1.3, 0, 0, SS.TAU);
-            ctx.fill();
-        }
-        ctx.restore();
-
-        /* --- Мягкий отсвет на гребне: очень тонкий и очень бледный.
-         * Это влажный блеск между искрами. Рисуем его кусками с
-         * пропусками: сплошная линия на ближней волне вытягивалась
-         * в длинную белёсую верёвку поперёк нижней трети кадра. --- */
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        for (let pass = 0; pass < 2; pass++) {
-            ctx.beginPath();
-            let started = false;
-            for (let k = 0; k <= steps; k++) {
-                if (px[k] < lo || px[k] > hi) { started = false; continue; }
-                const d = (ps[Math.min(steps, k + 1)] - ps[Math.max(0, k - 1)]) * 0.5;
-                const face = Math.max(0, 1 - Math.abs(d) * 2.2);
-                if (face < 0.15) { started = false; continue; }
-                /* Пропуски: блеск рвётся на отдельные язычки */
-                const gap = Math.sin(k * 0.42 + pass * 1.7 + wv.ph2);
-                if (gap < 0.15) { started = false; continue; }
-                const yy = py[k] + (pass === 0 ? 1 : 2.5);
-                if (!started) { ctx.moveTo(px[k], yy); started = true; }
-                else ctx.lineTo(px[k], yy);
-            }
-            ctx.strokeStyle = 'rgba(255,216,182,' + (0.045 + wv.depth * 0.045).toFixed(3) + ')';
-            ctx.lineWidth = (1.2 + wv.depth * 3.2) * (1 + pass * 0.7);
-            ctx.stroke();
-        }
-        ctx.restore();
-
-        /* --- Тень под гребнем: очень мягкая, гасит переход от света
-         * к воде. Только у ближних волн и только в створе: тень по
-         * всей ширине давала те самые горизонтальные полосы. --- */
-        if (wv.depth > 0.5) {
-            const kk = (wv.depth - 0.5) / 0.5;
-            const off = h * (0.006 + wv.depth * 0.010);
-            ctx.save();
-            ctx.beginPath();
-            let started = false;
-            for (let k = 0; k <= steps; k++) {
-                if (px[k] < lo || px[k] > hi) { started = false; continue; }
-                if (!started) { ctx.moveTo(px[k], py[k] + off); started = true; }
-                else ctx.lineTo(px[k], py[k] + off);
-            }
-            ctx.strokeStyle = 'rgba(4,9,20,' + (0.10 * kk).toFixed(3) + ')';
-            ctx.lineWidth = h * 0.014 * kk;
-            ctx.lineCap = 'round';
-            ctx.stroke();
-            ctx.restore();
-        }
-
-        /* --- Пена: самые высокие точки ближних гребней --- */
-        if (wv.depth > 0.62) {
+        /* --- Пена: только на самых высоких точках ближних гребней --- */
+        if (wv.depth > 0.66) {
             ctx.save();
             ctx.globalCompositeOperation = 'lighter';
             for (let k = 1; k < steps; k++) {
-                if (ps[k] < 0.84) continue;
-                const rise = ps[k] - 0.84;
-                const dx = (px[k] - sunX) / (axis * 1.4);
+                if (ps[k] < 0.90) continue;
+                const rise = ps[k] - 0.90;
+                const dx = (px[k] - sunX) / (axis * 1.1);
                 const near = Math.exp(-dx * dx);
-                if (near < 0.2) continue;
-                const al = (0.05 + rise * 0.32) * near * (wv.depth - 0.62) * 2.4;
-                if (al <= 0.014) continue;
-                ctx.fillStyle = 'rgba(240,248,255,' + al.toFixed(3) + ')';
+                if (near < 0.30) continue;
+                const al = (0.04 + rise * 0.30) * near * (wv.depth - 0.66) * 2.6;
+                if (al <= 0.012) continue;
+                ctx.fillStyle = 'rgba(246,250,255,' + al.toFixed(3) + ')';
                 ctx.beginPath();
                 ctx.ellipse(px[k], py[k] - 1,
-                    (6 + rise * 18) * (0.6 + wv.depth), (1.2 + rise * 2.6), 0, 0, SS.TAU);
+                    (5 + rise * 16) * (0.6 + wv.depth), (1.0 + rise * 2.2), 0, 0, SS.TAU);
                 ctx.fill();
             }
             ctx.restore();
         }
     },
-
 
     /** Солнечная дорожка: тёплый веер на воде и искры в нём. */
     drawGlitter(s, t, sunX) {
