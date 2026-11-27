@@ -68,10 +68,15 @@ if (!fs.existsSync(path.join(draft, 'script.js'))) {
     console.error(`Нет черновика screensavers/_new/${id}/script.js`);
     process.exit(1);
 }
-if (fs.existsSync(target)) {
+/* Если папка осталась от упавшего прогона и в ней только каркас, а в
+ * манифест запись не попала, — пересобираем её, не требуя ручной чистки. */
+const manifestNow = fs.readFileSync(path.join(ROOT, 'tools', 'manifest.mjs'), 'utf8');
+const inManifest = manifestNow.includes(`\n    ${id}: [`) || manifestNow.includes(`\n    "${id}": [`);
+if (fs.existsSync(target) && inManifest) {
     console.error(`Папка screensavers/${id} уже существует`);
     process.exit(1);
 }
+if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true });
 
 /* 1. Папка заставки: чистая сцена из черновика + каркас из шаблона. */
 fs.mkdirSync(target, { recursive: true });
@@ -87,28 +92,17 @@ execFileSync(process.execPath, ['tools/jekyllify.mjs', id], { cwd: ROOT, stdio: 
 const manifestFile = path.join(ROOT, 'tools', 'manifest.mjs');
 let src = fs.readFileSync(manifestFile, 'utf8');
 const tags = tagsArg.split(',').map((t) => t.trim()).filter(Boolean);
-const metaLine = `    ${id}: [${JSON.stringify(name)}, ${JSON.stringify(description)}, ${JSON.stringify(tags)}],\n`;
 
 if (src.includes(`\n    ${id}: [`)) {
     console.error(`В META уже есть запись для ${id}`);
     process.exit(1);
 }
 
-/* META: строка встаёт последней в словарь — порядок в нём только косметический.
- * Запятую дописываем предыдущей строке: иначе объект разваливается. */
-const metaClose = src.indexOf('\n};\n', src.indexOf('const META = {'));
-if (metaClose === -1) throw new Error('не найден конец словаря META');
-const before = src.slice(0, metaClose).replace(/\n?$/, ',\n');
-src = before + metaLine + src.slice(metaClose + 1);
-
-/* Категория: дописываем id в конец её списка */
-const catAnchor = `    '${category}': [`;
-const catStart = src.indexOf(catAnchor);
-if (catStart === -1) throw new Error(`в CATEGORIES нет категории ${category}`);
-const catEnd = src.indexOf(']', catStart);
-src = src.slice(0, catEnd).trimEnd() + `, '${id}'` + src.slice(catEnd);
-
-fs.writeFileSync(manifestFile, src, 'utf8');
+/* Вставку записи и правку списка категории не дублируем — это ровно один
+ * и тот же шаг в tools/add.mjs, где уже есть защита от порчи файла. */
+execFileSync(process.execPath, [path.join(ROOT, 'tools', 'add.mjs'), id, name, description, category, tagsArg], {
+    stdio: 'inherit'
+});
 
 /* 4. Черновик больше не нужен */
 fs.rmSync(draft, { recursive: true, force: true });

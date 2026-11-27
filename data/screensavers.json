@@ -70,6 +70,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "auroraveil",
+      "name": "Aurora Veil",
+      "description": "Полярное сияние завесой над заснеженным берегом",
+      "category": "Природа",
+      "preview": "images/previews/auroraveil.png",
+      "path": "screensavers/auroraveil/",
+      "tags": [
+        "aurora",
+        "night",
+        "snow"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "autumn",
       "name": "Autumn",
       "description": "Осенний лес с падающими листьями и низким солнцем",
@@ -210,6 +224,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "cathedrallight",
+      "name": "Cathedral Light",
+      "description": "Цветные лучи из витражного окна в полумраке собора",
+      "category": "Абстракция",
+      "preview": "images/previews/cathedrallight.png",
+      "path": "screensavers/cathedrallight/",
+      "tags": [
+        "stainedglass",
+        "light",
+        "cathedral"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "chladni",
       "name": "Chladni",
       "description": "Узоры из песчинок на вибрирующей пластине",
@@ -275,6 +303,20 @@
         "confetti",
         "abstract",
         "party"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "coralbloom",
+      "name": "Coral Bloom",
+      "description": "Коралловый риф крупным планом: ветви, полипы и рыбки",
+      "category": "Природа",
+      "preview": "images/previews/coralbloom.png",
+      "path": "screensavers/coralbloom/",
+      "tags": [
+        "coral",
+        "reef",
+        "water"
       ],
       "technology": "canvas2d"
     },
@@ -1021,6 +1063,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "neonalley",
+      "name": "Neon Alley",
+      "description": "Мокрый ночной переулок: неон, вывески и отражения в лужах",
+      "category": "Абстракция",
+      "preview": "images/previews/neonalley.png",
+      "path": "screensavers/neonalley/",
+      "tags": [
+        "neon",
+        "city",
+        "rain"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "obsidian",
       "name": "Obsidian",
       "description": "Обсидиановые осколки с радужной плёнкой на гранях",
@@ -1171,6 +1227,20 @@
         "clock",
         "pixel",
         "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "pixelgarden",
+      "name": "Pixel Garden",
+      "description": "Пиксельный сад, где цветы растут клетка за клеткой",
+      "category": "Ретро",
+      "preview": "images/previews/pixelgarden.png",
+      "path": "screensavers/pixelgarden/",
+      "tags": [
+        "pixel",
+        "garden",
+        "retro"
       ],
       "technology": "canvas2d"
     },

@@ -153,6 +153,11 @@ const META = {
     clockworkheart: ["Clockwork Heart", "Сердце из латунных шестерёнок с настоящими стрелками часов", ["gears","heart","brass"]],
     vhssnow: ["VHS Snow", "Экран видеомагнитофона со снегом, полосой трекинга и REC", ["vhs","snow","analog"]],
     bioluminescence: ["Bioluminescence", "Ночная река с светящимся планктоном и огнями берега", ["plankton","river","glow"]],
+    "auroraveil": ["Aurora Veil", "Полярное сияние завесой над заснеженным берегом", ["aurora","night","snow"]],
+    "coralbloom": ["Coral Bloom", "Коралловый риф крупным планом: ветви, полипы и рыбки", ["coral","reef","water"]],
+    "cathedrallight": ["Cathedral Light", "Цветные лучи из витражного окна в полумраке собора", ["stainedglass","light","cathedral"]],
+    "neonalley": ["Neon Alley", "Мокрый ночной переулок: неон, вывески и отражения в лужах", ["neon","city","rain"]],
+    "pixelgarden": ["Pixel Garden", "Пиксельный сад, где цветы растут клетка за клеткой", ["pixel","garden","retro"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
@@ -162,16 +167,16 @@ const CATEGORIES = {
         'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars', 'nebulacocoon'],
     'Природа': ['snow', 'rain', 'fire', 'lava', 'ocean', 'aurora', 'lightning', 'waves', 'fireflies',
         'butterfly', 'forest', 'waterfall', 'sakura', 'volcano', 'jellyfish', 'aquarium', 'tornado',
-        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm', 'umbra', 'tidepool', 'bamboorain', 'gardenlanterns', 'bioluminescence'],
+        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm', 'umbra', 'tidepool', 'bamboorain', 'gardenlanterns', 'bioluminescence', "auroraveil", "coralbloom"],
     'Абстракция': ['particles', 'gradient', 'plasma', 'confetti', 'pulse', 'dna', 'bubbles', 'circle',
         'ripple', 'spiral', 'crystal', 'geometric', 'neon', 'flowfield', 'mystify', 'pipes', 'donut',
         'fractaltree', 'mandelbrot', 'julia', 'moire', 'voronoi', 'kaleidoscope', 'metaballs', 'truchet',
-        'harmonograph', 'magnetic', 'fractalterrain', 'ferrofluid', 'chladni', 'lissajous', 'temari', 'fluidink', 'marble', 'lightningsphere', 'sobel', 'stainedglass', 'kintsugi', 'obsidian', 'papercut'],
+        'harmonograph', 'magnetic', 'fractalterrain', 'ferrofluid', 'chladni', 'lissajous', 'temari', 'fluidink', 'marble', 'lightningsphere', 'sobel', 'stainedglass', 'kintsugi', 'obsidian', 'papercut', "cathedrallight", "neonalley"],
     'Часы': ['clock', 'flipclock', 'moonclock', 'pixelclock', 'gravityclock', 'orbitclock', 'starclock',
         'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial', 'clockworkheart'],
     'Интерактив': ['maze', 'disco', 'firework', 'pendulum', 'sand', 'pong', 'dvd', 'breakout', 'snake',
         'tetris', 'gravitywells', 'piano', 'paintsplat'],
-    'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow']
+    'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow', "pixelgarden"]
 };
 
 const CATEGORY_OF = {};
