@@ -163,6 +163,11 @@ const META = {
     "origamibirds": ["Origami Birds", "Стая бумажных журавликов над вечерней равниной", ["origami","birds","paper"]],
     "inkwash": ["Ink Wash", "Тушь в воде: кляксы растекаются разводами, падает капля", ["ink","water","drop"]],
     "glassrain": ["Glass Rain", "Капли дождя на стекле, за которым размытые огни города", ["rain","glass","night"]],
+    "liquidchrome": ["Liquid Chrome", "Жидкий металл, свитый в тор, с бликами и стекающими каплями", ["metal","chrome","liquid"]],
+    "emberfield": ["Ember Field", "Угольное поле с раскалёнными трещинами и летящими искрами", ["embers","fire","dark"]],
+    "bambooclock": ["Bamboo Clock", "Часы из бамбука: циферблат-срез, маятник в такт секундам", ["bamboo","clock","nature"]],
+    "tidalclock": ["Tidal Clock", "Приливные часы: колба с водой и луна, показывающие уровень прилива", ["tide","water","moon"]],
+    "glassharmonica": ["Glass Harmonica", "Хрустальные бокалы с водой, над кромкой расходятся кольца звука", ["glass","sound","water"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
@@ -176,9 +181,9 @@ const CATEGORIES = {
     'Абстракция': ['particles', 'gradient', 'plasma', 'confetti', 'pulse', 'dna', 'bubbles', 'circle',
         'ripple', 'spiral', 'crystal', 'geometric', 'neon', 'flowfield', 'mystify', 'pipes', 'donut',
         'fractaltree', 'mandelbrot', 'julia', 'moire', 'voronoi', 'kaleidoscope', 'metaballs', 'truchet',
-        'harmonograph', 'magnetic', 'fractalterrain', 'ferrofluid', 'chladni', 'lissajous', 'temari', 'fluidink', 'marble', 'lightningsphere', 'sobel', 'stainedglass', 'kintsugi', 'obsidian', 'papercut', "cathedrallight", "neonalley", "origamibirds", "inkwash"],
+        'harmonograph', 'magnetic', 'fractalterrain', 'ferrofluid', 'chladni', 'lissajous', 'temari', 'fluidink', 'marble', 'lightningsphere', 'sobel', 'stainedglass', 'kintsugi', 'obsidian', 'papercut', "cathedrallight", "neonalley", "origamibirds", "inkwash", "liquidchrome", "emberfield", "glassharmonica"],
     'Часы': ['clock', 'flipclock', 'moonclock', 'pixelclock', 'gravityclock', 'orbitclock', 'starclock',
-        'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial', 'clockworkheart', "clockworksun"],
+        'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial', 'clockworkheart', "clockworksun", "bambooclock", "tidalclock"],
     'Интерактив': ['maze', 'disco', 'firework', 'pendulum', 'sand', 'pong', 'dvd', 'breakout', 'snake',
         'tetris', 'gravitywells', 'piano', 'paintsplat'],
     'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow', "pixelgarden"]

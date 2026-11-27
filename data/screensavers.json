@@ -112,6 +112,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "bambooclock",
+      "name": "Bamboo Clock",
+      "description": "Часы из бамбука: циферблат-срез, маятник в такт секундам",
+      "category": "Часы",
+      "preview": "images/previews/bambooclock.png",
+      "path": "screensavers/bambooclock/",
+      "tags": [
+        "bamboo",
+        "clock",
+        "nature"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "bamboorain",
       "name": "Bamboo Rain",
       "description": "Бамбуковая роща под моросящим дождём, лужа с кругами от капель",
@@ -447,6 +461,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "emberfield",
+      "name": "Ember Field",
+      "description": "Угольное поле с раскалёнными трещинами и летящими искрами",
+      "category": "Абстракция",
+      "preview": "images/previews/emberfield.png",
+      "path": "screensavers/emberfield/",
+      "tags": [
+        "embers",
+        "fire",
+        "dark"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "ferrofluid",
       "name": "Ferrofluid",
       "description": "Магнитная жидкость, шипы которой растут вдоль силовых линий",
@@ -653,6 +681,20 @@
         "ice",
         "glacier",
         "cold"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "glassharmonica",
+      "name": "Glass Harmonica",
+      "description": "Хрустальные бокалы с водой, над кромкой расходятся кольца звука",
+      "category": "Абстракция",
+      "preview": "images/previews/glassharmonica.png",
+      "path": "screensavers/glassharmonica/",
+      "tags": [
+        "glass",
+        "sound",
+        "water"
       ],
       "technology": "canvas2d"
     },
@@ -891,6 +933,20 @@
         "plasma",
         "energy",
         "glow"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "liquidchrome",
+      "name": "Liquid Chrome",
+      "description": "Жидкий металл, свитый в тор, с бликами и стекающими каплями",
+      "category": "Абстракция",
+      "preview": "images/previews/liquidchrome.png",
+      "path": "screensavers/liquidchrome/",
+      "tags": [
+        "metal",
+        "chrome",
+        "liquid"
       ],
       "technology": "canvas2d"
     },
@@ -1675,6 +1731,20 @@
         "thunder",
         "storm",
         "city"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "tidalclock",
+      "name": "Tidal Clock",
+      "description": "Приливные часы: колба с водой и луна, показывающие уровень прилива",
+      "category": "Часы",
+      "preview": "images/previews/tidalclock.png",
+      "path": "screensavers/tidalclock/",
+      "tags": [
+        "tide",
+        "water",
+        "moon"
       ],
       "technology": "canvas2d"
     },
