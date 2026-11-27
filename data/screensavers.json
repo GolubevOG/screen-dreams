@@ -293,6 +293,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "clockworksun",
+      "name": "Clockwork Sun",
+      "description": "Механическое солнце из вращающихся колец с настоящими часами",
+      "category": "Часы",
+      "preview": "images/previews/clockworksun.png",
+      "path": "screensavers/clockworksun/",
+      "tags": [
+        "sun",
+        "gears",
+        "clock"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "confetti",
       "name": "Confetti",
       "description": "Праздничное конфетти",
@@ -643,6 +657,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "glassrain",
+      "name": "Glass Rain",
+      "description": "Капли дождя на стекле, за которым размытые огни города",
+      "category": "Природа",
+      "preview": "images/previews/glassrain.png",
+      "path": "screensavers/glassrain/",
+      "tags": [
+        "rain",
+        "glass",
+        "night"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "gradient",
       "name": "Gradient",
       "description": "Живой цветовой туман из плавающих светящихся сфер",
@@ -723,6 +751,20 @@
         "clock",
         "hourglass",
         "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "inkwash",
+      "name": "Ink Wash",
+      "description": "Тушь в воде: кляксы растекаются разводами, падает капля",
+      "category": "Абстракция",
+      "preview": "images/previews/inkwash.png",
+      "path": "screensavers/inkwash/",
+      "tags": [
+        "ink",
+        "water",
+        "drop"
       ],
       "technology": "canvas2d"
     },
@@ -1115,6 +1157,20 @@
         "clock",
         "orbit",
         "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "origamibirds",
+      "name": "Origami Birds",
+      "description": "Стая бумажных журавликов над вечерней равниной",
+      "category": "Абстракция",
+      "preview": "images/previews/origamibirds.png",
+      "path": "screensavers/origamibirds/",
+      "tags": [
+        "origami",
+        "birds",
+        "paper"
       ],
       "technology": "canvas2d"
     },
@@ -1619,6 +1675,20 @@
         "thunder",
         "storm",
         "city"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "tidelines",
+      "name": "Tide Lines",
+      "description": "Следы волн на мокром песке после отлива",
+      "category": "Природа",
+      "preview": "images/previews/tidelines.png",
+      "path": "screensavers/tidelines/",
+      "tags": [
+        "tide",
+        "sand",
+        "water"
       ],
       "technology": "canvas2d"
     },
