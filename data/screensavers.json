@@ -98,6 +98,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "bamboorain",
+      "name": "Bamboo Rain",
+      "description": "Бамбуковая роща под моросящим дождём, лужа с кругами от капель",
+      "category": "Природа",
+      "preview": "images/previews/bamboorain.png",
+      "path": "screensavers/bamboorain/",
+      "tags": [
+        "bamboo",
+        "rain",
+        "forest"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "binaryclock",
       "name": "Binary Clock",
       "description": "Двоичные часы из колонок точек BCD",
@@ -108,6 +122,20 @@
         "clock",
         "binary",
         "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "bioluminescence",
+      "name": "Bioluminescence",
+      "description": "Ночная река с светящимся планктоном и огнями берега",
+      "category": "Природа",
+      "preview": "images/previews/bioluminescence.png",
+      "path": "screensavers/bioluminescence/",
+      "tags": [
+        "plankton",
+        "river",
+        "glow"
       ],
       "technology": "canvas2d"
     },
@@ -219,6 +247,20 @@
       "tags": [
         "clock",
         "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "clockworkheart",
+      "name": "Clockwork Heart",
+      "description": "Сердце из латунных шестерёнок с настоящими стрелками часов",
+      "category": "Часы",
+      "preview": "images/previews/clockworkheart.png",
+      "path": "screensavers/clockworkheart/",
+      "tags": [
+        "gears",
+        "heart",
+        "brass"
       ],
       "technology": "canvas2d"
     },
@@ -513,6 +555,20 @@
         "space",
         "galaxy",
         "stars"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "gardenlanterns",
+      "name": "Garden Lanterns",
+      "description": "Ночной сад с бумажными фонариками на гирлянде и светлячками",
+      "category": "Природа",
+      "preview": "images/previews/gardenlanterns.png",
+      "path": "screensavers/gardenlanterns/",
+      "tags": [
+        "lantern",
+        "night",
+        "garden"
       ],
       "technology": "canvas2d"
     },
@@ -1577,6 +1633,20 @@
         "shadows",
         "leaves",
         "light"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "vhssnow",
+      "name": "VHS Snow",
+      "description": "Экран видеомагнитофона со снегом, полосой трекинга и REC",
+      "category": "Ретро",
+      "preview": "images/previews/vhssnow.png",
+      "path": "screensavers/vhssnow/",
+      "tags": [
+        "vhs",
+        "snow",
+        "analog"
       ],
       "technology": "canvas2d"
     },

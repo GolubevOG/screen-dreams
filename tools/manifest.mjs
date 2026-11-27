@@ -148,6 +148,11 @@ const META = {
     nebulacocoon: ["Nebula Cocoon", "Кокон звёздной пыли, внутри которого загорается протозвезда", ["nebula","star","dust"]],
     papercut: ["Paper Cut", "Многослойный бумажный пейзаж с домиками и луной", ["paper","layers","landscape"]],
     sundial: ["Sundial", "Солнечные часы на камне, тень по реальному времени", ["sundial","shadow","stone"]],
+    bamboorain: ["Bamboo Rain", "Бамбуковая роща под моросящим дождём, лужа с кругами от капель", ["bamboo","rain","forest"]],
+    gardenlanterns: ["Garden Lanterns", "Ночной сад с бумажными фонариками на гирлянде и светлячками", ["lantern","night","garden"]],
+    clockworkheart: ["Clockwork Heart", "Сердце из латунных шестерёнок с настоящими стрелками часов", ["gears","heart","brass"]],
+    vhssnow: ["VHS Snow", "Экран видеомагнитофона со снегом, полосой трекинга и REC", ["vhs","snow","analog"]],
+    bioluminescence: ["Bioluminescence", "Ночная река с светящимся планктоном и огнями берега", ["plankton","river","glow"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
@@ -157,16 +162,16 @@ const CATEGORIES = {
         'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars', 'nebulacocoon'],
     'Природа': ['snow', 'rain', 'fire', 'lava', 'ocean', 'aurora', 'lightning', 'waves', 'fireflies',
         'butterfly', 'forest', 'waterfall', 'sakura', 'volcano', 'jellyfish', 'aquarium', 'tornado',
-        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm', 'umbra', 'tidepool'],
+        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm', 'umbra', 'tidepool', 'bamboorain', 'gardenlanterns', 'bioluminescence'],
     'Абстракция': ['particles', 'gradient', 'plasma', 'confetti', 'pulse', 'dna', 'bubbles', 'circle',
         'ripple', 'spiral', 'crystal', 'geometric', 'neon', 'flowfield', 'mystify', 'pipes', 'donut',
         'fractaltree', 'mandelbrot', 'julia', 'moire', 'voronoi', 'kaleidoscope', 'metaballs', 'truchet',
         'harmonograph', 'magnetic', 'fractalterrain', 'ferrofluid', 'chladni', 'lissajous', 'temari', 'fluidink', 'marble', 'lightningsphere', 'sobel', 'stainedglass', 'kintsugi', 'obsidian', 'papercut'],
     'Часы': ['clock', 'flipclock', 'moonclock', 'pixelclock', 'gravityclock', 'orbitclock', 'starclock',
-        'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial'],
+        'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial', 'clockworkheart'],
     'Интерактив': ['maze', 'disco', 'firework', 'pendulum', 'sand', 'pong', 'dvd', 'breakout', 'snake',
         'tetris', 'gravitywells', 'piano', 'paintsplat'],
-    'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal']
+    'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow']
 };
 
 const CATEGORY_OF = {};
