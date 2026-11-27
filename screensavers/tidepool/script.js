@@ -1,0 +1,673 @@
+/* kit.js */
+/* Screen Dreams — общий рантайм заставок.
+ *
+ * Любая заставка подключается так:
+ *   <canvas id="canvas"></canvas>
+ *   <script src="../_shared/kit.js"></script>
+ *   <script src="script.js"></script>
+ *
+ * В script.js:
+ *   SS.start({
+ *     init(s) { ... },   // вызывается при старте и при каждом resize
+ *     frame(s) { ... }   // вызывается каждый кадр, s.t — секунды, s.dt — шаг
+ *   });
+ *
+ * Что даёт kit:
+ *  - canvas с учётом devicePixelRatio (не мыло на retina/4K)
+ *  - время в секундах вместо счётчика кадров (одинаковая скорость на любом FPS)
+ *  - авто-пауза, когда вкладка скрыта
+ *  - режим ?preview=1 → без контролов, ограничение кадров
+ *  - адаптивное понижение качества, если не тянет
+ *  - общие утилиты: случайные числа с сидом, шум, палитры, свечение, виньетка
+ *  - контролы «Назад» / «Полный экран», Escape, watermark — вставляются сами
+ */
+(function () {
+    'use strict';
+
+    const DPR_CAP = 2;
+    const PREVIEW_FPS = 30;
+
+    /* ------------------------------------------------------------------ */
+    /* Утилиты                                                             */
+    /* ------------------------------------------------------------------ */
+
+    const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const smoothstep = (t) => {
+        const x = clamp(t, 0, 1);
+        return x * x * (3 - 2 * x);
+    };
+    const TAU = Math.PI * 2;
+
+    /** Генератор псевдослучайных чисел с сидом (mulberry32). */
+    function rng(seed) {
+        let a = seed >>> 0;
+        return function () {
+            a = (a + 0x6d2b79f5) >>> 0;
+            let t = a;
+            t = Math.imul(t ^ (t >>> 15), t | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    /** Двумерный value-noise с плавной интерполяцией. Возвращает 0..1. */
+    function makeNoise(seed) {
+        const random = rng(seed);
+        const size = 256;
+        const table = new Float32Array(size * size);
+        for (let i = 0; i < table.length; i++) table[i] = random();
+
+        const at = (x, y) => table[((y & 255) << 8) + (x & 255)];
+
+        function noise2(x, y) {
+            const xi = Math.floor(x);
+            const yi = Math.floor(y);
+            const xf = smoothstep(x - xi);
+            const yf = smoothstep(y - yi);
+            const a = at(xi, yi);
+            const b = at(xi + 1, yi);
+            const c = at(xi, yi + 1);
+            const d = at(xi + 1, yi + 1);
+            return lerp(lerp(a, b, xf), lerp(c, d, xf), yf);
+        }
+
+        /** Фрактальный шум из нескольких октав. */
+        noise2.fbm = function (x, y, octaves, lacunarity, gain) {
+            let amp = 1;
+            let freq = 1;
+            let sum = 0;
+            let norm = 0;
+            const oct = octaves || 4;
+            for (let i = 0; i < oct; i++) {
+                sum += noise2(x * freq, y * freq) * amp;
+                norm += amp;
+                amp *= gain === undefined ? 0.5 : gain;
+                freq *= lacunarity === undefined ? 2 : lacunarity;
+            }
+            return sum / norm;
+        };
+
+        return noise2;
+    }
+
+    const hsl = (h, s, l, a) =>
+        a === undefined
+            ? 'hsl(' + h + ',' + s + '%,' + l + '%)'
+            : 'hsla(' + h + ',' + s + '%,' + l + '%,' + a + ')';
+
+    /** Мягкое радиальное свечение. Аддитивное — само переключает режим. */
+    function glow(ctx, x, y, radius, color, alpha) {
+        if (radius <= 0) return;
+        const prev = ctx.globalCompositeOperation;
+        ctx.globalCompositeOperation = 'lighter';
+        const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
+        grad.addColorStop(0, color);
+        grad.addColorStop(1, 'transparent');
+        ctx.globalAlpha = alpha === undefined ? 1 : alpha;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = prev;
+    }
+
+    /** Затемнение по краям экрана — добавляет глубину плоским сценам. */
+    function vignette(ctx, w, h, strength, color) {
+        const s = strength === undefined ? 0.75 : strength;
+        const grad = ctx.createRadialGradient(
+            w * 0.5, h * 0.5, Math.min(w, h) * 0.25,
+            w * 0.5, h * 0.5, Math.hypot(w, h) * 0.75
+        );
+        grad.addColorStop(0, 'transparent');
+        grad.addColorStop(1, color || 'rgba(0,0,0,' + s + ')');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+    }
+
+    /** Готовые гармоничные палитры: массив [h, s, l]. */
+    const PALETTES = {
+        aurora: [[160, 90, 60], [190, 95, 62], [285, 70, 66], [140, 85, 55]],
+        fire: [[8, 95, 60], [28, 100, 60], [45, 100, 65], [350, 90, 55]],
+        ocean: [[200, 85, 55], [215, 80, 45], [185, 90, 62], [240, 60, 60]],
+        neon: [[300, 100, 65], [195, 100, 60], [120, 100, 60], [55, 100, 62]],
+        gold: [[42, 95, 62], [30, 90, 55], [52, 100, 70], [20, 80, 50]],
+        mono: [[210, 25, 70], [210, 20, 55], [210, 15, 40], [210, 30, 80]],
+        candy: [[330, 95, 68], [280, 85, 70], [200, 95, 68], [45, 100, 70]]
+    };
+
+    /** Палитра → массив CSS-цветов с сидом для выбора. */
+    function paletteToColors(name, alpha) {
+        const p = PALETTES[name] || PALETTES.aurora;
+        return p.map((c) => hsl(c[0], c[1], c[2], alpha));
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Разметка контролов                                                  */
+    /* ------------------------------------------------------------------ */
+
+    function injectChrome(isPreview, title) {
+        if (isPreview) {
+            document.body.classList.add('ss-preview');
+            return;
+        }
+        const style = document.createElement('style');
+        style.textContent =
+            '.sd-controls{position:fixed;top:18px;left:18px;right:18px;display:flex;' +
+            'justify-content:space-between;align-items:center;z-index:100;opacity:0;' +
+            'transition:opacity .35s ease;pointer-events:none;font-family:system-ui,sans-serif}' +
+            'body:hover .sd-controls{opacity:1;pointer-events:auto}' +
+            '.sd-btn{background:rgba(255,255,255,.08);color:#fff;padding:10px 18px;border:1px solid rgba(255,255,255,.14);' +
+            'border-radius:9px;cursor:pointer;font-size:13px;letter-spacing:.02em;text-decoration:none;' +
+            'backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:background .2s,border-color .2s}' +
+            '.sd-btn:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.35)}' +
+            '.sd-title{color:rgba(255,255,255,.35);font-size:12px;letter-spacing:.18em;text-transform:uppercase}' +
+            '.sd-mark{position:fixed;bottom:16px;right:20px;color:rgba(255,255,255,.18);font-size:12px;' +
+            'font-family:ui-monospace,monospace;z-index:100;pointer-events:none;letter-spacing:.08em}';
+        document.head.appendChild(style);
+
+        const box = document.createElement('div');
+        box.className = 'sd-controls';
+        box.innerHTML =
+            '<a class="sd-btn" href="../../index.html">&#8592; К галерее</a>' +
+            '<span class="sd-title">' + (title || '') + '</span>' +
+            '<button class="sd-btn" id="sdFullscreen">&#9974; Полный экран</button>';
+        document.body.appendChild(box);
+
+        const mark = document.createElement('div');
+        mark.className = 'sd-mark';
+        mark.textContent = 'GolubevOG';
+        document.body.appendChild(mark);
+
+        const btn = box.querySelector('#sdFullscreen');
+        btn.addEventListener('click', () => SS.toggleFullscreen());
+    }
+
+    function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+            const el = document.documentElement;
+            const req = el.requestFullscreen || el.webkitRequestFullscreen;
+            if (req) req.call(el);
+        } else {
+            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit) exit.call(document);
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Рантайм                                                             */
+    /* ------------------------------------------------------------------ */
+
+    function start(config) {
+        const params = new URLSearchParams(location.search);
+        const isPreview = params.get('preview') === '1';
+
+        const canvas = document.getElementById('canvas') || document.querySelector('canvas');
+        if (!canvas) throw new Error('kit.js: не найден <canvas id="canvas">');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        const s = {
+            canvas: canvas,
+            ctx: ctx,
+            w: 0,
+            h: 0,
+            dpr: 1,
+            t: 0,
+            dt: 0,
+            frameCount: 0,
+            isPreview: isPreview,
+            quality: 1,
+            random: rng(Date.now() & 0xffffffff)
+        };
+
+        /* Размеры и DPR */
+        let firstResize = true;
+        function resize() {
+            const cssW = window.innerWidth;
+            const cssH = window.innerHeight;
+            const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP) * s.quality;
+            canvas.width = Math.round(cssW * dpr);
+            canvas.height = Math.round(cssH * dpr);
+            canvas.style.width = cssW + 'px';
+            canvas.style.height = cssH + 'px';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            s.w = cssW;
+            s.h = cssH;
+            s.dpr = dpr;
+            if (config.init) config.init.call(config, s, firstResize);
+            firstResize = false;
+        }
+
+        let resizeTimer = 0;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(resize, 120);
+        });
+
+        /* Цикл */
+        const minDt = 1 / 240;
+        const maxDt = 1 / 20;
+        const frameGate = isPreview ? 1000 / PREVIEW_FPS : 0;
+        let lastTime = 0;
+        let gateAcc = 0;
+        let rafId = 0;
+        let running = false;
+        let slowFrames = 0;
+
+        function loop(now) {
+            if (!running) return;
+            const raw = lastTime ? (now - lastTime) / 1000 : 1 / 60;
+            lastTime = now;
+
+            if (frameGate) {
+                gateAcc += raw * 1000;
+                if (gateAcc < frameGate) {
+                    rafId = requestAnimationFrame(loop);
+                    return;
+                }
+                gateAcc = 0;
+            }
+
+            const dt = clamp(raw, minDt, maxDt);
+            s.dt = dt;
+            s.t += isPreview ? dt * 0.6 : dt;
+            s.frameCount++;
+
+            if (config.frame) config.frame.call(config, s);
+
+            // Адаптивное качество: если стабильно тормозит — снижаем DPR
+            if (raw > 1 / 28) {
+                slowFrames++;
+                if (slowFrames > 90 && s.quality > 0.55) {
+                    s.quality = Math.max(0.55, s.quality - 0.25);
+                    slowFrames = 0;
+                    resize();
+                }
+            } else if (slowFrames > 0) {
+                slowFrames--;
+            }
+
+            rafId = requestAnimationFrame(loop);
+        }
+
+        function play() {
+            if (running) return;
+            running = true;
+            lastTime = 0;
+            rafId = requestAnimationFrame(loop);
+        }
+
+        function pause() {
+            running = false;
+            cancelAnimationFrame(rafId);
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) pause();
+            else play();
+        });
+
+        /* Escape: сначала выход из фуллскрина, потом назад в галерею */
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                if (document.fullscreenElement) {
+                    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+                    if (exit) exit.call(document);
+                } else {
+                    window.location.href = '../../index.html';
+                }
+            }
+            if (config.onKey) config.onKey(e, s);
+        });
+
+        if (config.onPointer !== false) {
+            const send = (type) => (e) => {
+                if (!config[type]) return;
+                const rect = canvas.getBoundingClientRect();
+                config[type].call(config, {
+                    x: e.clientX - rect.left,
+                    y: e.clientY - rect.top,
+                    nx: (e.clientX - rect.left) / s.w,
+                    ny: (e.clientY - rect.top) / s.h
+                }, s);
+            };
+            canvas.addEventListener('pointermove', send('onPointerMove'));
+            canvas.addEventListener('pointerdown', send('onPointerDown'));
+            canvas.addEventListener('pointerup', send('onPointerUp'));
+        }
+
+        injectChrome(isPreview, config.title || document.title);
+        document.title = config.title || document.title;
+
+        resize();
+        play();
+        return s;
+    }
+
+    window.SS = {
+        start: start,
+        toggleFullscreen: toggleFullscreen,
+        clamp: clamp,
+        lerp: lerp,
+        smoothstep: smoothstep,
+        TAU: TAU,
+        rng: rng,
+        makeNoise: makeNoise,
+        hsl: hsl,
+        glow: glow,
+        vignette: vignette,
+        PALETTES: PALETTES,
+        paletteToColors: paletteToColors
+    };
+})();
+
+/* script.js */
+/* Шаблон заставки.
+ *
+ * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
+ * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
+ * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
+ * отбивает метка kit.js, ниже идёт только код сцены.
+ */
+/* Tide Pool — приливная лужа среди мокрых камней.
+ *
+ * Слои: каменистый берег → дно лужи (галька, тёмные отметины), видимое
+ * сквозь мелкую воду → вода как тонкая плёнка с отражением неба → кольцевая
+ * рябь от капель → мокрые камни берега с бликами на срезах → виньетка.
+ *
+ * Приём. Вода почти прозрачная: дно рисуется полностью, а сверху кладётся
+ * только оттенок с малой плотностью и искры. Камни по берегу рисуются
+ * раньше воды-плёнки лишь в лучшей части, поэтому они частично перекрывают
+ * край лужи. Блики на камнях кладутся отдельными дугами вдоль среза, без
+ * заливки — от них камень читается как мокрый обломок, а не как цветное
+ * пятно.
+ */
+SS.start({
+    title: 'Tide Pool',
+
+    init(s) {
+        s.random = SS.rng(6262);
+        this.layout(s);
+    },
+
+    layout(s) {
+        const { w, h } = s;
+        if (s._w === w && s._h === h) return;
+        s._w = w;
+        s._h = h;
+        const rnd = s.random;
+
+        s.pool = { x: w * 0.50, y: h * 0.60, rx: w * 0.32, ry: h * 0.20 };
+        s.poolShape = [];
+        for (let i = 0; i < 28; i++) {
+            s.poolShape.push(0.84 + Math.sin(i * 1.7) * 0.09 + rnd() * 0.10);
+        }
+
+        /* Камни: плоские валуны вокруг лужи */
+        s.rocks = [];
+        for (let i = 0; i < 15; i++) {
+            const a = (i / 15) * SS.TAU + rnd() * 0.3;
+            const dist = 1.0 + rnd() * 0.50;
+            s.rocks.push({
+                a,
+                dist,
+                rx: h * (0.09 + rnd() * 0.14),
+                ry: h * (0.05 + rnd() * 0.07),
+                lump: rnd() * 10,
+                angle: (rnd() - 0.5) * 0.5,
+                tone: 0.25 + rnd() * 0.45,
+                moss: rnd() < 0.30
+            });
+        }
+
+        /* Галька и ракушки на дне */
+        s.pebbles = [];
+        for (let i = 0; i < 110; i++) {
+            const a = rnd() * SS.TAU;
+            const d = Math.sqrt(rnd()) * 0.95;
+            s.pebbles.push({
+                x: s.pool.x + Math.cos(a) * s.pool.rx * d,
+                y: s.pool.y + Math.sin(a) * s.pool.ry * d,
+                r: Math.min(s.pool.rx, s.pool.ry) * (0.008 + rnd() * 0.026),
+                hue: rnd() < 0.45 ? 26 + rnd() * 26 : 70 + rnd() * 70,
+                light: 0.25 + rnd() * 0.40,
+                rot: rnd() * SS.TAU
+            });
+        }
+
+        /* Кольца ряби */
+        s.ripples = [];
+        for (let i = 0; i < 9; i++) {
+            const a = rnd() * SS.TAU;
+            const d = Math.sqrt(rnd()) * 0.75;
+            s.ripples.push({
+                x: s.pool.x + Math.cos(a) * s.pool.rx * d,
+                y: s.pool.y + Math.sin(a) * s.pool.ry * d,
+                period: 2.6 + rnd() * 3.2,
+                offset: rnd() * 10
+            });
+        }
+
+        /* Соринки на поверхности */
+        s.bits = [];
+        for (let i = 0; i < 14; i++) {
+            s.bits.push({
+                x: s.pool.x + (rnd() - 0.5) * s.pool.rx * 1.6,
+                y: s.pool.y + (rnd() - 0.5) * s.pool.ry * 1.6,
+                vx: (rnd() - 0.5) * 4,
+                vy: (rnd() - 0.5) * 3,
+                r: 1 + rnd() * 2.6,
+                rot: rnd() * SS.TAU
+            });
+        }
+    },
+
+    poolPath(s, ctx) {
+        const p = s.pool;
+        const n = s.poolShape.length;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+            const a = (i / n) * SS.TAU;
+            const k = s.poolShape[i];
+            ctx.lineTo(p.x + Math.cos(a) * p.rx * k, p.y + Math.sin(a) * p.ry * k);
+        }
+        ctx.closePath();
+    },
+
+    /** Один камень: приплюснутый валун с неровным контуром. */
+    drawRock(ctx, r, px, py, lit) {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(r.angle);
+
+        /* Контур: эллипс с волной по окружности — камень не мячик */
+        const shape = () => {
+            ctx.beginPath();
+            for (let k = 0; k < 22; k++) {
+                const a = (k / 22) * SS.TAU;
+                const j = 1 + Math.sin(a * 3 + r.lump) * 0.06 + Math.sin(a * 5 + r.lump * 2) * 0.04;
+                ctx.lineTo(Math.cos(a) * r.rx * j, Math.sin(a) * r.ry * j);
+            }
+            ctx.closePath();
+        };
+
+        /* Тень у основания — камень лежит на земле */
+        ctx.save();
+        ctx.translate(r.rx * 0.06, r.ry * 0.30);
+        shape();
+        ctx.fillStyle = 'rgba(8,7,5,0.45)';
+        ctx.fill();
+        ctx.restore();
+
+        /* Тело: свет сверху, тень снизу */
+        const g = ctx.createLinearGradient(0, -r.ry, 0, r.ry * 1.1);
+        g.addColorStop(0, 'hsl(36,10%,' + ((lit ? 34 : 22) + r.tone * 20).toFixed(0) + '%)');
+        g.addColorStop(0.55, 'hsl(30,8%,' + ((lit ? 18 : 13) + r.tone * 10).toFixed(0) + '%)');
+        g.addColorStop(1, 'hsl(28,6%,' + (4 + r.tone * 5).toFixed(0) + '%)');
+        shape();
+        ctx.fillStyle = g;
+        ctx.fill();
+
+        /* Трещины */
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) {
+            const a0 = r.lump + k * 2.1;
+            ctx.moveTo(Math.cos(a0) * r.rx * 0.15, Math.sin(a0) * r.ry * 0.15);
+            ctx.lineTo(
+                Math.cos(a0 + 0.25) * r.rx * (0.55 + k * 0.12),
+                Math.sin(a0 + 0.25) * r.ry * (0.55 + k * 0.12)
+            );
+        }
+        ctx.strokeStyle = 'rgba(10,9,7,0.35)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        if (r.moss) {
+            ctx.beginPath();
+            ctx.ellipse(r.rx * 0.05, r.ry * 0.12, r.rx * 0.60, r.ry * 0.42, 0, 0, SS.TAU);
+            ctx.fillStyle = 'rgba(56,72,34,0.45)';
+            ctx.fill();
+        }
+
+        /* Мокрый срез: светлая дуга по верхней грани */
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r.rx * 0.80, r.ry * 0.78, 0, Math.PI * 1.10, Math.PI * 1.78);
+        ctx.strokeStyle = 'rgba(228,238,232,' + (lit ? 0.34 : 0.22) + ')';
+        ctx.lineWidth = Math.max(1.2, r.ry * 0.12);
+        ctx.stroke();
+        ctx.restore();
+    },
+
+    frame(s) {
+        const { ctx, w, h, t, dt } = s;
+        this.layout(s);
+        const p = s.pool;
+
+        /* --- Берег --- */
+        const rockBg = ctx.createLinearGradient(0, 0, w * 0.3, h);
+        rockBg.addColorStop(0, '#625a4d');
+        rockBg.addColorStop(0.55, '#3b342b');
+        rockBg.addColorStop(1, '#161412');
+        ctx.fillStyle = rockBg;
+        ctx.fillRect(0, 0, w, h);
+
+        /* --- Дно лужи --- */
+        ctx.save();
+        this.poolPath(s, ctx);
+        ctx.clip();
+
+        const floor = ctx.createLinearGradient(0, p.y - p.ry, 0, p.y + p.ry);
+        floor.addColorStop(0, '#75694f');
+        floor.addColorStop(0.45, '#5a513d');
+        floor.addColorStop(1, '#38331f');
+        ctx.fillStyle = floor;
+        ctx.fillRect(0, 0, w, h);
+
+        /* Глубина тянется к дальнему берегу */
+        const shade = ctx.createRadialGradient(p.x, p.y + p.ry * 0.15, p.rx * 0.1, p.x, p.y, p.rx * 1.05);
+        shade.addColorStop(0, 'rgba(18,20,12,0)');
+        shade.addColorStop(0.7, 'rgba(18,20,12,0.18)');
+        shade.addColorStop(1, 'rgba(18,20,12,0.52)');
+        ctx.fillStyle = shade;
+        ctx.fillRect(0, 0, w, h);
+
+        for (let i = 0; i < s.pebbles.length; i++) {
+            const q = s.pebbles[i];
+            ctx.save();
+            ctx.translate(q.x, q.y);
+            ctx.rotate(q.rot);
+            ctx.fillStyle = 'hsl(' + q.hue.toFixed(0) + ',16%,' + (q.light * 38).toFixed(0) + '%)';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, q.r, q.r * 0.7, 0, 0, SS.TAU);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(-q.r * 0.12, -q.r * 0.2, q.r * 0.62, q.r * 0.28, 0, Math.PI, SS.TAU);
+            ctx.strokeStyle = 'rgba(228,218,192,0.22)';
+            ctx.lineWidth = Math.max(0.8, q.r * 0.16);
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        /* Водоросли в тенистом углу */
+        for (let i = 0; i < 5; i++) {
+            const bx = p.x - p.rx * (0.42 + i * 0.09);
+            const by = p.y + p.ry * (0.40 + i * 0.05);
+            const sway = Math.sin(t * 0.9 + i) * 9;
+            ctx.beginPath();
+            ctx.moveTo(bx, by);
+            ctx.quadraticCurveTo(bx + sway, by - h * 0.045, bx + sway * 1.6, by - h * 0.09);
+            ctx.strokeStyle = 'rgba(52,72,36,0.80)';
+            ctx.lineWidth = 3.2;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+        }
+
+        /* --- Вода: тонкий оттенок + полосы отражённого неба --- */
+        const water = ctx.createLinearGradient(0, p.y - p.ry, 0, p.y + p.ry);
+        water.addColorStop(0, 'rgba(88,134,152,0.30)');
+        water.addColorStop(0.5, 'rgba(58,110,130,0.15)');
+        water.addColorStop(1, 'rgba(96,134,134,0.05)');
+        ctx.fillStyle = water;
+        ctx.fillRect(0, 0, w, h);
+
+        for (let i = 0; i < 3; i++) {
+            const yy = p.y - p.ry * (0.55 - i * 0.30);
+            const skyRefl = ctx.createLinearGradient(0, yy - h * 0.014, 0, yy + h * 0.014);
+            skyRefl.addColorStop(0, 'rgba(170,212,232,0)');
+            skyRefl.addColorStop(0.5, 'rgba(170,212,232,0.08)');
+            skyRefl.addColorStop(1, 'rgba(170,212,232,0)');
+            ctx.fillStyle = skyRefl;
+            ctx.fillRect(0, yy - h * 0.014, w, h * 0.028);
+        }
+
+        /* Рябь */
+        for (let i = 0; i < s.ripples.length; i++) {
+            const rp = s.ripples[i];
+            const phase = ((t + rp.offset) % rp.period) / rp.period;
+            const fade = (1 - phase) * (1 - phase);
+            if (fade <= 0.02) continue;
+            for (let k = 0; k < 2; k++) {
+                const rr = phase * p.rx * 0.32 - k * p.rx * 0.035;
+                if (rr <= 1) continue;
+                ctx.beginPath();
+                ctx.ellipse(rp.x, rp.y, rr, rr * 0.60, 0, 0, SS.TAU);
+                ctx.strokeStyle = 'rgba(228,246,246,' + (fade * (0.30 - k * 0.13)).toFixed(3) + ')';
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+            }
+        }
+
+        /* Соринки */
+        for (let i = 0; i < s.bits.length; i++) {
+            const b = s.bits[i];
+            b.x += b.vx * dt + Math.sin(t * 0.7 + i) * 0.25;
+            b.y += b.vy * dt;
+            ctx.save();
+            ctx.translate(b.x, b.y);
+            ctx.rotate(b.rot + t * 0.05);
+            ctx.fillStyle = 'rgba(84,66,40,0.55)';
+            ctx.fillRect(-b.r, -b.r * 0.35, b.r * 2, b.r * 0.7);
+            ctx.restore();
+        }
+
+        ctx.restore(); /* конец клипа */
+
+        /* --- Дальние камни: за лучей воды, до плёнки нет — рисуем сейчас --- */
+        for (let i = 0; i < s.rocks.length; i++) {
+            const r = s.rocks[i];
+            const px = p.x + Math.cos(r.a) * p.rx * r.dist;
+            const py = p.y + Math.sin(r.a) * p.ry * r.dist * 0.95;
+            /* Камни ближнего берега (низ экрана) чуть светлее */
+            this.drawRock(ctx, r, px, py, Math.sin(r.a) > 0);
+        }
+
+        /* --- Кромка воды поверх камней --- */
+        this.poolPath(s, ctx);
+        ctx.strokeStyle = 'rgba(226,242,232,0.22)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        SS.vignette(ctx, w, h, 0.84);
+    }
+});

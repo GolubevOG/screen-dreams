@@ -937,6 +937,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "nebulacocoon",
+      "name": "Nebula Cocoon",
+      "description": "Кокон звёздной пыли, внутри которого загорается протозвезда",
+      "category": "Космос",
+      "preview": "images/previews/nebulacocoon.png",
+      "path": "screensavers/nebulacocoon/",
+      "tags": [
+        "nebula",
+        "star",
+        "dust"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "neon",
       "name": "Neon",
       "description": "Неоновая вывеска на мокрой стене в ночном городе",
@@ -947,6 +961,20 @@
         "neon",
         "abstract",
         "cyberpunk"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "obsidian",
+      "name": "Obsidian",
+      "description": "Обсидиановые осколки с радужной плёнкой на гранях",
+      "category": "Абстракция",
+      "preview": "images/previews/obsidian.png",
+      "path": "screensavers/obsidian/",
+      "tags": [
+        "obsidian",
+        "glass",
+        "prism"
       ],
       "technology": "canvas2d"
     },
@@ -1003,6 +1031,20 @@
         "paintsplat",
         "paint",
         "interactive"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "papercut",
+      "name": "Paper Cut",
+      "description": "Многослойный бумажный пейзаж с домиками и луной",
+      "category": "Абстракция",
+      "preview": "images/previews/papercut.png",
+      "path": "screensavers/papercut/",
+      "tags": [
+        "paper",
+        "layers",
+        "landscape"
       ],
       "technology": "canvas2d"
     },
@@ -1371,6 +1413,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "sundial",
+      "name": "Sundial",
+      "description": "Солнечные часы на камне, тень по реальному времени",
+      "category": "Часы",
+      "preview": "images/previews/sundial.png",
+      "path": "screensavers/sundial/",
+      "tags": [
+        "sundial",
+        "shadow",
+        "stone"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "sunriseclock",
       "name": "Sunrise Clock",
       "description": "Небо и солнце по текущему времени суток",
@@ -1441,6 +1497,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "tidepool",
+      "name": "Tide Pool",
+      "description": "Приливная лужа среди мокрых камней с рябью и солнцем",
+      "category": "Природа",
+      "preview": "images/previews/tidepool.png",
+      "path": "screensavers/tidepool/",
+      "tags": [
+        "water",
+        "pool",
+        "rock"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "toasters",
       "name": "Flying Toasters",
       "description": "Летающие тостеры с крыльями, как в After Dark",
@@ -1493,6 +1563,20 @@
         "truchet",
         "abstract",
         "math"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "umbra",
+      "name": "Umbra",
+      "description": "Тени листвы, качающейся на освещённой вечерней стене",
+      "category": "Природа",
+      "preview": "images/previews/umbra.png",
+      "path": "screensavers/umbra/",
+      "tags": [
+        "shadows",
+        "leaves",
+        "light"
       ],
       "technology": "canvas2d"
     },

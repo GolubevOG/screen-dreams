@@ -142,22 +142,28 @@ const META = {
     kintsugi: ["Kintsugi", "Керамическая чаша, трещины которой склеены светящимся золотом", ["kintsugi","ceramics","gold"]],
     toucan: ["Toucan", "Клюв тукана крупным планом среди сумрачной зелени джунглей", ["toucan","birds","tropic"]],
     sandstorm: ["Sand Storm", "Песчаная буря на плато: дюны слоями, струи песка над гребнями", ["sand","desert","storm"]],
+    obsidian: ["Obsidian", "Обсидиановые осколки с радужной плёнкой на гранях", ["obsidian","glass","prism"]],
+    umbra: ["Umbra", "Тени листвы, качающейся на освещённой вечерней стене", ["shadows","leaves","light"]],
+    tidepool: ["Tide Pool", "Приливная лужа среди мокрых камней с рябью и солнцем", ["water","pool","rock"]],
+    nebulacocoon: ["Nebula Cocoon", "Кокон звёздной пыли, внутри которого загорается протозвезда", ["nebula","star","dust"]],
+    papercut: ["Paper Cut", "Многослойный бумажный пейзаж с домиками и луной", ["paper","layers","landscape"]],
+    sundial: ["Sundial", "Солнечные часы на камне, тень по реальному времени", ["sundial","shadow","stone"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
  * а не по совпадению тегов, — иначе новые заставки выпадают из фильтров. */
 const CATEGORIES = {
     'Космос': ['matrix', 'starfield', 'galaxy', 'nebula', 'asteroid', 'meteor', 'wormhole', 'blackhole',
-        'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars'],
+        'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars', 'nebulacocoon'],
     'Природа': ['snow', 'rain', 'fire', 'lava', 'ocean', 'aurora', 'lightning', 'waves', 'fireflies',
         'butterfly', 'forest', 'waterfall', 'sakura', 'volcano', 'jellyfish', 'aquarium', 'tornado',
-        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm'],
+        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm', 'umbra', 'tidepool'],
     'Абстракция': ['particles', 'gradient', 'plasma', 'confetti', 'pulse', 'dna', 'bubbles', 'circle',
         'ripple', 'spiral', 'crystal', 'geometric', 'neon', 'flowfield', 'mystify', 'pipes', 'donut',
         'fractaltree', 'mandelbrot', 'julia', 'moire', 'voronoi', 'kaleidoscope', 'metaballs', 'truchet',
-        'harmonograph', 'magnetic', 'fractalterrain', 'ferrofluid', 'chladni', 'lissajous', 'temari', 'fluidink', 'marble', 'lightningsphere', 'sobel', 'stainedglass', 'kintsugi'],
+        'harmonograph', 'magnetic', 'fractalterrain', 'ferrofluid', 'chladni', 'lissajous', 'temari', 'fluidink', 'marble', 'lightningsphere', 'sobel', 'stainedglass', 'kintsugi', 'obsidian', 'papercut'],
     'Часы': ['clock', 'flipclock', 'moonclock', 'pixelclock', 'gravityclock', 'orbitclock', 'starclock',
-        'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock'],
+        'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial'],
     'Интерактив': ['maze', 'disco', 'firework', 'pendulum', 'sand', 'pong', 'dvd', 'breakout', 'snake',
         'tetris', 'gravitywells', 'piano', 'paintsplat'],
     'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal']
