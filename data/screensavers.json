@@ -433,6 +433,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "fluidink",
+      "name": "Fluid Ink",
+      "description": "Чернила, капающие в воду и растекающиеся клубами завихрений",
+      "category": "Абстракция",
+      "preview": "images/previews/fluidink.png",
+      "path": "screensavers/fluidink/",
+      "tags": [
+        "ink",
+        "water",
+        "fluid"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "flyingwindows",
       "name": "Flying Windows",
       "description": "Логотипы Windows, летящие в 3D-пространстве",
@@ -699,6 +713,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "lightningsphere",
+      "name": "Lightning Sphere",
+      "description": "Шаровая молния с плазменной рябью и дугами в ночной комнате",
+      "category": "Абстракция",
+      "preview": "images/previews/lightningsphere.png",
+      "path": "screensavers/lightningsphere/",
+      "tags": [
+        "plasma",
+        "energy",
+        "glow"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "lissajous",
       "name": "Lissajous",
       "description": "Светящаяся кривая Лиссажу, которую рисует луч осциллографа",
@@ -737,6 +765,20 @@
         "mandelbrot",
         "fractal",
         "math"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "marble",
+      "name": "Marble",
+      "description": "Мраморная слюда с прожилками цветного стекла и золотой пылью",
+      "category": "Абстракция",
+      "preview": "images/previews/marble.png",
+      "path": "screensavers/marble/",
+      "tags": [
+        "marble",
+        "stone",
+        "texture"
       ],
       "technology": "canvas2d"
     },
@@ -1175,6 +1217,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "sobel",
+      "name": "Sobel",
+      "description": "Живой пейзаж, от которого остались только контурные линии",
+      "category": "Абстракция",
+      "preview": "images/previews/sobel.png",
+      "path": "screensavers/sobel/",
+      "tags": [
+        "sobel",
+        "edge",
+        "generative"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "solarsystem",
       "name": "Solar System",
       "description": "Солнце, планеты на орбитах и тонкие эллипсы путей",
@@ -1423,6 +1479,20 @@
         "waves",
         "water",
         "abstract"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "wingbeat",
+      "name": "Wingbeat",
+      "description": "Крылья бабочки крупным планом, медленно раскрывающиеся на бархате",
+      "category": "Природа",
+      "preview": "images/previews/wingbeat.png",
+      "path": "screensavers/wingbeat/",
+      "tags": [
+        "butterfly",
+        "wings",
+        "macro"
       ],
       "technology": "canvas2d"
     },
