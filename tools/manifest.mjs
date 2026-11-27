@@ -126,7 +126,12 @@ const META = {
     flyingwindows: ['Flying Windows', 'Логотипы Windows, летящие в 3D-пространстве', ['windows', 'retro', '3d']],
     pacman: ['Pac-Man', 'Пакман бегает по лабиринту, за ним призрак', ['pacman', 'arcade', 'retro']],
     wireframe: ['Wireframe', 'Каркасный неоновый ландшафт, летящий на камеру', ['wireframe', 'retro', 'neon']],
-    terminal: ['Terminal', 'Терминал с падающим текстом и фосфорным свечением', ['terminal', 'retro', 'text']]
+    terminal: ['Terminal', 'Терминал с падающим текстом и фосфорным свечением', ['terminal', 'retro', 'text']],
+    chladni: ['Chladni', 'Узоры из песчинок на вибрирующей пластине', ['chladni', 'sound', 'math']],
+    ferrofluid: ['Ferrofluid', 'Магнитная жидкость, шипы которой растут вдоль силовых линий', ['ferrofluid', 'magnet', 'fluid']],
+    lissajous: ['Lissajous', 'Светящаяся кривая Лиссажу, которую рисует луч осциллографа', ['lissajous', 'scope', 'neon']],
+    temari: ['Temari', 'Японский шар-темари, расшитый золотыми дугами нитей', ['temari', 'culture', 'thread']],
+    hexisle: ['Hex Isle', 'Остров из светящихся сот, уходящий к горизонту ночной воды', ['hexisle', 'islands', 'night']],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
@@ -136,11 +141,11 @@ const CATEGORIES = {
         'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars'],
     'Природа': ['snow', 'rain', 'fire', 'lava', 'ocean', 'aurora', 'lightning', 'waves', 'fireflies',
         'butterfly', 'forest', 'waterfall', 'sakura', 'volcano', 'jellyfish', 'aquarium', 'tornado',
-        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder'],
+        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle'],
     'Абстракция': ['particles', 'gradient', 'plasma', 'confetti', 'pulse', 'dna', 'bubbles', 'circle',
         'ripple', 'spiral', 'crystal', 'geometric', 'neon', 'flowfield', 'mystify', 'pipes', 'donut',
         'fractaltree', 'mandelbrot', 'julia', 'moire', 'voronoi', 'kaleidoscope', 'metaballs', 'truchet',
-        'harmonograph', 'magnetic', 'fractalterrain'],
+        'harmonograph', 'magnetic', 'fractalterrain', 'ferrofluid', 'chladni', 'lissajous', 'temari'],
     'Часы': ['clock', 'flipclock', 'moonclock', 'pixelclock', 'gravityclock', 'orbitclock', 'starclock',
         'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock'],
     'Интерактив': ['maze', 'disco', 'firework', 'pendulum', 'sand', 'pong', 'dvd', 'breakout', 'snake',

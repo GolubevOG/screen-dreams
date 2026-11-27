@@ -1,0 +1,523 @@
+/* kit.js */
+/* Screen Dreams — общий рантайм заставок.
+ *
+ * Любая заставка подключается так:
+ *   <canvas id="canvas"></canvas>
+ *   <script src="../_shared/kit.js"></script>
+ *   <script src="script.js"></script>
+ *
+ * В script.js:
+ *   SS.start({
+ *     init(s) { ... },   // вызывается при старте и при каждом resize
+ *     frame(s) { ... }   // вызывается каждый кадр, s.t — секунды, s.dt — шаг
+ *   });
+ *
+ * Что даёт kit:
+ *  - canvas с учётом devicePixelRatio (не мыло на retina/4K)
+ *  - время в секундах вместо счётчика кадров (одинаковая скорость на любом FPS)
+ *  - авто-пауза, когда вкладка скрыта
+ *  - режим ?preview=1 → без контролов, ограничение кадров
+ *  - адаптивное понижение качества, если не тянет
+ *  - общие утилиты: случайные числа с сидом, шум, палитры, свечение, виньетка
+ *  - контролы «Назад» / «Полный экран», Escape, watermark — вставляются сами
+ */
+(function () {
+    'use strict';
+
+    const DPR_CAP = 2;
+    const PREVIEW_FPS = 30;
+
+    /* ------------------------------------------------------------------ */
+    /* Утилиты                                                             */
+    /* ------------------------------------------------------------------ */
+
+    const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const smoothstep = (t) => {
+        const x = clamp(t, 0, 1);
+        return x * x * (3 - 2 * x);
+    };
+    const TAU = Math.PI * 2;
+
+    /** Генератор псевдослучайных чисел с сидом (mulberry32). */
+    function rng(seed) {
+        let a = seed >>> 0;
+        return function () {
+            a = (a + 0x6d2b79f5) >>> 0;
+            let t = a;
+            t = Math.imul(t ^ (t >>> 15), t | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    /** Двумерный value-noise с плавной интерполяцией. Возвращает 0..1. */
+    function makeNoise(seed) {
+        const random = rng(seed);
+        const size = 256;
+        const table = new Float32Array(size * size);
+        for (let i = 0; i < table.length; i++) table[i] = random();
+
+        const at = (x, y) => table[((y & 255) << 8) + (x & 255)];
+
+        function noise2(x, y) {
+            const xi = Math.floor(x);
+            const yi = Math.floor(y);
+            const xf = smoothstep(x - xi);
+            const yf = smoothstep(y - yi);
+            const a = at(xi, yi);
+            const b = at(xi + 1, yi);
+            const c = at(xi, yi + 1);
+            const d = at(xi + 1, yi + 1);
+            return lerp(lerp(a, b, xf), lerp(c, d, xf), yf);
+        }
+
+        /** Фрактальный шум из нескольких октав. */
+        noise2.fbm = function (x, y, octaves, lacunarity, gain) {
+            let amp = 1;
+            let freq = 1;
+            let sum = 0;
+            let norm = 0;
+            const oct = octaves || 4;
+            for (let i = 0; i < oct; i++) {
+                sum += noise2(x * freq, y * freq) * amp;
+                norm += amp;
+                amp *= gain === undefined ? 0.5 : gain;
+                freq *= lacunarity === undefined ? 2 : lacunarity;
+            }
+            return sum / norm;
+        };
+
+        return noise2;
+    }
+
+    const hsl = (h, s, l, a) =>
+        a === undefined
+            ? 'hsl(' + h + ',' + s + '%,' + l + '%)'
+            : 'hsla(' + h + ',' + s + '%,' + l + '%,' + a + ')';
+
+    /** Мягкое радиальное свечение. Аддитивное — само переключает режим. */
+    function glow(ctx, x, y, radius, color, alpha) {
+        if (radius <= 0) return;
+        const prev = ctx.globalCompositeOperation;
+        ctx.globalCompositeOperation = 'lighter';
+        const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
+        grad.addColorStop(0, color);
+        grad.addColorStop(1, 'transparent');
+        ctx.globalAlpha = alpha === undefined ? 1 : alpha;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = prev;
+    }
+
+    /** Затемнение по краям экрана — добавляет глубину плоским сценам. */
+    function vignette(ctx, w, h, strength, color) {
+        const s = strength === undefined ? 0.75 : strength;
+        const grad = ctx.createRadialGradient(
+            w * 0.5, h * 0.5, Math.min(w, h) * 0.25,
+            w * 0.5, h * 0.5, Math.hypot(w, h) * 0.75
+        );
+        grad.addColorStop(0, 'transparent');
+        grad.addColorStop(1, color || 'rgba(0,0,0,' + s + ')');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+    }
+
+    /** Готовые гармоничные палитры: массив [h, s, l]. */
+    const PALETTES = {
+        aurora: [[160, 90, 60], [190, 95, 62], [285, 70, 66], [140, 85, 55]],
+        fire: [[8, 95, 60], [28, 100, 60], [45, 100, 65], [350, 90, 55]],
+        ocean: [[200, 85, 55], [215, 80, 45], [185, 90, 62], [240, 60, 60]],
+        neon: [[300, 100, 65], [195, 100, 60], [120, 100, 60], [55, 100, 62]],
+        gold: [[42, 95, 62], [30, 90, 55], [52, 100, 70], [20, 80, 50]],
+        mono: [[210, 25, 70], [210, 20, 55], [210, 15, 40], [210, 30, 80]],
+        candy: [[330, 95, 68], [280, 85, 70], [200, 95, 68], [45, 100, 70]]
+    };
+
+    /** Палитра → массив CSS-цветов с сидом для выбора. */
+    function paletteToColors(name, alpha) {
+        const p = PALETTES[name] || PALETTES.aurora;
+        return p.map((c) => hsl(c[0], c[1], c[2], alpha));
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Разметка контролов                                                  */
+    /* ------------------------------------------------------------------ */
+
+    function injectChrome(isPreview, title) {
+        if (isPreview) {
+            document.body.classList.add('ss-preview');
+            return;
+        }
+        const style = document.createElement('style');
+        style.textContent =
+            '.sd-controls{position:fixed;top:18px;left:18px;right:18px;display:flex;' +
+            'justify-content:space-between;align-items:center;z-index:100;opacity:0;' +
+            'transition:opacity .35s ease;pointer-events:none;font-family:system-ui,sans-serif}' +
+            'body:hover .sd-controls{opacity:1;pointer-events:auto}' +
+            '.sd-btn{background:rgba(255,255,255,.08);color:#fff;padding:10px 18px;border:1px solid rgba(255,255,255,.14);' +
+            'border-radius:9px;cursor:pointer;font-size:13px;letter-spacing:.02em;text-decoration:none;' +
+            'backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:background .2s,border-color .2s}' +
+            '.sd-btn:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.35)}' +
+            '.sd-title{color:rgba(255,255,255,.35);font-size:12px;letter-spacing:.18em;text-transform:uppercase}' +
+            '.sd-mark{position:fixed;bottom:16px;right:20px;color:rgba(255,255,255,.18);font-size:12px;' +
+            'font-family:ui-monospace,monospace;z-index:100;pointer-events:none;letter-spacing:.08em}';
+        document.head.appendChild(style);
+
+        const box = document.createElement('div');
+        box.className = 'sd-controls';
+        box.innerHTML =
+            '<a class="sd-btn" href="../../index.html">&#8592; К галерее</a>' +
+            '<span class="sd-title">' + (title || '') + '</span>' +
+            '<button class="sd-btn" id="sdFullscreen">&#9974; Полный экран</button>';
+        document.body.appendChild(box);
+
+        const mark = document.createElement('div');
+        mark.className = 'sd-mark';
+        mark.textContent = 'GolubevOG';
+        document.body.appendChild(mark);
+
+        const btn = box.querySelector('#sdFullscreen');
+        btn.addEventListener('click', () => SS.toggleFullscreen());
+    }
+
+    function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+            const el = document.documentElement;
+            const req = el.requestFullscreen || el.webkitRequestFullscreen;
+            if (req) req.call(el);
+        } else {
+            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit) exit.call(document);
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Рантайм                                                             */
+    /* ------------------------------------------------------------------ */
+
+    function start(config) {
+        const params = new URLSearchParams(location.search);
+        const isPreview = params.get('preview') === '1';
+
+        const canvas = document.getElementById('canvas') || document.querySelector('canvas');
+        if (!canvas) throw new Error('kit.js: не найден <canvas id="canvas">');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        const s = {
+            canvas: canvas,
+            ctx: ctx,
+            w: 0,
+            h: 0,
+            dpr: 1,
+            t: 0,
+            dt: 0,
+            frameCount: 0,
+            isPreview: isPreview,
+            quality: 1,
+            random: rng(Date.now() & 0xffffffff)
+        };
+
+        /* Размеры и DPR */
+        let firstResize = true;
+        function resize() {
+            const cssW = window.innerWidth;
+            const cssH = window.innerHeight;
+            const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP) * s.quality;
+            canvas.width = Math.round(cssW * dpr);
+            canvas.height = Math.round(cssH * dpr);
+            canvas.style.width = cssW + 'px';
+            canvas.style.height = cssH + 'px';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            s.w = cssW;
+            s.h = cssH;
+            s.dpr = dpr;
+            if (config.init) config.init.call(config, s, firstResize);
+            firstResize = false;
+        }
+
+        let resizeTimer = 0;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(resize, 120);
+        });
+
+        /* Цикл */
+        const minDt = 1 / 240;
+        const maxDt = 1 / 20;
+        const frameGate = isPreview ? 1000 / PREVIEW_FPS : 0;
+        let lastTime = 0;
+        let gateAcc = 0;
+        let rafId = 0;
+        let running = false;
+        let slowFrames = 0;
+
+        function loop(now) {
+            if (!running) return;
+            const raw = lastTime ? (now - lastTime) / 1000 : 1 / 60;
+            lastTime = now;
+
+            if (frameGate) {
+                gateAcc += raw * 1000;
+                if (gateAcc < frameGate) {
+                    rafId = requestAnimationFrame(loop);
+                    return;
+                }
+                gateAcc = 0;
+            }
+
+            const dt = clamp(raw, minDt, maxDt);
+            s.dt = dt;
+            s.t += isPreview ? dt * 0.6 : dt;
+            s.frameCount++;
+
+            if (config.frame) config.frame.call(config, s);
+
+            // Адаптивное качество: если стабильно тормозит — снижаем DPR
+            if (raw > 1 / 28) {
+                slowFrames++;
+                if (slowFrames > 90 && s.quality > 0.55) {
+                    s.quality = Math.max(0.55, s.quality - 0.25);
+                    slowFrames = 0;
+                    resize();
+                }
+            } else if (slowFrames > 0) {
+                slowFrames--;
+            }
+
+            rafId = requestAnimationFrame(loop);
+        }
+
+        function play() {
+            if (running) return;
+            running = true;
+            lastTime = 0;
+            rafId = requestAnimationFrame(loop);
+        }
+
+        function pause() {
+            running = false;
+            cancelAnimationFrame(rafId);
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) pause();
+            else play();
+        });
+
+        /* Escape: сначала выход из фуллскрина, потом назад в галерею */
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                if (document.fullscreenElement) {
+                    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+                    if (exit) exit.call(document);
+                } else {
+                    window.location.href = '../../index.html';
+                }
+            }
+            if (config.onKey) config.onKey(e, s);
+        });
+
+        if (config.onPointer !== false) {
+            const send = (type) => (e) => {
+                if (!config[type]) return;
+                const rect = canvas.getBoundingClientRect();
+                config[type].call(config, {
+                    x: e.clientX - rect.left,
+                    y: e.clientY - rect.top,
+                    nx: (e.clientX - rect.left) / s.w,
+                    ny: (e.clientY - rect.top) / s.h
+                }, s);
+            };
+            canvas.addEventListener('pointermove', send('onPointerMove'));
+            canvas.addEventListener('pointerdown', send('onPointerDown'));
+            canvas.addEventListener('pointerup', send('onPointerUp'));
+        }
+
+        injectChrome(isPreview, config.title || document.title);
+        document.title = config.title || document.title;
+
+        resize();
+        play();
+        return s;
+    }
+
+    window.SS = {
+        start: start,
+        toggleFullscreen: toggleFullscreen,
+        clamp: clamp,
+        lerp: lerp,
+        smoothstep: smoothstep,
+        TAU: TAU,
+        rng: rng,
+        makeNoise: makeNoise,
+        hsl: hsl,
+        glow: glow,
+        vignette: vignette,
+        PALETTES: PALETTES,
+        paletteToColors: paletteToColors
+    };
+})();
+
+/* script.js */
+/* Temari — японский шар-темари, расшитый геометрическими дугами нитей.
+ *
+ * Слои: тёмный фон с мягкой подсветкой → шар из градиента с тенью шва →
+ * дуги «планет» по меридианам (Sim, Венеция, Сосна) → обводка полюсов →
+ * блик и контровой свет → виньетка.
+ *
+ * Приём. Шар — это просто круг, а вышивка — семейство эллипсов с общим
+ * центром: одна и та же дуга повёрнута на N углов, поэтому рисунок
+ * симметричен. Медленное вращение сдвигает фазу, и шар «поворачивается».
+ */
+SS.start({
+    title: 'Temari',
+
+    init(s) {
+        s.random = SS.rng(777);
+        this.layout(s);
+    },
+
+    layout(s) {
+        const { w, h } = s;
+        s.cx = w * 0.5;
+        s.cy = h * 0.5;
+        s.R = Math.min(w, h) * 0.38;
+    },
+
+    /** Одна вышитая дуга: эллипс сжатый по одному направлению. */
+    arc(ctx, cx, cy, r, squeeze, angle) {
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, r, r * squeeze, angle, 0, Math.PI);
+        ctx.stroke();
+    },
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+        this.layout(s);
+
+        /* --- Фон: тёплый сумрак, свет справа сверху --- */
+        const bg = ctx.createRadialGradient(
+            s.cx + s.R * 0.8, s.cy - s.R * 0.9, 0,
+            s.cx, s.cy, Math.max(w, h) * 0.95
+        );
+        bg.addColorStop(0, '#241a18');
+        bg.addColorStop(0.45, '#100c0c');
+        bg.addColorStop(1, '#050404');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        /* --- Тень под шаром --- */
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(s.cx + s.R * 0.12, s.cy + s.R * 0.94, s.R * 0.78, s.R * 0.14, 0, 0, SS.TAU);
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.filter = 'blur(16px)';
+        ctx.fill();
+        ctx.restore();
+
+        /* --- Шар: основа */
+        const ball = ctx.createRadialGradient(
+            s.cx - s.R * 0.35, s.cy - s.R * 0.4, s.R * 0.05,
+            s.cx, s.cy, s.R * 1.02
+        );
+        ball.addColorStop(0, '#6d2f38');
+        ball.addColorStop(0.55, '#3d1820');
+        ball.addColorStop(1, '#170809');
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, s.R, 0, SS.TAU);
+        ctx.fillStyle = ball;
+        ctx.fill();
+
+        /* --- Вышивка: только внутри шара --- */
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, s.R * 0.995, 0, SS.TAU);
+        ctx.clip();
+
+        const spin = t * 0.09;
+        const gold = 'rgba(240,205,140,0.85)';
+        const lightGold = 'rgba(255,236,190,0.55)';
+
+        /* Меридианы: 8 дуг, повёрнутых по кругу */
+        ctx.lineWidth = Math.max(1.2, s.R * 0.012);
+        ctx.strokeStyle = lightGold;
+        for (let i = 0; i < 8; i++) {
+            const a = spin * 0.6 + (i / 8) * Math.PI;
+            this.arc(ctx, s.cx, s.cy, s.R * 0.96, 0.32 + 0.03 * Math.sin(t * 0.5 + i), a);
+        }
+
+        /* Венеция: восемь лепестков от полюса */
+        ctx.strokeStyle = gold;
+        for (let i = 0; i < 8; i++) {
+            const a = -spin + (i / 8) * SS.TAU;
+            const ox = s.cx + Math.cos(a) * s.R * 0.45;
+            const oy = s.cy + Math.sin(a) * s.R * 0.45;
+            ctx.beginPath();
+            ctx.arc(ox, oy, s.R * 0.52, 0, SS.TAU);
+            ctx.stroke();
+        }
+
+        /* Сосна: линии, идущие параллельно оси */
+        ctx.strokeStyle = 'rgba(250,220,160,0.30)';
+        ctx.lineWidth = Math.max(0.8, s.R * 0.007);
+        for (let i = -6; i <= 6; i++) {
+            const off = (i / 6.5) * s.R;
+            const half = Math.sqrt(Math.max(0, s.R * s.R - off * off));
+            const wob = Math.sin(t * 0.7 + i * 0.5) * s.R * 0.02;
+            ctx.beginPath();
+            ctx.moveTo(s.cx + off + wob, s.cy - half);
+            ctx.lineTo(s.cx + off - wob, s.cy + half);
+            ctx.stroke();
+        }
+
+        /* Полюс: кольцо с точкой в центре */
+        ctx.strokeStyle = 'rgba(255,240,205,0.9)';
+        ctx.lineWidth = Math.max(1.2, s.R * 0.014);
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, s.R * 0.13, 0, SS.TAU);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,240,205,0.85)';
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, s.R * 0.035, 0, SS.TAU);
+        ctx.fill();
+
+        /* Тени между нитями: лёгкое затемнение снизу */
+        const shade = ctx.createLinearGradient(s.cx, s.cy - s.R, s.cx, s.cy + s.R);
+        shade.addColorStop(0, 'rgba(0,0,0,0)');
+        shade.addColorStop(0.65, 'rgba(0,0,0,0.08)');
+        shade.addColorStop(1, 'rgba(0,0,0,0.42)');
+        ctx.fillStyle = shade;
+        ctx.fillRect(s.cx - s.R, s.cy - s.R, s.R * 2, s.R * 2);
+
+        ctx.restore();
+
+        /* --- Блик и контровой свет по краю --- */
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, s.R, 0, SS.TAU);
+        ctx.clip();
+        const spec = ctx.createRadialGradient(
+            s.cx - s.R * 0.42, s.cy - s.R * 0.46, 0,
+            s.cx - s.R * 0.42, s.cy - s.R * 0.46, s.R * 0.55
+        );
+        spec.addColorStop(0, 'rgba(255,230,200,0.34)');
+        spec.addColorStop(1, 'rgba(255,230,200,0)');
+        ctx.fillStyle = spec;
+        ctx.beginPath();
+        ctx.arc(s.cx - s.R * 0.42, s.cy - s.R * 0.46, s.R * 0.55, 0, SS.TAU);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.arc(s.cx, s.cy, s.R, Math.PI * 1.05, Math.PI * 1.55);
+        ctx.strokeStyle = 'rgba(255,220,170,0.22)';
+        ctx.lineWidth = Math.max(1, s.R * 0.01);
+        ctx.stroke();
+
+        SS.vignette(ctx, w, h, 0.88);
+    }
+});

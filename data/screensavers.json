@@ -182,6 +182,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "chladni",
+      "name": "Chladni",
+      "description": "Узоры из песчинок на вибрирующей пластине",
+      "category": "Абстракция",
+      "preview": "images/previews/chladni.png",
+      "path": "screensavers/chladni/",
+      "tags": [
+        "chladni",
+        "sound",
+        "math"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "circle",
       "name": "Circle",
       "description": "Круговая мандала из вращающихся дуг",
@@ -331,6 +345,20 @@
         "space",
         "sun",
         "cosmos"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "ferrofluid",
+      "name": "Ferrofluid",
+      "description": "Магнитная жидкость, шипы которой растут вдоль силовых линий",
+      "category": "Абстракция",
+      "preview": "images/previews/ferrofluid.png",
+      "path": "screensavers/ferrofluid/",
+      "tags": [
+        "ferrofluid",
+        "magnet",
+        "fluid"
       ],
       "technology": "canvas2d"
     },
@@ -545,6 +573,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "hexisle",
+      "name": "Hex Isle",
+      "description": "Остров из светящихся сот, уходящий к горизонту ночной воды",
+      "category": "Природа",
+      "preview": "images/previews/hexisle.png",
+      "path": "screensavers/hexisle/",
+      "tags": [
+        "hexisle",
+        "islands",
+        "night"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "hourglass",
       "name": "Hourglass",
       "description": "Песочные часы с пересыпающимся песком",
@@ -653,6 +695,20 @@
         "lightning",
         "storm",
         "weather"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "lissajous",
+      "name": "Lissajous",
+      "description": "Светящаяся кривая Лиссажу, которую рисует луч осциллографа",
+      "category": "Абстракция",
+      "preview": "images/previews/lissajous.png",
+      "path": "screensavers/lissajous/",
+      "tags": [
+        "lissajous",
+        "scope",
+        "neon"
       ],
       "technology": "canvas2d"
     },
@@ -1213,6 +1269,20 @@
         "clock",
         "sun",
         "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "temari",
+      "name": "Temari",
+      "description": "Японский шар-темари, расшитый золотыми дугами нитей",
+      "category": "Абстракция",
+      "preview": "images/previews/temari.png",
+      "path": "screensavers/temari/",
+      "tags": [
+        "temari",
+        "culture",
+        "thread"
       ],
       "technology": "canvas2d"
     },
