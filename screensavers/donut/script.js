@@ -126,6 +126,201 @@
         ctx.fillRect(0, 0, w, h);
     }
 
+    /* ------------------------------------------------------------------ */
+    /* Дешёвый блюр вместо ctx.filter                                      */
+    /* ------------------------------------------------------------------ */
+
+    /* ctx.filter = 'blur(Npx)' заставляет движок каждый кадр прогонять фильтр
+     * по всему полотну. На полноэкранном слое это стоит десятки миллисекунд:
+     * замеры давали 1-7 fps там, где без фильтра 50-60.
+     *
+     * Тот же результат дешевле: уменьшить картинку в несколько раз и
+     * растянуть обратно с билинейной интерполяцией. Мягкость та же, цена —
+     * копирование маленького буфера. Мелкие объекты (туманность-спрайт,
+     * щупальце) по-прежнему идут через настоящий filter: там он дёшев.
+     */
+    const SOFT = new WeakMap();
+
+    function installSoftBlur() {
+        if (typeof CanvasRenderingContext2D === 'undefined') return;
+        const proto = CanvasRenderingContext2D.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'filter');
+        if (!desc || !desc.set) return;
+
+        /* Режим: по умолчанию дешёвая подмена; ?blur=raw — честный filter,
+         * ?blur=off — без размытия совсем (для замеров). */
+        const Q = new URLSearchParams(location.search);
+        const MODE = Q.get('blur') || 'soft';
+
+        const BLUR_RE = /^blur\(\s*([\d.]+)px\s*\)$/;
+        /* Перехватываем любой радиус. Мелкий blur(1px) на крупной фигуре тоже
+         * дорог: замер aquarium давал 3 fps против 60 без фильтров. */
+        const MIN_RADIUS = 0;
+        Object.defineProperty(proto, 'filter', {
+            configurable: true,
+            get() {
+                return desc.get.call(this);
+            },
+            set(value) {
+                const m = typeof value === 'string' ? BLUR_RE.exec(value.trim()) : null;
+                const radius = m ? parseFloat(m[1]) : 0;
+                const st = SOFT.get(this) || { radius: 0, tmp: null, proj: null };
+                if (MODE === 'raw') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, value);
+                    return;
+                }
+                if (MODE === 'off') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (MODE === 'skip') {
+                    /* Совсем без размытия: крупное пятно рисуется резко */
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (radius >= MIN_RADIUS) {
+                    st.radius = radius;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                st.radius = 0;
+                SOFT.set(this, st);
+                desc.set.call(this, value);
+            }
+        });
+
+        /* save/restore восстанавливают настоящий filter, но не наш архив
+         * радиуса. Без этого сохранённый blur «протекал» на следующие
+         * drawImage даже после restore — и полноэкранный слой попадал в
+         * дорогую ветку. Держим стек сами. */
+        const origSave = proto.save;
+        const origRestore = proto.restore;
+        const STACK = new WeakMap();
+        proto.save = function softSave(...args) {
+            const st = SOFT.get(this);
+            const stack = STACK.get(this) || [];
+            stack.push(st ? st.radius : 0);
+            STACK.set(this, stack);
+            return origSave.apply(this, args);
+        };
+        proto.restore = function softRestore(...args) {
+            const r = origRestore.apply(this, args);
+            const stack = STACK.get(this);
+            const st = SOFT.get(this);
+            if (stack && st) st.radius = stack.length ? stack.pop() : 0;
+            return r;
+        };
+
+        const draw = proto.drawImage;
+
+        /* Заливка и обводка с blur: настоящий фильтр на крупной фигуре стоит
+         * как полноэкранный блюр (замер: 6 fps вместо 60). Рисуем резко —
+         * полупрозрачные слои всё равно дают мягкий край. */
+        for (const name of ['fill', 'stroke']) {
+            const orig = proto[name];
+            if (!orig) continue;
+            proto[name] = function softPaint(...args) {
+                const st = SOFT.get(this);
+                if (!st || !st.radius) return orig.apply(this, args);
+                return orig.apply(this, args);
+            };
+        }
+        proto.drawImage = function softDrawImage(img, ...rest) {
+            const st = SOFT.get(this);
+            if (!st || !st.radius) return draw.apply(this, [img, ...rest]);
+
+            /* Разбираем аргументы: 3, 5 или 9 штук */
+            let sx = 0;
+            let sy = 0;
+            let sw = img.width;
+            let sh = img.height;
+            let dx;
+            let dy;
+            let dw;
+            let dh;
+            if (rest.length === 2) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = sw;
+                dh = sh;
+            } else if (rest.length === 4) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = rest[2];
+                dh = rest[3];
+            } else if (rest.length === 8) {
+                sx = rest[0];
+                sy = rest[1];
+                sw = rest[2];
+                sh = rest[3];
+                dx = rest[4];
+                dy = rest[5];
+                dw = rest[6];
+                dh = rest[7];
+            } else {
+                return draw.apply(this, [img, ...rest]);
+            }
+            if (!(dw > 0 && dh > 0) || !(sw > 0 && sh > 0)) return draw.apply(this, [img, ...rest]);
+
+            /* Заметно ли это на кадре: пятно должно быть крупным */
+            const cw = this.canvas.width;
+            const ch = this.canvas.height;
+            const big = Math.abs(dw) >= cw * 0.30 || Math.abs(dh) >= ch * 0.25;
+            if (!big) {
+                desc.set.call(this, 'blur(' + st.radius + 'px)');
+                try {
+                    return draw.apply(this, [img, ...rest]);
+                } finally {
+                    desc.set.call(this, 'none');
+                }
+            }
+
+            /* Крупное пятно размывать незачем, если источник уже мелкий
+             * (низкодетальный слой, растянутый на экран): интерполяция при
+             * растяжении даёт ту же мягкость бесплатно. Настоящий блюр нужен
+             * только когда источник детальный. */
+            const srcDetail = Math.max(sw, sh) / Math.max(64, Math.abs(dw));
+            if (srcDetail <= 0.5) {
+                return draw.apply(this, [img, ...rest]);
+            }
+
+            /* Уменьшенная копия: во столько раз мельче, насколько крупный блюр */
+            const factor = Math.min(8, Math.max(2, Math.round(st.radius / 2.5)));
+            const tw = Math.max(1, Math.round(sw / factor));
+            const th = Math.max(1, Math.round(sh / factor));
+            let tmp = st.tmp;
+            if (!tmp) {
+                tmp = document.createElement('canvas');
+                st.tmp = tmp;
+            }
+            if (tmp.width !== tw || tmp.height !== th) {
+                tmp.width = tw;
+                tmp.height = th;
+            }
+            const tctx = tmp.getContext('2d');
+            tctx.globalCompositeOperation = 'copy';
+            tctx.imageSmoothingEnabled = true;
+            tctx.imageSmoothingQuality = 'low';
+            tctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+            tctx.globalCompositeOperation = 'source-over';
+
+            const prevSmooth = this.imageSmoothingEnabled;
+            this.imageSmoothingEnabled = true;
+            /* 'high' в software-растре стоит как настоящий блюр: на полный
+             * экран разница в разы, а на глаз её не видно */
+            this.imageSmoothingQuality = 'low';
+            draw.call(this, tmp, 0, 0, tw, th, dx, dy, dw, dh);
+            this.imageSmoothingEnabled = prevSmooth;
+        };
+    }
+
     /** Готовые гармоничные палитры: массив [h, s, l]. */
     const PALETTES = {
         aurora: [[160, 90, 60], [190, 95, 62], [285, 70, 66], [140, 85, 55]],
@@ -345,6 +540,8 @@
         return s;
     }
 
+    installSoftBlur();
+
     window.SS = {
         start: start,
         toggleFullscreen: toggleFullscreen,
@@ -404,7 +601,9 @@ SS.start({
 
         /* Размер символа: тор должен занимать ~55% высоты экрана,
          * иначе на большом мониторе он теряется в пустоте. */
-        const fontSize = Math.max(9, Math.round(h * 0.020));
+        /* Крупнее символы — меньше глифов в кадре. fillText в software-растре
+         * дороже всего остального: 2400 ячеек текста давали 26 fps. */
+        const fontSize = Math.max(11, Math.round(h * 0.029));
         s.fontSize = fontSize;
         s.charW = fontSize * 0.60;
         s.cols = Math.max(32, Math.floor(w / s.charW));
@@ -497,6 +696,38 @@ SS.start({
             ctx.stroke();
         }
         ctx.restore();
+    },
+
+    /** Кэш глифов: символ × ступень яркости.
+     *
+     * fillText в software-растре — самая дорогая операция кадра: 2000 вызовов
+     * давали 22-26 fps независимо от остальной сцены. Каждый символ нужного
+     * цвета рисуется один раз в маленький спрайт, дальше идёт drawImage.
+     * Палитра квантуется по яркости: 17 символов × 8 ступеней ≈ 136 спрайтов.
+     */
+    glyphSprite(s, ch, light, sat, alpha) {
+        const hu = Math.round((s.hue + (light - 34) / 52 * 34) / 6) * 6;
+        const li = Math.round(light / 6) * 6;
+        const sa = Math.round(sat / 8) * 8;
+        const al = Math.round(alpha * 8) / 8;
+        const key = ch + '|' + hu + '|' + li + '|' + sa + '|' + al;
+        if (!s.glyphs) s.glyphs = {};
+        if (s.glyphs[key]) return s.glyphs[key];
+
+        const pad = Math.ceil(s.fontSize * 0.35);
+        const cw = Math.ceil(s.charW) + pad * 2;
+        const chh = s.fontSize + pad * 2;
+        const cv = document.createElement('canvas');
+        cv.width = cw;
+        cv.height = chh;
+        const g = cv.getContext('2d');
+        g.font = s.fontSize + 'px ui-monospace, "Cascadia Mono", monospace';
+        g.textBaseline = 'top';
+        g.textAlign = 'left';
+        g.fillStyle = SS.hsl(hu, sa, li, al);
+        g.fillText(ch, pad, pad);
+        s.glyphs[key] = { cv, pad };
+        return s.glyphs[key];
     },
 
     drawDonut(s, t) {
@@ -621,34 +852,24 @@ SS.start({
          * Обходим только занятые ячейки — это дешевле полного экрана. */
         ctx.globalCompositeOperation = 'lighter';
 
+        /* Раньше каждый глиф рисовался дважды: тусклый ореол и тело. В
+         * software-растре fillText стоит дорого, и 3000 вызовов давали 12 fps.
+         * Свечение даёт сам цвет в режиме lighter плюс подложка ниже. */
         let drawn = 0;
         for (let y = 0; y < rows; y++) {
             const rowOff = y * cols;
+            const py = y * s.fontSize;
             for (let x = 0; x < cols; x++) {
                 const ci = chars[rowOff + x];
                 if (!ci) continue;
                 drawn++;
-
                 const lu = lums[rowOff + x];
                 const ch = s.ramp[Math.min(rampLen - 1, ci - 1)];
-                const px = x * s.charW;
-                const py = y * s.fontSize;
-
-                /* Цвет: холодный циан в тени → тёплый мятный блик.
-                 * Один и тот же оттенок с разной светлотой держит палитру. */
                 const hue = s.hue + lu * 34;
-                const light = 34 + lu * 52;
                 const sat = 82 - lu * 16;
-
-                /* Ореол: та же ячейка, шире и прозрачнее */
-                ctx.fillStyle = SS.hsl(hue, sat, Math.min(72, light + 12), 0.055 + lu * 0.09);
-                ctx.fillText(ch, px, py);
-
-                /* Тело символа */
-                ctx.globalCompositeOperation = 'source-over';
-                ctx.fillStyle = SS.hsl(hue, sat, light, 0.55 + lu * 0.45);
-                ctx.fillText(ch, px, py);
-                ctx.globalCompositeOperation = 'lighter';
+                const light = 34 + lu * 52;
+                const gl = this.glyphSprite(s, ch, light, sat, 0.55 + lu * 0.45);
+                ctx.drawImage(gl.cv, x * s.charW - gl.pad, py - gl.pad);
             }
         }
         ctx.restore();

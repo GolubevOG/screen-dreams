@@ -126,6 +126,201 @@
         ctx.fillRect(0, 0, w, h);
     }
 
+    /* ------------------------------------------------------------------ */
+    /* Дешёвый блюр вместо ctx.filter                                      */
+    /* ------------------------------------------------------------------ */
+
+    /* ctx.filter = 'blur(Npx)' заставляет движок каждый кадр прогонять фильтр
+     * по всему полотну. На полноэкранном слое это стоит десятки миллисекунд:
+     * замеры давали 1-7 fps там, где без фильтра 50-60.
+     *
+     * Тот же результат дешевле: уменьшить картинку в несколько раз и
+     * растянуть обратно с билинейной интерполяцией. Мягкость та же, цена —
+     * копирование маленького буфера. Мелкие объекты (туманность-спрайт,
+     * щупальце) по-прежнему идут через настоящий filter: там он дёшев.
+     */
+    const SOFT = new WeakMap();
+
+    function installSoftBlur() {
+        if (typeof CanvasRenderingContext2D === 'undefined') return;
+        const proto = CanvasRenderingContext2D.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'filter');
+        if (!desc || !desc.set) return;
+
+        /* Режим: по умолчанию дешёвая подмена; ?blur=raw — честный filter,
+         * ?blur=off — без размытия совсем (для замеров). */
+        const Q = new URLSearchParams(location.search);
+        const MODE = Q.get('blur') || 'soft';
+
+        const BLUR_RE = /^blur\(\s*([\d.]+)px\s*\)$/;
+        /* Перехватываем любой радиус. Мелкий blur(1px) на крупной фигуре тоже
+         * дорог: замер aquarium давал 3 fps против 60 без фильтров. */
+        const MIN_RADIUS = 0;
+        Object.defineProperty(proto, 'filter', {
+            configurable: true,
+            get() {
+                return desc.get.call(this);
+            },
+            set(value) {
+                const m = typeof value === 'string' ? BLUR_RE.exec(value.trim()) : null;
+                const radius = m ? parseFloat(m[1]) : 0;
+                const st = SOFT.get(this) || { radius: 0, tmp: null, proj: null };
+                if (MODE === 'raw') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, value);
+                    return;
+                }
+                if (MODE === 'off') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (MODE === 'skip') {
+                    /* Совсем без размытия: крупное пятно рисуется резко */
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (radius >= MIN_RADIUS) {
+                    st.radius = radius;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                st.radius = 0;
+                SOFT.set(this, st);
+                desc.set.call(this, value);
+            }
+        });
+
+        /* save/restore восстанавливают настоящий filter, но не наш архив
+         * радиуса. Без этого сохранённый blur «протекал» на следующие
+         * drawImage даже после restore — и полноэкранный слой попадал в
+         * дорогую ветку. Держим стек сами. */
+        const origSave = proto.save;
+        const origRestore = proto.restore;
+        const STACK = new WeakMap();
+        proto.save = function softSave(...args) {
+            const st = SOFT.get(this);
+            const stack = STACK.get(this) || [];
+            stack.push(st ? st.radius : 0);
+            STACK.set(this, stack);
+            return origSave.apply(this, args);
+        };
+        proto.restore = function softRestore(...args) {
+            const r = origRestore.apply(this, args);
+            const stack = STACK.get(this);
+            const st = SOFT.get(this);
+            if (stack && st) st.radius = stack.length ? stack.pop() : 0;
+            return r;
+        };
+
+        const draw = proto.drawImage;
+
+        /* Заливка и обводка с blur: настоящий фильтр на крупной фигуре стоит
+         * как полноэкранный блюр (замер: 6 fps вместо 60). Рисуем резко —
+         * полупрозрачные слои всё равно дают мягкий край. */
+        for (const name of ['fill', 'stroke']) {
+            const orig = proto[name];
+            if (!orig) continue;
+            proto[name] = function softPaint(...args) {
+                const st = SOFT.get(this);
+                if (!st || !st.radius) return orig.apply(this, args);
+                return orig.apply(this, args);
+            };
+        }
+        proto.drawImage = function softDrawImage(img, ...rest) {
+            const st = SOFT.get(this);
+            if (!st || !st.radius) return draw.apply(this, [img, ...rest]);
+
+            /* Разбираем аргументы: 3, 5 или 9 штук */
+            let sx = 0;
+            let sy = 0;
+            let sw = img.width;
+            let sh = img.height;
+            let dx;
+            let dy;
+            let dw;
+            let dh;
+            if (rest.length === 2) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = sw;
+                dh = sh;
+            } else if (rest.length === 4) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = rest[2];
+                dh = rest[3];
+            } else if (rest.length === 8) {
+                sx = rest[0];
+                sy = rest[1];
+                sw = rest[2];
+                sh = rest[3];
+                dx = rest[4];
+                dy = rest[5];
+                dw = rest[6];
+                dh = rest[7];
+            } else {
+                return draw.apply(this, [img, ...rest]);
+            }
+            if (!(dw > 0 && dh > 0) || !(sw > 0 && sh > 0)) return draw.apply(this, [img, ...rest]);
+
+            /* Заметно ли это на кадре: пятно должно быть крупным */
+            const cw = this.canvas.width;
+            const ch = this.canvas.height;
+            const big = Math.abs(dw) >= cw * 0.30 || Math.abs(dh) >= ch * 0.25;
+            if (!big) {
+                desc.set.call(this, 'blur(' + st.radius + 'px)');
+                try {
+                    return draw.apply(this, [img, ...rest]);
+                } finally {
+                    desc.set.call(this, 'none');
+                }
+            }
+
+            /* Крупное пятно размывать незачем, если источник уже мелкий
+             * (низкодетальный слой, растянутый на экран): интерполяция при
+             * растяжении даёт ту же мягкость бесплатно. Настоящий блюр нужен
+             * только когда источник детальный. */
+            const srcDetail = Math.max(sw, sh) / Math.max(64, Math.abs(dw));
+            if (srcDetail <= 0.5) {
+                return draw.apply(this, [img, ...rest]);
+            }
+
+            /* Уменьшенная копия: во столько раз мельче, насколько крупный блюр */
+            const factor = Math.min(8, Math.max(2, Math.round(st.radius / 2.5)));
+            const tw = Math.max(1, Math.round(sw / factor));
+            const th = Math.max(1, Math.round(sh / factor));
+            let tmp = st.tmp;
+            if (!tmp) {
+                tmp = document.createElement('canvas');
+                st.tmp = tmp;
+            }
+            if (tmp.width !== tw || tmp.height !== th) {
+                tmp.width = tw;
+                tmp.height = th;
+            }
+            const tctx = tmp.getContext('2d');
+            tctx.globalCompositeOperation = 'copy';
+            tctx.imageSmoothingEnabled = true;
+            tctx.imageSmoothingQuality = 'low';
+            tctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+            tctx.globalCompositeOperation = 'source-over';
+
+            const prevSmooth = this.imageSmoothingEnabled;
+            this.imageSmoothingEnabled = true;
+            /* 'high' в software-растре стоит как настоящий блюр: на полный
+             * экран разница в разы, а на глаз её не видно */
+            this.imageSmoothingQuality = 'low';
+            draw.call(this, tmp, 0, 0, tw, th, dx, dy, dw, dh);
+            this.imageSmoothingEnabled = prevSmooth;
+        };
+    }
+
     /** Готовые гармоничные палитры: массив [h, s, l]. */
     const PALETTES = {
         aurora: [[160, 90, 60], [190, 95, 62], [285, 70, 66], [140, 85, 55]],
@@ -344,6 +539,8 @@
         play();
         return s;
     }
+
+    installSoftBlur();
 
     window.SS = {
         start: start,
@@ -584,9 +781,93 @@ SS.start({
         ctx.restore();
     },
 
-    /** Одна галактика: диск, спиральные рукава лентой, пыль, ядро. */
+    /** Галактика рисуется один раз в спрайт и дальше только копируется.
+     *
+     * В кадре 1348 галактик, у каждой радиальный градиент диска, второй —
+     * ядро, а у крупных ещё десятки кружков рукавов. Это около 3000
+     * градиентов на кадр и 27 fps при копеечном JS-времени: платит растр.
+     *
+     * Спрайт кэшируется по квантованному цвету: hue через 8 градусов,
+     * насыщенность и светлота в три ступени, плюс рукава и пыль. Разброс
+     * в полтона на глаз не виден, а комбинаций вместо 1348 остаётся ~60.
+     */
+    galaxySprite(s, g, key) {
+        if (!s.sprites) s.sprites = {};
+        if (s.sprites[key]) return s.sprites[key];
+        const R = 64;
+        const cv = document.createElement('canvas');
+        cv.width = R * 2;
+        cv.height = R * 2;
+        const g2 = cv.getContext('2d');
+        g2.translate(R, R);
+        /* В спрайте радиус диска — R, чтобы потом масштабировать как угодно */
+        const r = R;
+
+        const disk = g2.createRadialGradient(0, 0, 0, 0, 0, r);
+        disk.addColorStop(0, SS.hsl(g.hue, g.sat * 0.6, 88, 0.72));
+        disk.addColorStop(0.14, SS.hsl(g.hue, g.sat, g.lit + 14, 0.50));
+        disk.addColorStop(0.44, SS.hsl(g.hue, g.sat, g.lit - 2, 0.26));
+        disk.addColorStop(0.78, SS.hsl(g.hue, g.sat, g.lit - 12, 0.10));
+        disk.addColorStop(1, SS.hsl(g.hue, g.sat, g.lit - 20, 0));
+        g2.fillStyle = disk;
+        g2.beginPath();
+        g2.arc(0, 0, r, 0, SS.TAU);
+        g2.fill();
+
+        if (g.arm) {
+            const arms = g.arms;
+            const steps = 30;
+            for (let a = 0; a < arms; a++) {
+                const a0 = (a / arms) * SS.TAU + g.phase * 0.35;
+                for (let k = 0; k < steps; k++) {
+                    const u = k / steps;
+                    const rr = r * (0.18 + u * 0.94);
+                    const ang = a0 + Math.log(1 + u * 3.2) * 1.55;
+                    const px = Math.cos(ang) * rr;
+                    const py = Math.sin(ang) * rr;
+                    const fade = Math.pow(1 - u, 0.8);
+                    const alpha = 0.115 * fade;
+                    if (alpha < 0.012) continue;
+                    const dotR = r * (0.16 - u * 0.09) + 0.4;
+                    g2.fillStyle = SS.hsl(g.hue + 12, g.sat + 14, g.lit + 16, alpha);
+                    g2.beginPath();
+                    g2.arc(px, py, dotR, 0, SS.TAU);
+                    g2.fill();
+                }
+            }
+        }
+
+        if (g.dusty) {
+            g2.save();
+            g2.rotate(0.22);
+            const dustG = g2.createLinearGradient(-r, 0, r, 0);
+            dustG.addColorStop(0, 'rgba(3,3,9,0)');
+            dustG.addColorStop(0.5, 'rgba(3,3,9,0.46)');
+            dustG.addColorStop(1, 'rgba(3,3,9,0)');
+            g2.fillStyle = dustG;
+            g2.beginPath();
+            g2.ellipse(0, 0, r * 0.86, r * 0.115, 0, 0, SS.TAU);
+            g2.fill();
+            g2.restore();
+        }
+
+        const core = g2.createRadialGradient(0, 0, 0, 0, 0, r * 0.34);
+        core.addColorStop(0, SS.hsl(g.hue + 16, g.sat * 0.4, 96, 0.95));
+        core.addColorStop(0.40, SS.hsl(g.hue, g.sat * 0.8, g.lit + 22, 0.52));
+        core.addColorStop(1, SS.hsl(g.hue, g.sat, g.lit, 0));
+        g2.fillStyle = core;
+        g2.beginPath();
+        g2.arc(0, 0, r * 0.34, 0, SS.TAU);
+        g2.fill();
+
+        s.sprites[key] = cv;
+        return cv;
+    },
+
+    /** Одна галактика: спрайт диска и ядер, поворот и сжатие — трансформом. */
     drawGalaxies(s, t, breathe) {
         const { ctx, w } = s;
+        const env = 0.6 + breathe * 0.5;
 
         for (let i = 0; i < s.galaxies.length; i++) {
             const g = s.galaxies[i];
@@ -597,74 +878,24 @@ SS.start({
 
             const r = g.r;
             const pulse = 0.92 + 0.08 * Math.sin(t * 0.5 + g.phase);
-            const env = 0.6 + breathe * 0.5;
 
+            /* Рукава и пыль на мелких галактиках всё равно не читаются —
+             * в спрайт они попадают только у крупных. */
+            const hasArm = g.arm && r > 9 ? 1 : 0;
+            const hasDust = g.dusty && r > 5 ? 1 : 0;
+            const key =
+                Math.round(g.hue / 8) +
+                '_' + Math.round(g.sat / 15) +
+                '_' + Math.round(g.lit / 8) +
+                '_' + hasArm + (hasArm ? g.arms : 0) +
+                '_' + hasDust;
+            const sprite = this.galaxySprite(s, { ...g, arm: hasArm, dusty: hasDust }, key);
             ctx.save();
             ctx.translate(x, y);
             ctx.rotate(g.rot + g.tilt * 0.1);
             ctx.scale(1, g.squash);
-
-            // Диск: плотное тело галактики, ярче к центру
-            const disk = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-            disk.addColorStop(0, SS.hsl(g.hue, g.sat * 0.6, 88, 0.72 * env));
-            disk.addColorStop(0.14, SS.hsl(g.hue, g.sat, g.lit + 14, 0.50 * env));
-            disk.addColorStop(0.44, SS.hsl(g.hue, g.sat, g.lit - 2, 0.26 * env));
-            disk.addColorStop(0.78, SS.hsl(g.hue, g.sat, g.lit - 12, 0.10 * env));
-            disk.addColorStop(1, SS.hsl(g.hue, g.sat, g.lit - 20, 0));
-            ctx.fillStyle = disk;
-            ctx.beginPath();
-            ctx.arc(0, 0, r, 0, SS.TAU);
-            ctx.fill();
-
-            // Спиральные рукава: широкая лента из перекрывающихся кружков.
-            // Только у крупных галактик — на мелких рукава превращаются в кашу.
-            if (g.arm && r > 9) {
-                const arms = g.arms;
-                const steps = Math.round(22 + r * 1.6);
-                for (let a = 0; a < arms; a++) {
-                    const a0 = (a / arms) * SS.TAU + g.phase * 0.35;
-                    for (let k = 0; k < steps; k++) {
-                        const u = k / steps;
-                        const rr = r * (0.18 + u * 0.94);
-                        const ang = a0 + Math.log(1 + u * 3.2) * 1.55;
-                        const px = Math.cos(ang) * rr;
-                        const py = Math.sin(ang) * rr;
-                        const fade = Math.pow(1 - u, 0.8);
-                        const alpha = 0.115 * fade * env;
-                        if (alpha < 0.012) continue;
-                        const dotR = r * (0.16 - u * 0.09) + 0.4;
-                        ctx.fillStyle = SS.hsl(g.hue + 12, g.sat + 14, g.lit + 16, alpha);
-                        ctx.beginPath();
-                        ctx.arc(px, py, dotR, 0, SS.TAU);
-                        ctx.fill();
-                    }
-                }
-            }
-
-            // Пылевая полоса поперёк диска
-            if (g.dusty && r > 5) {
-                ctx.save();
-                ctx.rotate(0.22);
-                const dustG = ctx.createLinearGradient(-r, 0, r, 0);
-                dustG.addColorStop(0, 'rgba(3,3,9,0)');
-                dustG.addColorStop(0.5, 'rgba(3,3,9,' + (0.46 * env).toFixed(3) + ')');
-                dustG.addColorStop(1, 'rgba(3,3,9,0)');
-                ctx.fillStyle = dustG;
-                ctx.beginPath();
-                ctx.ellipse(0, 0, r * 0.86, r * 0.115, 0, 0, SS.TAU);
-                ctx.fill();
-                ctx.restore();
-            }
-
-            // Ядро — яркое пятно поверх диска
-            const core = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.34);
-            core.addColorStop(0, SS.hsl(g.hue + 16, g.sat * 0.4, 96, 0.95 * pulse));
-            core.addColorStop(0.40, SS.hsl(g.hue, g.sat * 0.8, g.lit + 22, 0.52 * pulse));
-            core.addColorStop(1, SS.hsl(g.hue, g.sat, g.lit, 0));
-            ctx.fillStyle = core;
-            ctx.beginPath();
-            ctx.arc(0, 0, r * 0.34, 0, SS.TAU);
-            ctx.fill();
+            ctx.globalAlpha = Math.min(1, env * (0.85 + pulse * 0.15));
+            ctx.drawImage(sprite, -r, -r, r * 2, r * 2);
             ctx.restore();
 
             // Свечение вокруг ядра у крупных галактик

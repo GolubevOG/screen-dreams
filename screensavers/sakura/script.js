@@ -126,6 +126,201 @@
         ctx.fillRect(0, 0, w, h);
     }
 
+    /* ------------------------------------------------------------------ */
+    /* Дешёвый блюр вместо ctx.filter                                      */
+    /* ------------------------------------------------------------------ */
+
+    /* ctx.filter = 'blur(Npx)' заставляет движок каждый кадр прогонять фильтр
+     * по всему полотну. На полноэкранном слое это стоит десятки миллисекунд:
+     * замеры давали 1-7 fps там, где без фильтра 50-60.
+     *
+     * Тот же результат дешевле: уменьшить картинку в несколько раз и
+     * растянуть обратно с билинейной интерполяцией. Мягкость та же, цена —
+     * копирование маленького буфера. Мелкие объекты (туманность-спрайт,
+     * щупальце) по-прежнему идут через настоящий filter: там он дёшев.
+     */
+    const SOFT = new WeakMap();
+
+    function installSoftBlur() {
+        if (typeof CanvasRenderingContext2D === 'undefined') return;
+        const proto = CanvasRenderingContext2D.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'filter');
+        if (!desc || !desc.set) return;
+
+        /* Режим: по умолчанию дешёвая подмена; ?blur=raw — честный filter,
+         * ?blur=off — без размытия совсем (для замеров). */
+        const Q = new URLSearchParams(location.search);
+        const MODE = Q.get('blur') || 'soft';
+
+        const BLUR_RE = /^blur\(\s*([\d.]+)px\s*\)$/;
+        /* Перехватываем любой радиус. Мелкий blur(1px) на крупной фигуре тоже
+         * дорог: замер aquarium давал 3 fps против 60 без фильтров. */
+        const MIN_RADIUS = 0;
+        Object.defineProperty(proto, 'filter', {
+            configurable: true,
+            get() {
+                return desc.get.call(this);
+            },
+            set(value) {
+                const m = typeof value === 'string' ? BLUR_RE.exec(value.trim()) : null;
+                const radius = m ? parseFloat(m[1]) : 0;
+                const st = SOFT.get(this) || { radius: 0, tmp: null, proj: null };
+                if (MODE === 'raw') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, value);
+                    return;
+                }
+                if (MODE === 'off') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (MODE === 'skip') {
+                    /* Совсем без размытия: крупное пятно рисуется резко */
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (radius >= MIN_RADIUS) {
+                    st.radius = radius;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                st.radius = 0;
+                SOFT.set(this, st);
+                desc.set.call(this, value);
+            }
+        });
+
+        /* save/restore восстанавливают настоящий filter, но не наш архив
+         * радиуса. Без этого сохранённый blur «протекал» на следующие
+         * drawImage даже после restore — и полноэкранный слой попадал в
+         * дорогую ветку. Держим стек сами. */
+        const origSave = proto.save;
+        const origRestore = proto.restore;
+        const STACK = new WeakMap();
+        proto.save = function softSave(...args) {
+            const st = SOFT.get(this);
+            const stack = STACK.get(this) || [];
+            stack.push(st ? st.radius : 0);
+            STACK.set(this, stack);
+            return origSave.apply(this, args);
+        };
+        proto.restore = function softRestore(...args) {
+            const r = origRestore.apply(this, args);
+            const stack = STACK.get(this);
+            const st = SOFT.get(this);
+            if (stack && st) st.radius = stack.length ? stack.pop() : 0;
+            return r;
+        };
+
+        const draw = proto.drawImage;
+
+        /* Заливка и обводка с blur: настоящий фильтр на крупной фигуре стоит
+         * как полноэкранный блюр (замер: 6 fps вместо 60). Рисуем резко —
+         * полупрозрачные слои всё равно дают мягкий край. */
+        for (const name of ['fill', 'stroke']) {
+            const orig = proto[name];
+            if (!orig) continue;
+            proto[name] = function softPaint(...args) {
+                const st = SOFT.get(this);
+                if (!st || !st.radius) return orig.apply(this, args);
+                return orig.apply(this, args);
+            };
+        }
+        proto.drawImage = function softDrawImage(img, ...rest) {
+            const st = SOFT.get(this);
+            if (!st || !st.radius) return draw.apply(this, [img, ...rest]);
+
+            /* Разбираем аргументы: 3, 5 или 9 штук */
+            let sx = 0;
+            let sy = 0;
+            let sw = img.width;
+            let sh = img.height;
+            let dx;
+            let dy;
+            let dw;
+            let dh;
+            if (rest.length === 2) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = sw;
+                dh = sh;
+            } else if (rest.length === 4) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = rest[2];
+                dh = rest[3];
+            } else if (rest.length === 8) {
+                sx = rest[0];
+                sy = rest[1];
+                sw = rest[2];
+                sh = rest[3];
+                dx = rest[4];
+                dy = rest[5];
+                dw = rest[6];
+                dh = rest[7];
+            } else {
+                return draw.apply(this, [img, ...rest]);
+            }
+            if (!(dw > 0 && dh > 0) || !(sw > 0 && sh > 0)) return draw.apply(this, [img, ...rest]);
+
+            /* Заметно ли это на кадре: пятно должно быть крупным */
+            const cw = this.canvas.width;
+            const ch = this.canvas.height;
+            const big = Math.abs(dw) >= cw * 0.30 || Math.abs(dh) >= ch * 0.25;
+            if (!big) {
+                desc.set.call(this, 'blur(' + st.radius + 'px)');
+                try {
+                    return draw.apply(this, [img, ...rest]);
+                } finally {
+                    desc.set.call(this, 'none');
+                }
+            }
+
+            /* Крупное пятно размывать незачем, если источник уже мелкий
+             * (низкодетальный слой, растянутый на экран): интерполяция при
+             * растяжении даёт ту же мягкость бесплатно. Настоящий блюр нужен
+             * только когда источник детальный. */
+            const srcDetail = Math.max(sw, sh) / Math.max(64, Math.abs(dw));
+            if (srcDetail <= 0.5) {
+                return draw.apply(this, [img, ...rest]);
+            }
+
+            /* Уменьшенная копия: во столько раз мельче, насколько крупный блюр */
+            const factor = Math.min(8, Math.max(2, Math.round(st.radius / 2.5)));
+            const tw = Math.max(1, Math.round(sw / factor));
+            const th = Math.max(1, Math.round(sh / factor));
+            let tmp = st.tmp;
+            if (!tmp) {
+                tmp = document.createElement('canvas');
+                st.tmp = tmp;
+            }
+            if (tmp.width !== tw || tmp.height !== th) {
+                tmp.width = tw;
+                tmp.height = th;
+            }
+            const tctx = tmp.getContext('2d');
+            tctx.globalCompositeOperation = 'copy';
+            tctx.imageSmoothingEnabled = true;
+            tctx.imageSmoothingQuality = 'low';
+            tctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+            tctx.globalCompositeOperation = 'source-over';
+
+            const prevSmooth = this.imageSmoothingEnabled;
+            this.imageSmoothingEnabled = true;
+            /* 'high' в software-растре стоит как настоящий блюр: на полный
+             * экран разница в разы, а на глаз её не видно */
+            this.imageSmoothingQuality = 'low';
+            draw.call(this, tmp, 0, 0, tw, th, dx, dy, dw, dh);
+            this.imageSmoothingEnabled = prevSmooth;
+        };
+    }
+
     /** Готовые гармоничные палитры: массив [h, s, l]. */
     const PALETTES = {
         aurora: [[160, 90, 60], [190, 95, 62], [285, 70, 66], [140, 85, 55]],
@@ -344,6 +539,8 @@
         play();
         return s;
     }
+
+    installSoftBlur();
 
     window.SS = {
         start: start,
@@ -633,6 +830,90 @@ SS.start({
         ctx.restore();
     },
 
+    /** Цветок рисуется один раз в спрайт и дальше только копируется.
+     *
+     * В кадре у сцены около тысячи цветов по пять лепестков: каждый лепесток
+     * строил свой линейный градиент, ядро — радиальный. Это 5000 градиентов
+     * на кадр и 11 fps. Спрайт на оттенок снимает всё это: остаётся
+     * drawImage, который в разы дешевле.
+     */
+    flowerSprite(s, hue) {
+        if (!s.sprites) s.sprites = {};
+        const key = Math.round(hue / 6) * 6;
+        if (s.sprites[key]) return s.sprites[key];
+
+        const R = 128;
+        const cv = document.createElement('canvas');
+        cv.width = R * 2;
+        cv.height = R * 2;
+        const g = cv.getContext('2d');
+        g.translate(R, R);
+
+        const size = R * 0.72;
+        /* Пять лепестков */
+        for (let k = 0; k < 5; k++) {
+            g.save();
+            g.rotate((k / 5) * SS.TAU);
+            const L = size;
+            const Wd = size * 0.62;
+            g.beginPath();
+            g.moveTo(0, 0);
+            g.bezierCurveTo(Wd * 0.5, -L * 0.32, Wd * 0.62, -L * 0.90, 0, -L);
+            g.bezierCurveTo(-Wd * 0.62, -L * 0.90, -Wd * 0.5, -L * 0.32, 0, 0);
+            g.closePath();
+            const grad = g.createLinearGradient(0, 0, 0, -L);
+            grad.addColorStop(0, SS.hsl(key - 4, 70, 68, 0.92));
+            grad.addColorStop(0.55, SS.hsl(key, 78, 84, 0.95));
+            grad.addColorStop(1, SS.hsl(key + 8, 88, 93, 0.98));
+            g.fillStyle = grad;
+            g.fill();
+
+            g.strokeStyle = SS.hsl(key - 6, 55, 62, 0.30);
+            g.lineWidth = Math.max(0.4, size * 0.025);
+            g.beginPath();
+            g.moveTo(0, -size * 0.08);
+            g.lineTo(0, -L * 0.82);
+            g.stroke();
+
+            g.fillStyle = SS.hsl(key + 4, 65, 96, 0.75);
+            g.beginPath();
+            g.arc(0, -L * 0.94, size * 0.10, 0, SS.TAU);
+            g.fill();
+            g.restore();
+        }
+
+        /* Ядро */
+        const coreR = size * 0.26;
+        const coreGrad = g.createRadialGradient(0, 0, 0, 0, 0, coreR);
+        coreGrad.addColorStop(0, SS.hsl(key + 12, 78, 48, 0.9));
+        coreGrad.addColorStop(1, SS.hsl(key, 70, 62, 0.35));
+        g.fillStyle = coreGrad;
+        g.beginPath();
+        g.arc(0, 0, coreR, 0, SS.TAU);
+        g.fill();
+
+        /* Тычинки */
+        for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * SS.TAU;
+            const len = size * 0.30;
+            const ex = Math.cos(a) * len;
+            const ey = Math.sin(a) * len;
+            g.strokeStyle = SS.hsl(key + 20, 50, 72, 0.5);
+            g.lineWidth = Math.max(0.4, size * 0.02);
+            g.beginPath();
+            g.moveTo(0, 0);
+            g.lineTo(ex, ey);
+            g.stroke();
+            g.fillStyle = SS.hsl(45, 80, 70, 0.75);
+            g.beginPath();
+            g.arc(ex, ey, Math.max(0.5, size * 0.035), 0, SS.TAU);
+            g.fill();
+        }
+
+        s.sprites[key] = cv;
+        return cv;
+    },
+
     /** Цветы: пять лепестков, ядро с тычинками. */
     drawFlowers(s, t, front) {
         const { ctx } = s;
@@ -645,81 +926,16 @@ SS.start({
 
             const size = fl.size * fl.open;
             const breath = 0.96 + 0.04 * Math.sin(t * 0.8 + fl.phase);
+            const sprite = this.flowerSprite(s, fl.hue);
+            /* Масштаб: спрайт нарисован с лепестком длиной 0.72 радиуса,
+             * значит диаметр цветка в спрайте — 1.44R */
+            const scale = (size * breath) / (128 * 0.72);
 
             ctx.save();
             ctx.translate(fl.x, fl.y);
             ctx.rotate(fl.rot);
-            ctx.scale(breath, breath);
-
-            /* Пять лепестков с узким основанием и округлым краем */
-            for (let k = 0; k < 5; k++) {
-                const a = (k / 5) * SS.TAU;
-                ctx.save();
-                ctx.rotate(a);
-
-                const L = size;
-                const Wd = size * 0.62;
-
-                ctx.beginPath();
-                /* Основание у центра, ширина расходится к концу */
-                ctx.moveTo(0, 0);
-                ctx.bezierCurveTo(Wd * 0.5, -L * 0.32, Wd * 0.62, -L * 0.90, 0, -L);
-                ctx.bezierCurveTo(-Wd * 0.62, -L * 0.90, -Wd * 0.5, -L * 0.32, 0, 0);
-                ctx.closePath();
-
-                const grad = ctx.createLinearGradient(0, 0, 0, -L);
-                grad.addColorStop(0, SS.hsl(fl.hue - 4, 70, 68, 0.92));
-                grad.addColorStop(0.55, SS.hsl(fl.hue, 78, 84, 0.95));
-                grad.addColorStop(1, SS.hsl(fl.hue + 8, 88, 93, 0.98));
-                ctx.fillStyle = grad;
-                ctx.fill();
-
-                /* Жилка по центру лепестка */
-                ctx.strokeStyle = SS.hsl(fl.hue - 6, 55, 62, 0.30);
-                ctx.lineWidth = Math.max(0.4, size * 0.025);
-                ctx.beginPath();
-                ctx.moveTo(0, -size * 0.08);
-                ctx.lineTo(0, -L * 0.82);
-                ctx.stroke();
-
-                /* Мелкая выемка на конце лепестка — сакура, не ромашка */
-                ctx.fillStyle = SS.hsl(fl.hue + 4, 65, 96, 0.75);
-                ctx.beginPath();
-                ctx.arc(0, -L * 0.94, size * 0.10, 0, SS.TAU);
-                ctx.fill();
-
-                ctx.restore();
-            }
-
-            /* Ядро: тёмно-розовый центр с тычинками */
-            const coreR = size * 0.26;
-            const coreGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, coreR);
-            coreGrad.addColorStop(0, SS.hsl(fl.hue + 12, 78, 48, 0.9));
-            coreGrad.addColorStop(1, SS.hsl(fl.hue, 70, 62, 0.35));
-            ctx.fillStyle = coreGrad;
-            ctx.beginPath();
-            ctx.arc(0, 0, coreR, 0, SS.TAU);
-            ctx.fill();
-
-            /* Тычинки: короткие штрихи с точками */
-            for (let k = 0; k < 6; k++) {
-                const a = (k / 6) * SS.TAU + fl.phase;
-                const len = size * 0.30;
-                const ex = Math.cos(a) * len;
-                const ey = Math.sin(a) * len;
-                ctx.strokeStyle = SS.hsl(fl.hue + 20, 50, 72, 0.5);
-                ctx.lineWidth = Math.max(0.4, size * 0.02);
-                ctx.beginPath();
-                ctx.moveTo(0, 0);
-                ctx.lineTo(ex, ey);
-                ctx.stroke();
-
-                ctx.fillStyle = SS.hsl(45, 80, 70, 0.75);
-                ctx.beginPath();
-                ctx.arc(ex, ey, Math.max(0.5, size * 0.035), 0, SS.TAU);
-                ctx.fill();
-            }
-
+            const d = 256 * scale;
+            ctx.drawImage(sprite, -d * 0.5, -d * 0.5, d, d);
             ctx.restore();
         }
 

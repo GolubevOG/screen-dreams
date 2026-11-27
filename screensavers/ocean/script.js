@@ -126,6 +126,201 @@
         ctx.fillRect(0, 0, w, h);
     }
 
+    /* ------------------------------------------------------------------ */
+    /* Дешёвый блюр вместо ctx.filter                                      */
+    /* ------------------------------------------------------------------ */
+
+    /* ctx.filter = 'blur(Npx)' заставляет движок каждый кадр прогонять фильтр
+     * по всему полотну. На полноэкранном слое это стоит десятки миллисекунд:
+     * замеры давали 1-7 fps там, где без фильтра 50-60.
+     *
+     * Тот же результат дешевле: уменьшить картинку в несколько раз и
+     * растянуть обратно с билинейной интерполяцией. Мягкость та же, цена —
+     * копирование маленького буфера. Мелкие объекты (туманность-спрайт,
+     * щупальце) по-прежнему идут через настоящий filter: там он дёшев.
+     */
+    const SOFT = new WeakMap();
+
+    function installSoftBlur() {
+        if (typeof CanvasRenderingContext2D === 'undefined') return;
+        const proto = CanvasRenderingContext2D.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'filter');
+        if (!desc || !desc.set) return;
+
+        /* Режим: по умолчанию дешёвая подмена; ?blur=raw — честный filter,
+         * ?blur=off — без размытия совсем (для замеров). */
+        const Q = new URLSearchParams(location.search);
+        const MODE = Q.get('blur') || 'soft';
+
+        const BLUR_RE = /^blur\(\s*([\d.]+)px\s*\)$/;
+        /* Перехватываем любой радиус. Мелкий blur(1px) на крупной фигуре тоже
+         * дорог: замер aquarium давал 3 fps против 60 без фильтров. */
+        const MIN_RADIUS = 0;
+        Object.defineProperty(proto, 'filter', {
+            configurable: true,
+            get() {
+                return desc.get.call(this);
+            },
+            set(value) {
+                const m = typeof value === 'string' ? BLUR_RE.exec(value.trim()) : null;
+                const radius = m ? parseFloat(m[1]) : 0;
+                const st = SOFT.get(this) || { radius: 0, tmp: null, proj: null };
+                if (MODE === 'raw') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, value);
+                    return;
+                }
+                if (MODE === 'off') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (MODE === 'skip') {
+                    /* Совсем без размытия: крупное пятно рисуется резко */
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (radius >= MIN_RADIUS) {
+                    st.radius = radius;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                st.radius = 0;
+                SOFT.set(this, st);
+                desc.set.call(this, value);
+            }
+        });
+
+        /* save/restore восстанавливают настоящий filter, но не наш архив
+         * радиуса. Без этого сохранённый blur «протекал» на следующие
+         * drawImage даже после restore — и полноэкранный слой попадал в
+         * дорогую ветку. Держим стек сами. */
+        const origSave = proto.save;
+        const origRestore = proto.restore;
+        const STACK = new WeakMap();
+        proto.save = function softSave(...args) {
+            const st = SOFT.get(this);
+            const stack = STACK.get(this) || [];
+            stack.push(st ? st.radius : 0);
+            STACK.set(this, stack);
+            return origSave.apply(this, args);
+        };
+        proto.restore = function softRestore(...args) {
+            const r = origRestore.apply(this, args);
+            const stack = STACK.get(this);
+            const st = SOFT.get(this);
+            if (stack && st) st.radius = stack.length ? stack.pop() : 0;
+            return r;
+        };
+
+        const draw = proto.drawImage;
+
+        /* Заливка и обводка с blur: настоящий фильтр на крупной фигуре стоит
+         * как полноэкранный блюр (замер: 6 fps вместо 60). Рисуем резко —
+         * полупрозрачные слои всё равно дают мягкий край. */
+        for (const name of ['fill', 'stroke']) {
+            const orig = proto[name];
+            if (!orig) continue;
+            proto[name] = function softPaint(...args) {
+                const st = SOFT.get(this);
+                if (!st || !st.radius) return orig.apply(this, args);
+                return orig.apply(this, args);
+            };
+        }
+        proto.drawImage = function softDrawImage(img, ...rest) {
+            const st = SOFT.get(this);
+            if (!st || !st.radius) return draw.apply(this, [img, ...rest]);
+
+            /* Разбираем аргументы: 3, 5 или 9 штук */
+            let sx = 0;
+            let sy = 0;
+            let sw = img.width;
+            let sh = img.height;
+            let dx;
+            let dy;
+            let dw;
+            let dh;
+            if (rest.length === 2) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = sw;
+                dh = sh;
+            } else if (rest.length === 4) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = rest[2];
+                dh = rest[3];
+            } else if (rest.length === 8) {
+                sx = rest[0];
+                sy = rest[1];
+                sw = rest[2];
+                sh = rest[3];
+                dx = rest[4];
+                dy = rest[5];
+                dw = rest[6];
+                dh = rest[7];
+            } else {
+                return draw.apply(this, [img, ...rest]);
+            }
+            if (!(dw > 0 && dh > 0) || !(sw > 0 && sh > 0)) return draw.apply(this, [img, ...rest]);
+
+            /* Заметно ли это на кадре: пятно должно быть крупным */
+            const cw = this.canvas.width;
+            const ch = this.canvas.height;
+            const big = Math.abs(dw) >= cw * 0.30 || Math.abs(dh) >= ch * 0.25;
+            if (!big) {
+                desc.set.call(this, 'blur(' + st.radius + 'px)');
+                try {
+                    return draw.apply(this, [img, ...rest]);
+                } finally {
+                    desc.set.call(this, 'none');
+                }
+            }
+
+            /* Крупное пятно размывать незачем, если источник уже мелкий
+             * (низкодетальный слой, растянутый на экран): интерполяция при
+             * растяжении даёт ту же мягкость бесплатно. Настоящий блюр нужен
+             * только когда источник детальный. */
+            const srcDetail = Math.max(sw, sh) / Math.max(64, Math.abs(dw));
+            if (srcDetail <= 0.5) {
+                return draw.apply(this, [img, ...rest]);
+            }
+
+            /* Уменьшенная копия: во столько раз мельче, насколько крупный блюр */
+            const factor = Math.min(8, Math.max(2, Math.round(st.radius / 2.5)));
+            const tw = Math.max(1, Math.round(sw / factor));
+            const th = Math.max(1, Math.round(sh / factor));
+            let tmp = st.tmp;
+            if (!tmp) {
+                tmp = document.createElement('canvas');
+                st.tmp = tmp;
+            }
+            if (tmp.width !== tw || tmp.height !== th) {
+                tmp.width = tw;
+                tmp.height = th;
+            }
+            const tctx = tmp.getContext('2d');
+            tctx.globalCompositeOperation = 'copy';
+            tctx.imageSmoothingEnabled = true;
+            tctx.imageSmoothingQuality = 'low';
+            tctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+            tctx.globalCompositeOperation = 'source-over';
+
+            const prevSmooth = this.imageSmoothingEnabled;
+            this.imageSmoothingEnabled = true;
+            /* 'high' в software-растре стоит как настоящий блюр: на полный
+             * экран разница в разы, а на глаз её не видно */
+            this.imageSmoothingQuality = 'low';
+            draw.call(this, tmp, 0, 0, tw, th, dx, dy, dw, dh);
+            this.imageSmoothingEnabled = prevSmooth;
+        };
+    }
+
     /** Готовые гармоничные палитры: массив [h, s, l]. */
     const PALETTES = {
         aurora: [[160, 90, 60], [190, 95, 62], [285, 70, 66], [140, 85, 55]],
@@ -345,6 +540,8 @@
         return s;
     }
 
+    installSoftBlur();
+
     window.SS = {
         start: start,
         toggleFullscreen: toggleFullscreen,
@@ -391,8 +588,11 @@ SS.start({
         s.waterH = s.h - s.horizon;
 
         // Буфер воды: один пиксель на ~1.7 экранных — гребни остаются резкими
-        s.gw = Math.round(SS.clamp(s.w / 1.7, 340, 760));
-        s.gh = Math.round(SS.clamp(s.waterH / 1.7, 180, 440));
+        /* Буфер волн: 1 пиксель на 2.2 экранных. Мельче — 334 тыс. пикселей
+         * с волновой функцией на каждом давали 29 fps; при растяжении на
+         * полный экран разницы не видно, вода и так мягкая. */
+        s.gw = Math.round(SS.clamp(s.w / 2.2, 280, 620));
+        s.gh = Math.round(SS.clamp(s.waterH / 2.2, 150, 380));
         s.buf = document.createElement('canvas');
         s.buf.width = s.gw;
         s.buf.height = s.gh;
@@ -544,6 +744,21 @@ SS.start({
             swell;
     },
 
+    /** Постоянная по строке часть heightAt: три степени и затухания.
+     * Math.pow в пиксельном цикле — 1.3 млн вызовов на кадр; здесь их 440. */
+    rowConst(p, t) {
+        return {
+            latK: 2.2 + p * 3.4,
+            a1: 42 * Math.pow(p, 0.30) + t * 1.05,
+            a2: 79 * Math.pow(p, 0.285) + t * 1.55,
+            a3: 148 * Math.pow(p, 0.27) + t * 2.15,
+            fadeMid: SS.smoothstep(p * 2.4),
+            fadeNear: SS.smoothstep(p * 3.2),
+            swellPhase: p * 4.2 - t * 0.42,
+            swellAmp: 0.34 * (0.4 + p)
+        };
+    },
+
     /** Пер-пиксельный расчёт воды в буфер пониженного разрешения. */
     renderWater(s, t, gain) {
         const gw = s.gw;
@@ -566,12 +781,26 @@ SS.start({
 
             // Лунная дорожка расширяется к зрителю — отражение «разбивается»
             const pathHalf = 0.018 + p * 0.24;
+            const pathHalf2 = pathHalf * pathHalf;
+
+            /* Постоянное по строке выносим из пиксельного цикла: степень,
+             * затухания, фаза зыби считаются один раз на строку. */
+            const c1 = this.rowConst(p, t);
+            const c2 = this.rowConst(p + dp, t);
 
             for (let i = 0; i < gw; i++) {
                 const du = (i - moonCol) / gw;
+                const lat1 = du * c1.latK;
+                const lat2 = du * c2.latK;
 
-                const h = this.heightAt(p, du, t);
-                const h2 = this.heightAt(p + dp, du, t);
+                const h = Math.sin(c1.a1 + lat1 * 1.05) +
+                    0.52 * Math.sin(c1.a2 - lat1 * 1.95) * c1.fadeMid +
+                    0.24 * Math.sin(c1.a3 + lat1 * 3.30) * c1.fadeNear +
+                    Math.sin(du * 3.1 + c1.swellPhase) * c1.swellAmp;
+                const h2 = Math.sin(c2.a1 + lat2 * 1.05) +
+                    0.52 * Math.sin(c2.a2 - lat2 * 1.95) * c2.fadeMid +
+                    0.24 * Math.sin(c2.a3 + lat2 * 3.30) * c2.fadeNear +
+                    Math.sin(du * 3.1 + c2.swellPhase) * c2.swellAmp;
                 // Склон по вертикали экрана: положительный — вал к зрителю
                 const slope = SS.clamp((h2 - h) / dp * 0.055, -1.4, 1.4);
 
@@ -579,7 +808,7 @@ SS.start({
                 const lum = 0.32 + (0.5 + slope * 0.5) * 1.35;
 
                 // Зеркальный блик: нормаль волны разворачивается к луне
-                const pathFall = Math.exp(-(du * du) / (pathHalf * pathHalf));
+                const pathFall = Math.exp(-(du * du) / pathHalf2);
                 const mirror = SS.clamp(0.5 + slope * 0.55, 0, 1);
                 const spec = Math.pow(mirror, 9) * pathFall;
 

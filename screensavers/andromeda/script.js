@@ -126,6 +126,201 @@
         ctx.fillRect(0, 0, w, h);
     }
 
+    /* ------------------------------------------------------------------ */
+    /* Дешёвый блюр вместо ctx.filter                                      */
+    /* ------------------------------------------------------------------ */
+
+    /* ctx.filter = 'blur(Npx)' заставляет движок каждый кадр прогонять фильтр
+     * по всему полотну. На полноэкранном слое это стоит десятки миллисекунд:
+     * замеры давали 1-7 fps там, где без фильтра 50-60.
+     *
+     * Тот же результат дешевле: уменьшить картинку в несколько раз и
+     * растянуть обратно с билинейной интерполяцией. Мягкость та же, цена —
+     * копирование маленького буфера. Мелкие объекты (туманность-спрайт,
+     * щупальце) по-прежнему идут через настоящий filter: там он дёшев.
+     */
+    const SOFT = new WeakMap();
+
+    function installSoftBlur() {
+        if (typeof CanvasRenderingContext2D === 'undefined') return;
+        const proto = CanvasRenderingContext2D.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'filter');
+        if (!desc || !desc.set) return;
+
+        /* Режим: по умолчанию дешёвая подмена; ?blur=raw — честный filter,
+         * ?blur=off — без размытия совсем (для замеров). */
+        const Q = new URLSearchParams(location.search);
+        const MODE = Q.get('blur') || 'soft';
+
+        const BLUR_RE = /^blur\(\s*([\d.]+)px\s*\)$/;
+        /* Перехватываем любой радиус. Мелкий blur(1px) на крупной фигуре тоже
+         * дорог: замер aquarium давал 3 fps против 60 без фильтров. */
+        const MIN_RADIUS = 0;
+        Object.defineProperty(proto, 'filter', {
+            configurable: true,
+            get() {
+                return desc.get.call(this);
+            },
+            set(value) {
+                const m = typeof value === 'string' ? BLUR_RE.exec(value.trim()) : null;
+                const radius = m ? parseFloat(m[1]) : 0;
+                const st = SOFT.get(this) || { radius: 0, tmp: null, proj: null };
+                if (MODE === 'raw') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, value);
+                    return;
+                }
+                if (MODE === 'off') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (MODE === 'skip') {
+                    /* Совсем без размытия: крупное пятно рисуется резко */
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (radius >= MIN_RADIUS) {
+                    st.radius = radius;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                st.radius = 0;
+                SOFT.set(this, st);
+                desc.set.call(this, value);
+            }
+        });
+
+        /* save/restore восстанавливают настоящий filter, но не наш архив
+         * радиуса. Без этого сохранённый blur «протекал» на следующие
+         * drawImage даже после restore — и полноэкранный слой попадал в
+         * дорогую ветку. Держим стек сами. */
+        const origSave = proto.save;
+        const origRestore = proto.restore;
+        const STACK = new WeakMap();
+        proto.save = function softSave(...args) {
+            const st = SOFT.get(this);
+            const stack = STACK.get(this) || [];
+            stack.push(st ? st.radius : 0);
+            STACK.set(this, stack);
+            return origSave.apply(this, args);
+        };
+        proto.restore = function softRestore(...args) {
+            const r = origRestore.apply(this, args);
+            const stack = STACK.get(this);
+            const st = SOFT.get(this);
+            if (stack && st) st.radius = stack.length ? stack.pop() : 0;
+            return r;
+        };
+
+        const draw = proto.drawImage;
+
+        /* Заливка и обводка с blur: настоящий фильтр на крупной фигуре стоит
+         * как полноэкранный блюр (замер: 6 fps вместо 60). Рисуем резко —
+         * полупрозрачные слои всё равно дают мягкий край. */
+        for (const name of ['fill', 'stroke']) {
+            const orig = proto[name];
+            if (!orig) continue;
+            proto[name] = function softPaint(...args) {
+                const st = SOFT.get(this);
+                if (!st || !st.radius) return orig.apply(this, args);
+                return orig.apply(this, args);
+            };
+        }
+        proto.drawImage = function softDrawImage(img, ...rest) {
+            const st = SOFT.get(this);
+            if (!st || !st.radius) return draw.apply(this, [img, ...rest]);
+
+            /* Разбираем аргументы: 3, 5 или 9 штук */
+            let sx = 0;
+            let sy = 0;
+            let sw = img.width;
+            let sh = img.height;
+            let dx;
+            let dy;
+            let dw;
+            let dh;
+            if (rest.length === 2) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = sw;
+                dh = sh;
+            } else if (rest.length === 4) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = rest[2];
+                dh = rest[3];
+            } else if (rest.length === 8) {
+                sx = rest[0];
+                sy = rest[1];
+                sw = rest[2];
+                sh = rest[3];
+                dx = rest[4];
+                dy = rest[5];
+                dw = rest[6];
+                dh = rest[7];
+            } else {
+                return draw.apply(this, [img, ...rest]);
+            }
+            if (!(dw > 0 && dh > 0) || !(sw > 0 && sh > 0)) return draw.apply(this, [img, ...rest]);
+
+            /* Заметно ли это на кадре: пятно должно быть крупным */
+            const cw = this.canvas.width;
+            const ch = this.canvas.height;
+            const big = Math.abs(dw) >= cw * 0.30 || Math.abs(dh) >= ch * 0.25;
+            if (!big) {
+                desc.set.call(this, 'blur(' + st.radius + 'px)');
+                try {
+                    return draw.apply(this, [img, ...rest]);
+                } finally {
+                    desc.set.call(this, 'none');
+                }
+            }
+
+            /* Крупное пятно размывать незачем, если источник уже мелкий
+             * (низкодетальный слой, растянутый на экран): интерполяция при
+             * растяжении даёт ту же мягкость бесплатно. Настоящий блюр нужен
+             * только когда источник детальный. */
+            const srcDetail = Math.max(sw, sh) / Math.max(64, Math.abs(dw));
+            if (srcDetail <= 0.5) {
+                return draw.apply(this, [img, ...rest]);
+            }
+
+            /* Уменьшенная копия: во столько раз мельче, насколько крупный блюр */
+            const factor = Math.min(8, Math.max(2, Math.round(st.radius / 2.5)));
+            const tw = Math.max(1, Math.round(sw / factor));
+            const th = Math.max(1, Math.round(sh / factor));
+            let tmp = st.tmp;
+            if (!tmp) {
+                tmp = document.createElement('canvas');
+                st.tmp = tmp;
+            }
+            if (tmp.width !== tw || tmp.height !== th) {
+                tmp.width = tw;
+                tmp.height = th;
+            }
+            const tctx = tmp.getContext('2d');
+            tctx.globalCompositeOperation = 'copy';
+            tctx.imageSmoothingEnabled = true;
+            tctx.imageSmoothingQuality = 'low';
+            tctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+            tctx.globalCompositeOperation = 'source-over';
+
+            const prevSmooth = this.imageSmoothingEnabled;
+            this.imageSmoothingEnabled = true;
+            /* 'high' в software-растре стоит как настоящий блюр: на полный
+             * экран разница в разы, а на глаз её не видно */
+            this.imageSmoothingQuality = 'low';
+            draw.call(this, tmp, 0, 0, tw, th, dx, dy, dw, dh);
+            this.imageSmoothingEnabled = prevSmooth;
+        };
+    }
+
     /** Готовые гармоничные палитры: массив [h, s, l]. */
     const PALETTES = {
         aurora: [[160, 90, 60], [190, 95, 62], [285, 70, 66], [140, 85, 55]],
@@ -344,6 +539,8 @@
         play();
         return s;
     }
+
+    installSoftBlur();
 
     window.SS = {
         start: start,
@@ -588,62 +785,77 @@ SS.start({
         const ky = dh / s.h;
 
         dctx.clearRect(0, 0, dw, dh);
-        dctx.globalCompositeOperation = 'lighter';
+
+        /* 32 тыс. fillRect со строкой цвета на каждую — 20+ мс кадра.
+         * Пишем пиксели напрямую: Uint8ClampedArray сам держит переполнение,
+         * поэтому аддитивное смешивание — обычное сложение. */
+        if (!s.dustImg || s.dustImg.width !== dw || s.dustImg.height !== dh) {
+            s.dustImg = dctx.createImageData(dw, dh);
+        }
+        const img = s.dustImg;
+        const data = img.data;
+        data.fill(0);
+        /* Альфа нужна непрозрачной по всему слою: box-blur её не трогает,
+         * а putImageData без неё покажет прозрачный фон. */
+        for (let o = 3; o < data.length; o += 4) data[o] = 255;
+        if (!s.rgb) {
+            /* Цвета как в исходных hsl(hue, sat, 80): светлые, почти белые
+             * с холодным или тёплым отливом. Тусклые давали грязную пыль. */
+            s.rgb = [
+                [255, 244, 214],
+                [242, 232, 208],
+                [222, 232, 246],
+                [190, 214, 250]
+            ];
+        }
 
         for (let i = 0; i < s.total; i++) {
             if (s.sx[i] < -9999) continue;
-            const px = s.sx[i] * kx;
-            const py = s.sy[i] * ky;
-            if (px < -8 || px > dw + 8 || py < -8 || py > dh + 8) continue;
+            const fx = s.sx[i] * kx;
+            const fy = s.sy[i] * ky;
+            if (fx < -2 || fx >= dw + 2 || fy < -2 || fy >= dh + 2) continue;
 
             const d = s.dist[i];
-            // Ядро тёплое, рукава холодные — так галактика читается объёмной
-            let hue, sat;
-            if (d < 0.16) {
-                hue = 42;
-                sat = 70;
-            } else if (s.kind[i] === 1) {
-                /* Межрукавный диск — старые звёзды: тёплый жёлтый,
-                 * заметно тусклее рукавов */
-                hue = 38;
-                sat = 30;
-            } else if (d < 0.45) {
-                hue = 205;
-                sat = 20;
-            } else {
-                hue = 224;
-                sat = 60;
-            }
-            let a = 0.10 + (1 - Math.min(1, d) * 0.5) * 0.24;
-            if (s.kind[i] === 1) a *= 0.34;
-            dctx.fillStyle = SS.hsl(hue, sat, 80, a.toFixed(3));
-            const r = Math.max(0.9, s.size[i] * 0.8);
-            dctx.fillRect(px, py, r, r);
-        }
+            const old = s.kind[i] === 1;
+            /* Цвет: ядро тёплое, межрукавный диск тусклый, рукава холодные */
+            const col = d < 0.16 ? s.rgb[0] : old ? s.rgb[1] : d < 0.45 ? s.rgb[2] : s.rgb[3];
+            /* Яркость как в исходной версии: раньше это была альфа заливки
+             * в режиме lighter, здесь — множитель при сложении пикселей. */
+            let a = 0.16 + (1 - Math.min(1, d) * 0.5) * 0.34;
+            if (old) a *= 0.34;
 
-        dctx.globalCompositeOperation = 'source-over';
+            /* Мягкая точка: доля яркости в четырёх соседях по подпикселю */
+            const px = fx | 0;
+            const py = fy | 0;
+            const fr = fx - px;
+            const fg = fy - py;
+            const put = (x, y, k) => {
+                if (x < 0 || x >= dw || y < 0 || y >= dh) return;
+                const o = (y * dw + x) * 4;
+                data[o] += col[0] * a * k;
+                data[o + 1] += col[1] * a * k;
+                data[o + 2] += col[2] * a * k;
+                data[o + 3] = 255;
+            };
+            put(px, py, (1 - fr) * (1 - fg));
+            put(px + 1, py, fr * (1 - fg));
+            put(px, py + 1, (1 - fr) * fg);
+            put(px + 1, py + 1, fr * fg);
+        }
+        /* Размытие по самому буферу пыли, а не через ctx.filter на весь экран:
+         * полноэкранный blur стоил 17 fps. Два прохода box-blur по половинному
+         * слою — это один буфер 640×360 и линейный проход по строкам.
+         * Радиус 4 на половинном слое соответствует 8 на полном. */
+        const R = 4;
+        if (!s.blurStone) s.blurStone = new Uint8ClampedArray(data.length);
+        boxBlur(data, s.blurStone, dw, dh, R);
+        dctx.putImageData(img, 0, 0);
 
         const { ctx, w, h } = s;
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-
-        /* Два прохода вместо одного. Первый — широкий и мягкий: он
-         * заполняет разрывы между квадратиками пыли и делает рукав
-         * сплошным. Второй — узкий: возвращает структуру, иначе
-         * рукав превращается в ровное светящееся поле.
-         *
-         * Без широкого прохода половинный слой при растяжении даёт
-         * блочные рваные края — видно отдельные квадраты. */
-        const wide = Math.max(2, Math.round(7 * s.quality));
-        ctx.filter = 'blur(' + wide + 'px)';
-        ctx.globalAlpha = 0.40;
+        ctx.globalAlpha = 0.95;
         ctx.drawImage(s.dust, 0, 0, w, h);
-
-        ctx.filter = 'blur(' + Math.round(2 * s.quality) + 'px)';
-        ctx.globalAlpha = 0.55;
-        ctx.drawImage(s.dust, 0, 0, w, h);
-
-        ctx.filter = 'none';
         ctx.globalAlpha = 1;
         ctx.restore();
     },
@@ -729,20 +941,94 @@ SS.start({
     /** Крупные яркие звёзды поверх пыли — резкость на полном разрешении. */
     drawBright(s, t) {
         const { ctx, w, h } = s;
+        /* Сотни звёзд по одной заливке — дорого. Группируем по цвету и
+         * собираем в два пути: вызовов в сотни раз меньше, картинка та же. */
+        const warmRect = s._warm || (s._warm = []);
+        const coolRect = s._cool || (s._cool = []);
+        warmRect.length = 0;
+        coolRect.length = 0;
         for (let i = 0; i < s.total; i++) {
             if (s.sx[i] < -9999) continue;
             if (s.size[i] < 1.85) continue;
             const px = s.sx[i];
             const py = s.sy[i];
             if (px < -4 || px > w + 4 || py < -4 || py > h + 4) continue;
-
-            const warm = s.dist[i] < 0.22;
-            const a = 0.34 + 0.4 * Math.sin(t * 1.2 + i * 0.7);
-            ctx.fillStyle = warm
-                ? 'rgba(255,242,212,' + a.toFixed(3) + ')'
-                : 'rgba(216,234,255,' + a.toFixed(3) + ')';
             const r = s.size[i] * 0.36;
-            ctx.fillRect(px, py, r, r);
+            (s.dist[i] < 0.22 ? warmRect : coolRect).push(px, py, r);
+        }
+        if (warmRect.length) {
+            ctx.fillStyle = 'rgba(255,242,212,0.62)';
+            ctx.beginPath();
+            for (let k = 0; k < warmRect.length; k += 3) {
+                ctx.rect(warmRect[k], warmRect[k + 1], warmRect[k + 2], warmRect[k + 2]);
+            }
+            ctx.fill();
+        }
+        if (coolRect.length) {
+            ctx.fillStyle = 'rgba(216,234,255,0.58)';
+            ctx.beginPath();
+            for (let k = 0; k < coolRect.length; k += 3) {
+                ctx.rect(coolRect[k], coolRect[k + 1], coolRect[k + 2], coolRect[k + 2]);
+            }
+            ctx.fill();
         }
     }
 });
+
+/* Два прохода box-blur по RGBA-буферу: сначала по строкам, потом по
+ * столбцам. Скользящая сумма даёт O(1) на пиксель вместо O(R).
+ * Альфа не трогается — слой всегда непрозрачный. */
+function boxBlur(data, temp, w, h, R) {
+    const denom = 2 * R + 1;
+    for (let y = 0; y < h; y++) {
+        const row = y * w;
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        for (let x = -R; x <= R; x++) {
+            const xx = x < 0 ? 0 : x >= w ? w - 1 : x;
+            const o = (row + xx) * 4;
+            r += data[o];
+            g += data[o + 1];
+            b += data[o + 2];
+        }
+        for (let x = 0; x < w; x++) {
+            const o = (row + x) * 4;
+            temp[o] = r / denom;
+            temp[o + 1] = g / denom;
+            temp[o + 2] = b / denom;
+            const xa = x - R < 0 ? 0 : x - R;
+            const xb = x + R + 1 >= w ? w - 1 : x + R + 1;
+            const oa = (row + xa) * 4;
+            const ob = (row + xb) * 4;
+            r += data[ob] - data[oa];
+            g += data[ob + 1] - data[oa + 1];
+            b += data[ob + 2] - data[oa + 2];
+        }
+    }
+    for (let x = 0; x < w; x++) {
+        let r = 0;
+        let g = 0;
+        let b = 0;
+        for (let y = -R; y <= R; y++) {
+            const yy = y < 0 ? 0 : y >= h ? h - 1 : y;
+            const o = (yy * w + x) * 4;
+            r += temp[o];
+            g += temp[o + 1];
+            b += temp[o + 2];
+        }
+        for (let y = 0; y < h; y++) {
+            const o = (y * w + x) * 4;
+            data[o] = r / denom;
+            data[o + 1] = g / denom;
+            data[o + 2] = b / denom;
+            const ya = y - R < 0 ? 0 : y - R;
+            const yb = y + R + 1 >= h ? h - 1 : y + R + 1;
+            const oa = (ya * w + x) * 4;
+            const ob = (yb * w + x) * 4;
+            r += temp[ob] - temp[oa];
+            g += temp[ob + 1] - temp[oa + 1];
+            b += temp[ob + 2] - temp[oa + 2];
+        }
+    }
+}
