@@ -1,6 +1,20 @@
 {
   "screensavers": [
     {
+      "id": "abacus",
+      "name": "Abacus",
+      "description": "Счёты, показывающие минуты с полуночи",
+      "category": "Часы",
+      "preview": "images/previews/abacus.png",
+      "path": "screensavers/abacus/",
+      "tags": [
+        "abacus",
+        "wood",
+        "numbers"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "analogclock",
       "name": "Analog Clock",
       "description": "Аналоговый циферблат с люминесцентными стрелками",
@@ -993,6 +1007,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "loom",
+      "name": "Loom",
+      "description": "Ткацкий станок: основа, бегающий челнок, растущее полотно",
+      "category": "Абстракция",
+      "preview": "images/previews/loom.png",
+      "path": "screensavers/loom/",
+      "tags": [
+        "weaving",
+        "thread",
+        "craft"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "magnetic",
       "name": "Magnetic Field",
       "description": "Силовые линии магнитного поля с бегущими частицами",
@@ -1031,6 +1059,20 @@
         "marble",
         "stone",
         "texture"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "marblerun",
+      "name": "Marble Run",
+      "description": "Стеклянный шарик катится по желобам башни",
+      "category": "Абстракция",
+      "preview": "images/previews/marblerun.png",
+      "path": "screensavers/marblerun/",
+      "tags": [
+        "marble",
+        "glass",
+        "motion"
       ],
       "technology": "canvas2d"
     },
@@ -1269,6 +1311,20 @@
         "origami",
         "birds",
         "paper"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "origamicraneclock",
+      "name": "Origami Crane Clock",
+      "description": "Часы из бумаги: циферблат из складок, стрелки и гирлянда",
+      "category": "Часы",
+      "preview": "images/previews/origamicraneclock.png",
+      "path": "screensavers/origamicraneclock/",
+      "tags": [
+        "origami",
+        "paper",
+        "clock"
       ],
       "technology": "canvas2d"
     },
