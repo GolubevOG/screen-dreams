@@ -11,7 +11,7 @@ screensavers/<id>/
     script.js    — вся сцена
 ```
 
-### index.html (единственный допустимый шаблон)
+### index.html (каркас)
 
 ```html
 <!DOCTYPE html>
@@ -20,15 +20,17 @@ screensavers/<id>/
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Название</title>
-    <link rel="stylesheet" href="../_shared/base.css">
+    <style>/* стили из _shared/base.css */</style>
 </head>
 <body>
     <canvas id="canvas"></canvas>
-    <script src="../_shared/kit.js"></script>
     <script src="script.js"></script>
 </body>
 </html>
 ```
+
+Стили и рантайм подставляет `tools/jekyllify.mjs`: Jekyll на Pages не отдаёт
+файлы из папок с подчёркиванием, поэтому общих файлов у заставки нет.
 
 Ничего больше. Ни `<style>`, ни `<script>` в `<head>`, ни внешних CDN.
 
@@ -135,6 +137,21 @@ node tools/debug.mjs <id>
 - на скриншоте видно сцену, а не пустоту и не ровную заливку.
 
 Если картинка не нравится — правь и снимай снова. Три-четыре итерации норма.
+
+## Как заставка попадает на сайт
+
+GitHub Pages раздаёт ветку `main` и прогоняет её через Jekyll. Jekyll
+выбрасывает файлы и папки, имя которых начинается с подчёркивания, поэтому
+у заставки нет общих файлов: рантайм лежит прямо в `script.js`, стили —
+в `<style>` внутри `index.html`. Копировать `kit.js` и `base.css` не нужно,
+ссылок на них в разметке быть не должно. Шаблон `screensavers/_template`
+уже в этом виде; после правки разметки запусти:
+
+```powershell
+node tools/jekyllify.mjs <id>   # обновить стили из base.css
+node tools/lint.mjs             # ссылок на _shared нет
+node tools/docs-check.mjs       # документация и шаблон не разъехались
+```
 
 ## Чего делать нельзя
 

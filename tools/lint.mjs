@@ -3,10 +3,11 @@
  *   node tools/lint.mjs
  *
  * Ловит:
- *  - index.html не по шаблону (лишние <style>/<script>, нет base.css или kit.js);
+ *  - index.html не по формату: нет стилей или не подключён рантайм;
+ *  - ссылки на общие папки с «_» — Jekyll на GitHub Pages их выбрасывает;
  *  - внешние ресурсы: http(s)://, //cdn, Google Fonts;
  *  - обращение к старому API (requestAnimationFrame, window.innerWidth) в script.js —
- *    всё это уже даёт kit.js, а дубли ломают DPR и паузу;
+ *    всё это уже даёт рантайм kit.js, а дубли ломают DPR и паузу;
  *  - отсутствие контракта SS.start;
  *  - console.log / debugger;
  *  - размер script.js (пустая заготовка).
@@ -24,6 +25,17 @@ const ids = fs
 
 const problems = [];
 
+/* Ссылка в комментарии к стилям — не ссылка: такие строки в проверку не берём */
+const htmlCode = (html) => html.replace(/\/\*[\s\S]*?\*\//g, '');
+const hrefShared = /href="\.\.\/_shared\//;
+const srcShared = /src="\.\.\/_shared\//;
+
+/* Проверки старого API смотрят только на код сцены, без вшитого рантайма.
+ * Признак вшивания — первая строка script.js с меткой «kit.js». */
+const RUNTIME_MARK = '/* kit.js */';
+const ownCode = (js) =>
+    js.startsWith(RUNTIME_MARK) ? js.slice(js.indexOf('/* script.js */') + '/* script.js */'.length) : js;
+
 for (const id of ids) {
     const dir = path.join(ssDir, id);
     const htmlFile = path.join(dir, 'index.html');
@@ -36,10 +48,9 @@ for (const id of ids) {
     const html = fs.readFileSync(htmlFile, 'utf8');
     const hasJs = fs.existsSync(jsFile);
 
-    if (!html.includes('_shared/base.css')) problems.push([id, 'index.html без base.css']);
-    if (!html.includes('_shared/kit.js')) problems.push([id, 'index.html без kit.js']);
-    if (!hasJs && !html.includes('script.js')) problems.push([id, 'index.html без script.js']);
-    if (/<style[\s>]/i.test(html)) problems.push([id, 'index.html со <style> — стили должны быть в base.css']);
+    if (!/<style[\s>]/i.test(html)) problems.push([id, 'index.html без стилей']);
+    if (hrefShared.test(htmlCode(html)) || srcShared.test(htmlCode(html))) problems.push([id, 'index.html ссылается на ../_shared — Jekyll это выбросит']);
+    if (!html.includes('script.js')) problems.push([id, 'index.html без script.js']);
     if (/<script(?![^>]*src=)/i.test(html)) problems.push([id, 'index.html с inline <script>']);
     if (/https?:\/\//i.test(html) || /\/\/cdn/i.test(html)) problems.push([id, 'index.html с внешним ресурсом']);
 
@@ -47,13 +58,15 @@ for (const id of ids) {
     const js = fs.readFileSync(jsFile, 'utf8');
 
     if (!js.includes('SS.start')) problems.push([id, 'script.js без SS.start']);
+    if (!js.startsWith(RUNTIME_MARK)) problems.push([id, 'script.js без вшитого рантайма — запусти tools/jekyllify.mjs']);
     if (/https?:\/\//i.test(js)) problems.push([id, 'script.js с внешним ресурсом']);
     if (/\bconsole\.(log|debug|warn)\b/.test(js)) problems.push([id, 'console.log в script.js']);
     if (/\bdebugger\b/.test(js)) problems.push([id, 'debugger в script.js']);
-    if (/\brequestAnimationFrame\b/.test(js)) problems.push([id, 'свой requestAnimationFrame — цикл уже есть в kit.js']);
-    if (/window\.innerWidth|window\.innerHeight/.test(js)) problems.push([id, 'window.innerWidth вместо s.w']);
-    if (/document\.fullscreenElement|requestFullscreen/.test(js)) problems.push([id, 'свой фуллскрин — он уже в kit.js']);
-    if (/addEventListener\(\s*['"]keydown['"]/.test(js)) problems.push([id, 'свой keydown вместо onKey']);
+    const own = ownCode(js);
+    if (/\brequestAnimationFrame\b/.test(own)) problems.push([id, 'свой requestAnimationFrame — цикл уже есть в kit.js']);
+    if (/window\.innerWidth|window\.innerHeight/.test(own)) problems.push([id, 'window.innerWidth вместо s.w']);
+    if (/document\.fullscreenElement|requestFullscreen/.test(own)) problems.push([id, 'свой фуллскрин — он уже в kit.js']);
+    if (/addEventListener\(\s*['"]keydown['"]/.test(own)) problems.push([id, 'свой keydown вместо onKey']);
     if (js.length < 900) problems.push([id, 'script.js подозрительно короткий (' + js.length + ' байт)']);
 }
 

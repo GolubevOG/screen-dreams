@@ -9,6 +9,10 @@
  *  - ушедшая из вьюпорта карточка заменяется постером, iframe уничтожается.
  */
 
+/* SCREEN_DREAMS_BUILD_START */
+const BUILD = { version: '2.0.0', date: '2026-11-27 16:51', sha: 'aa4c331' };
+/* SCREEN_DREAMS_BUILD_END */
+
 const MAX_LIVE = 8;
 
 let allScreensavers = [];
@@ -54,6 +58,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderFilters();
         renderGallery(allScreensavers);
         setupEventListeners();
+        showBuild();
         restoreScrollPosition();
     } catch (error) {
         gallery.innerHTML = '<p style="text-align:center;padding:40px;color:#666;">Не удалось загрузить список скринсейверов</p>';
@@ -63,6 +68,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 /* ------------------------------------------------------------------ */
 /* Состояние интерфейса                                                */
 /* ------------------------------------------------------------------ */
+
+/** Версия и дата сборки в подвале: видно, какая сборка на сайте. */
+function showBuild() {
+    const el = document.getElementById('build');
+    if (!el) return;
+    el.textContent = `v${BUILD.version} · обновлено ${BUILD.date} · ${BUILD.sha}`;
+    document.title = `Screen Dreams — Галерея скринсейверов (v${BUILD.version})`;
+}
 
 function restoreScrollPosition() {
     const savedScroll = localStorage.getItem('screenDreamsScrollPosition');

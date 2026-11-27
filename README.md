@@ -38,7 +38,9 @@
 
 ## 🛠️ Как это устроено
 
-Все заставки собраны на одном рантайме `screensavers/_shared/kit.js`. Он берёт на себя:
+Все заставки собраны на одном рантайме `screensavers/_shared/kit.js`. На сайт
+он не подключается ссылкой (Jekyll выбросит папку с подчёркиванием), а вшит
+в начало `script.js` каждой заставки. Рантайм берёт на себя:
 
 - **DPR-aware canvas** — резкая картинка на retina и 4K (масштаб до 2×)
 - **Время в секундах, а не в кадрах** — скорость сцены не зависит от FPS
@@ -52,8 +54,8 @@
 
 ```
 screensavers/<id>/
-    index.html   # 15 строк: canvas + base.css + kit.js + script.js
-    script.js    # вся сцена, контракт SS.start({ init, frame })
+    index.html   # canvas + стили внутри <style> + script.js
+    script.js    # вся сцена: вшитый рантайм kit.js и контракт SS.start({ init, frame })
 ```
 
 ### Контракт заставки
@@ -116,16 +118,28 @@ screen-dreams/
    cp -r screensavers/_template screensavers/my-scene
    ```
 
-2. **Напишите сцену** в `script.js`, поменяйте `<title>` в `index.html`.
+   Шаблон уже в нужном виде: стили внутри `<style>`, рантайм вшит в
+   `script.js`. Заново вшивать ничего не надо.
 
-3. **Добавьте запись в `tools/manifest.mjs`** — в словарь `META` и в `CATEGORIES`.
+2. **Напишите сцену** в `script.js`, поменяйте заголовок в `index.html`.
+   Рантайм `kit.js` уже лежит в начале файла (метка kit), ниже — код сцены
+   с контрактом `SS.start`. Дописывайте только код сцены.
+
+3. **Обновите стили, если правили `_shared/base.css`** — из него берутся
+   `<style>` всех заставок, иначе правка не доедет:
+
+   ```bash
+   node tools/jekyllify.mjs        # без аргументов — все заставки
+   ```
+
+4. **Добавьте запись в `tools/manifest.mjs`** — в словарь `META` и в `CATEGORIES`.
    Манифест собирается из папок, поэтому расхождение сразу выдаст ошибку:
 
    ```bash
    node tools/manifest.mjs
    ```
 
-4. **Сделайте постер и проверьте кадр**
+5. **Сделайте постер и проверьте кадр**
 
    ```bash
    node tools/shoot.mjs my-scene --posters
@@ -135,10 +149,11 @@ screen-dreams/
    `debug.mjs` печатает `{mean, variance, colors}` и ошибки консоли.
    Пустой кадр — `mean < 3` и `variance < 20`.
 
-5. **Приёмка**
+6. **Приёмка**
 
    ```bash
-   node tools/audit.mjs        # все заставки: пустые кадры, ошибки, тёмные
+   node tools/lint.mjs          # структура заставок и манифест
+   node tools/audit.mjs         # все заставки: пустые кадры, ошибки, тёмные
    node tools/gallery-check.mjs # галерея: карточки, фильтры, консоль
    ```
 
@@ -168,8 +183,11 @@ npm run serve
 | `node tools/gallery-check.mjs` | Проверка галереи и фильтров |
 | `node tools/manifest.mjs` | Пересборка `data/screensavers.json` |
 | `node tools/lint.mjs` | Структура заставок и согласованность манифеста |
-| `node tools/pages-check.mjs [ref]` | Галерея и все сцены по HTTP из git-архива коммита |
-| `npm run deploy` | Сборка сайта и выкладка в ветку `gh-pages` |
+| `node tools/jekyllify.mjs [id…]` | Вшить рантайм и стили в заставки |
+| `node tools/release.mjs [версия]` | Дата сборки и версия в подвал галереи |
+| `node tools/bench.mjs [id…]` | Время до первого кадра и FPS |
+| `node tools/pages-check.mjs [ref]` | Галерея и все сцены по HTTP, как на Pages |
+| `node tools/docs-check.mjs` | Документация и шаблон совпадают с раскладкой |
 
 Нужен Chrome: путь ищется в `tools/lib.mjs`, либо задайте `CHROME_PATH`.
 
@@ -177,21 +195,25 @@ npm run serve
 
 ## 🌐 Публикация
 
-GitHub Pages в режиме «Deploy from a branch» прогоняет ветку через Jekyll,
-а он **выкидывает папки, начинающиеся с `_`**. Из-за этого пропадали
-`screensavers/_shared/kit.js` и `base.css`, и каждая заставка падала с
-`SS is not defined`.
+Сайт собирает сам GitHub Pages из ветки `main`: никакой сборки и переключений
+не нужно, коммит ушёл в `main` — сайт обновился.
 
-Поэтому сайт собирается и публикуется отдельно:
+Один нюанс. Pages прогоняет ветку через Jekyll, а Jekyll **выкидывает файлы и
+папки, имя которых начинается с `_`**. Раньше каждая заставка подключала
+`screensavers/_shared/kit.js` — этот файл не доезжал, и все сцены падали с
+`SS is not defined`. Теперь общих файлов нет: рантайм вшит в `script.js`,
+стили лежат в `<style>` внутри `index.html` (см. `tools/jekyllify.mjs`).
+
+Перед публикацией:
 
 ```bash
-npm run deploy          # собрать и выложить в gh-pages
-npm run deploy -- --dry # только собрать (папка %TEMP%\sd-site)
+node tools/jekyllify.mjs   # вшить рантайм и стили во все новые сцены
+node tools/release.mjs     # поставить дату сборки и версию в подвал
+node tools/lint.mjs        # ссылок на _shared не осталось
 ```
 
-Сборка вшивает `kit.js` и стили внутрь каждой заставки и убирает `_shared`,
-`_template` и `tools`. В настройках репозитория Pages должен стоять
-**Source: Deploy from a branch → Branch: `gh-pages` / (root)**.
+В настройках репозитория: **Settings → Pages → Source: Deploy from a branch →
+Branch: `main` / (root)**.
 
 ---
 

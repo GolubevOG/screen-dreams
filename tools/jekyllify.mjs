@@ -1,4 +1,4 @@
-/* Перенос заставок на схему «Pages из main, Jekyll не трогает ничего».
+/* Перенос заставок на схему «Pages собирает сайт сам, без сборки».
  *
  *   node tools/jekyllify.mjs          — переписать все заставки
  *   node tools/jekyllify.mjs <id ...> — только указанные
@@ -6,14 +6,13 @@
  * Что делает с каждой заставкой screensavers/<id>/:
  *  1. Вшивает общий рантайм внутрь script.js: kit.js лежит в собственной
  *     IIFE, поэтому вставка как есть не даёт конфликтов имён.
- *     Признак проделанной работы в первой строке — метка «kit.js».
- *  2. Копирует стили из _shared/base.css в <style> внутри index.html
- *     вместо ссылки на общий файл.
+ *     Признак проделанной работы — метка kit в первой строке.
+ *  2. Копирует стили в <style> внутри index.html вместо ссылки на общий файл.
  *
  * Зачем: Jekyll на GitHub Pages выбрасывает файлы и папки, имя которых
- * начинается с «_». Ссылка на ../_shared/kit.js отдавала 404, и все сцены
- * падали с «SS is not defined». После переноса у каждой заставки нет
- * зависимостей от соседних папок, и сборка на Pages работает сама.
+ * начинается с подчёркивания. Ссылка на ../_shared/kit.js отдавала 404,
+ * и все сцены падали с «SS is not defined». После переноса у каждой
+ * заставки нет зависимостей от соседних папок, и Pages собирает сайт сам.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -35,6 +34,8 @@ const ids = fs
     .sort();
 
 const MARK = '/* kit.js */';
+const STYLE_OPEN = '    <style>\n';
+const STYLE_CLOSE = '\n    </style>\n';
 let done = 0;
 let skipped = 0;
 
@@ -53,11 +54,19 @@ for (const id of ids) {
         skipped++;
     }
 
-    /* Стили: ссылка на _shared → <style> по образцу шаблона */
-    html = html.replace(
-        /[ \t]*<link rel="stylesheet" href="\.\.\/_shared\/base\.css">\r?\n/,
-        '    <style>\n' + css + '\n    </style>\n'
-    );
+    /* Стили: содержимое первого <style> заменяем целиком — так повторный
+     * прогон не вкладывает копию внутрь комментария предыдущей. */
+    const open = html.indexOf(STYLE_OPEN);
+    const close = html.indexOf(STYLE_CLOSE, open);
+    if (open !== -1 && close !== -1) {
+        html = html.slice(0, open) + STYLE_OPEN + css + STYLE_CLOSE + html.slice(close + STYLE_CLOSE.length);
+    } else {
+        /* Старый формат: ссылка на _shared → <style> по образцу шаблона */
+        html = html.replace(
+            /[ \t]*<link rel="stylesheet" href="\.\.\/_shared\/base\.css">\r?\n/,
+            STYLE_OPEN + css + STYLE_CLOSE
+        );
+    }
     html = html.replace(/.*<script src="\.\.\/_shared\/kit\.js"><\/script>\r?\n/, '');
     fs.writeFileSync(htmlFile, html, 'utf8');
     done++;

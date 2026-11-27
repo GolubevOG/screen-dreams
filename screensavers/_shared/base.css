@@ -1,5 +1,5 @@
 /* Screen Dreams — общие стили заставок.
- * Подключается после kit.js: <link rel="stylesheet" href="../_shared/base.css">
+ * Копия лежит в стилях каждой сцены (см. tools/jekyllify.mjs).
  */
 * {
     margin: 0;

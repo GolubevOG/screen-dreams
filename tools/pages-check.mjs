@@ -1,8 +1,12 @@
 /* Проверка сайта «как на GitHub Pages» по HTTP.
  *
- *   node tools/pages-check.mjs              — сайт из коммита HEAD
- *   node tools/pages-check.mjs <коммит>     — любой коммит
- *   node tools/pages-check.mjs <папка>      — уже собранный сайт
+ *   node tools/pages-check.mjs               — сайт из коммита HEAD, все сцены
+ *   node tools/pages-check.mjs <коммит>      — любой коммит
+ *   node tools/pages-check.mjs <папка>       — уже собранный сайт
+ *   node tools/pages-check.mjs --only andromeda galaxy  — отдельные сцены
+ *
+ * Всё запускается строго по одной сцене за раз: ошибки консоли и упавшие
+ * запросы перепутываются, если открывать их пачкой.
  *
  * Поднимает корень репозитория по HTTP и проходит галерею и все заставки,
  * включая режим ?preview=1. Видно то, чего не видно по file://: 404 на
@@ -23,7 +27,9 @@ import { launch } from './lib.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const jekyll = args.includes('--jekyll');
-const target = args.filter((a) => !a.startsWith('--'))[0];
+const onlyAt = args.indexOf('--only');
+const only = onlyAt === -1 ? [] : args.slice(onlyAt + 1).filter((a) => !a.startsWith('--'));
+const target = args.filter((a, i) => !a.startsWith('--') && (onlyAt === -1 || i < onlyAt))[0];
 
 const TYPES = {
     '.html': 'text/html; charset=utf-8',
@@ -134,13 +140,24 @@ function measure() {
 }
 
 /* 1. Галерея */
-{
+if (!only.length) {
+    /* Папка, отданная напрямую, — это рабочее дерево, а не коммит */
+    const fromCommit = !!temp;
     const stop = watch();
-    await page.goto(base, { waitUntil: 'networkidle0', timeout: 30000 });
-    await new Promise((r) => setTimeout(r, 2500));
+    await page.goto(base, { waitUntil: 'networkidle0', timeout: 40000 });
+    await page.waitForSelector('#build', { timeout: 15000 }).catch(() => {});
     const cards = await page.$$eval('.card', (els) => els.length);
     const live = await page.$$eval('iframe', (els) => els.length);
+    const build = await page.$eval('#build', (e) => e.textContent).catch(() => '');
     console.log(`Галерея: карточек ${cards}, живых превью ${live}`);
+    if (!build) {
+        console.log('  сборка из коммита, подвала с версией ещё нет');
+    } else {
+        console.log(`  подпись сборки: ${build}`);
+        if (!/^v\d+\.\d+\.\d+ · обновлено \d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(build)) {
+            problems.push('галерея: в подвале нет версии и даты обновления');
+        }
+    }
     if (cards !== manifest.length) problems.push(`галерея: карточек ${cards}, ожидалось ${manifest.length}`);
     if (!live) problems.push('галерея: превью не смонтировались');
     stop();
@@ -148,13 +165,15 @@ function measure() {
 
 /* 2. Заставки: полный режим и превью */
 const slow = [];
-for (const item of manifest) {
+for (const item of manifest.filter((s) => !only.length || only.includes(s.id))) {
     const row = { id: item.id };
     for (const mode of ['', '?preview=1']) {
         const stop = watch();
         try {
-            await page.goto(base + item.path + mode, { waitUntil: 'networkidle0', timeout: 25000 });
-            await new Promise((r) => setTimeout(r, 1200));
+            /* domcontentloaded не ждёт долгую отрисовку: иначе медленная сцена
+             * висит до таймаута и путается с реальной ошибкой */
+            await page.goto(base + item.path + mode, { waitUntil: 'domcontentloaded', timeout: 25000 });
+            await new Promise((r) => setTimeout(r, 2500));
             row[mode ? 'preview' : 'full'] = await measure();
         } catch (e) {
             problems.push(`${item.id}${mode}: не открылась — ${e.message.slice(0, 100)}`);
