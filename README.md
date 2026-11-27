@@ -147,14 +147,10 @@ screen-dreams/
 ## 🚀 Запуск локально
 
 ```bash
-# Python
-python -m http.server 8000
-
-# Node.js
-npx serve
+npm run serve
 ```
 
-Затем откройте `http://localhost:8000`.
+Затем откройте `http://localhost:8899`.
 
 > Часть инструментов (`shoot`, `audit`) работает и через `file://`,
 > но галерее нужен http — из-за `fetch` манифеста.
@@ -171,8 +167,31 @@ npx serve
 | `node tools/audit.mjs` | Прогон всех: пустые кадры, ошибки, отчёт в JSON |
 | `node tools/gallery-check.mjs` | Проверка галереи и фильтров |
 | `node tools/manifest.mjs` | Пересборка `data/screensavers.json` |
+| `node tools/lint.mjs` | Структура заставок и согласованность манифеста |
+| `node tools/pages-check.mjs [ref]` | Галерея и все сцены по HTTP из git-архива коммита |
+| `npm run deploy` | Сборка сайта и выкладка в ветку `gh-pages` |
 
 Нужен Chrome: путь ищется в `tools/lib.mjs`, либо задайте `CHROME_PATH`.
+
+---
+
+## 🌐 Публикация
+
+GitHub Pages в режиме «Deploy from a branch» прогоняет ветку через Jekyll,
+а он **выкидывает папки, начинающиеся с `_`**. Из-за этого пропадали
+`screensavers/_shared/kit.js` и `base.css`, и каждая заставка падала с
+`SS is not defined`.
+
+Поэтому сайт собирается и публикуется отдельно:
+
+```bash
+npm run deploy          # собрать и выложить в gh-pages
+npm run deploy -- --dry # только собрать (папка %TEMP%\sd-site)
+```
+
+Сборка вшивает `kit.js` и стили внутрь каждой заставки и убирает `_shared`,
+`_template` и `tools`. В настройках репозитория Pages должен стоять
+**Source: Deploy from a branch → Branch: `gh-pages` / (root)**.
 
 ---
 

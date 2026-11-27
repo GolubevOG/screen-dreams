@@ -8,6 +8,11 @@
     "shoot": "node tools/shoot.mjs",
     "posters": "node tools/shoot.mjs --posters",
     "audit": "node tools/audit.mjs",
+    "lint": "node tools/lint.mjs",
+    "pages:build": "node tools/deploy.mjs --dry",
+    "pages:check": "node tools/pages-check.mjs",
+    "site:check": "node tools/site-check.mjs",
+    "deploy": "node tools/deploy.mjs",
     "serve": "python -m http.server 8899"
   },
   "devDependencies": {
