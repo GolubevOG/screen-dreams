@@ -531,6 +531,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "glacier",
+      "name": "Glacier",
+      "description": "Ледниковая трещина крупным планом: голубой лёд с сетью разломов",
+      "category": "Природа",
+      "preview": "images/previews/glacier.png",
+      "path": "screensavers/glacier/",
+      "tags": [
+        "ice",
+        "glacier",
+        "cold"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "gradient",
       "name": "Gradient",
       "description": "Живой цветовой туман из плавающих светящихся сфер",
@@ -653,6 +667,20 @@
         "kaleidoscope",
         "abstract",
         "color"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "kintsugi",
+      "name": "Kintsugi",
+      "description": "Керамическая чаша, трещины которой склеены светящимся золотом",
+      "category": "Абстракция",
+      "preview": "images/previews/kintsugi.png",
+      "path": "screensavers/kintsugi/",
+      "tags": [
+        "kintsugi",
+        "ceramics",
+        "gold"
       ],
       "technology": "canvas2d"
     },
@@ -1175,6 +1203,20 @@
       "technology": "canvas2d"
     },
     {
+      "id": "sandstorm",
+      "name": "Sand Storm",
+      "description": "Песчаная буря на плато: дюны слоями, струи песка над гребнями",
+      "category": "Природа",
+      "preview": "images/previews/sandstorm.png",
+      "path": "screensavers/sandstorm/",
+      "tags": [
+        "sand",
+        "desert",
+        "storm"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "saturn",
       "name": "Saturn",
       "description": "Сатурн крупным планом: полосы атмосферы, кольца, деление Кассини",
@@ -1255,6 +1297,20 @@
         "spiral",
         "abstract",
         "math"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "stainedglass",
+      "name": "Stained Glass",
+      "description": "Витраж со светом, гуляющим по разноцветным кускам стекла",
+      "category": "Абстракция",
+      "preview": "images/previews/stainedglass.png",
+      "path": "screensavers/stainedglass/",
+      "tags": [
+        "stainedglass",
+        "light",
+        "mosaic"
       ],
       "technology": "canvas2d"
     },
@@ -1409,6 +1465,20 @@
         "tornado",
         "storm",
         "weather"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "toucan",
+      "name": "Toucan",
+      "description": "Клюв тукана крупным планом среди сумрачной зелени джунглей",
+      "category": "Природа",
+      "preview": "images/previews/toucan.png",
+      "path": "screensavers/toucan/",
+      "tags": [
+        "toucan",
+        "birds",
+        "tropic"
       ],
       "technology": "canvas2d"
     },

@@ -6,8 +6,7 @@
  * %TEMP%\sd-shots\sheet.png: за одну загрузку видно всю пачку.
  */
 import path from 'node:path';
-import { ROOT, launch, urlFor, settle, SHOTS, ensureDir } from './lib.mjs';
-import { pathToFileURL } from 'node:url';
+import { launch, urlFor, settle, SHOTS, ensureDir } from './lib.mjs';
 
 const ids = process.argv.slice(2);
 const browser = await launch();
@@ -19,23 +18,25 @@ for (const id of ids) {
     await page.setViewport({ width: 800, height: 450 });
     await page.goto(urlFor(id), { waitUntil: 'load' });
     await settle(page, 4000);
-    /* Снимок кладём на диск: длинный base64 в разметке может упереться
-     * в лимиты страницы и пропасть */
-    const file = path.join(SHOTS, 'cell-' + id + '.png');
-    await page.screenshot({ path: file });
+    /* Снимок кадра кладём PNG прямо в разметку: ссылку на файл со страницы
+     * без file-доступа в headless не открыть */
+    const shot = await page.screenshot({ encoding: 'base64' });
     await page.close();
-    cells.push({ id: id, url: pathToFileURL(file).href });
+    cells.push({ id: id, src: 'data:image/png;base64,' + shot });
 }
 
 const sheet = await browser.newPage();
-await sheet.setViewport({ width: 800, height: 1890 });
+/* Высота окна по числу снимков: при слишком большом окне headless
+ * отдаёт чёрную страницу */
+const rows = Math.ceil(cells.length / 2);
+await sheet.setViewport({ width: 800, height: Math.min(1200, rows * 249 + 12) });
 await sheet.setContent(
     '<body style="margin:0;background:#05070a;display:grid;grid-template-columns:repeat(2,400px)">' +
         cells
             .map(
                 (c) =>
                     '<figure style="margin:0"><img style="width:400px;height:225px;object-fit:cover;display:block" src="' +
-                    c.url +
+                    c.src +
                     '"><figcaption style="color:#888;font:12px monospace;padding:2px 4px">' +
                     c.id +
                     '</figcaption></figure>'
@@ -49,4 +50,3 @@ const out = path.join(SHOTS, 'sheet.png');
 await sheet.screenshot({ path: out, fullPage: true });
 await browser.close();
 console.log(out);
-void ROOT;
