@@ -10,7 +10,7 @@
  */
 
 /* SCREEN_DREAMS_BUILD_START */
-const BUILD = { version: '2.2.0', date: '2026-11-29 00:50', sha: '2b0c6d3' };
+const BUILD = { version: '2.2.0', date: '2026-11-29 00:50', sha: 'c363605' };
 /* SCREEN_DREAMS_BUILD_END */
 
 const MAX_LIVE = 8;
