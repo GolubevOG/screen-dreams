@@ -915,15 +915,24 @@ SS.start({
     /* ---------------------------------------------------------------- */
 
     /* Нога: бедро → колено → стопа. Линия толстая, концы квадратные —
-     * на низком разрешении это и есть пиксельная нога. */
-    drawLeg(b, s, u, phase, color) {
+     * на низком разрешении это и есть пиксельная нога.
+     *
+     * crouch — насколько бедро опущено вместе с телом. Стопа при этом
+     * остаётся на земле, поэтому нога складывается: колено уходит
+     * вперёд, звенья укорачиваются. Без этого при приседании стопа
+     * проваливалась под грунт, и поза «присел» не читалась. */
+    drawLeg(b, s, u, phase, color, crouch) {
+        const c = Math.max(0, Math.min(1, (crouch || 0) / (9 * u)));
         const hipX = -1 * u;
         const hipY = -17 * u;
-        const kneeX = hipX + Math.sin(phase) * 6 * u;
-        const kneeY = hipY + 9 * u;
-        const footX = hipX + Math.sin(phase + 0.75) * 10.5 * u;
-        const liftFoot = Math.max(0, Math.cos(phase)) * 4.2 * u;
-        const footY = -liftFoot;
+        const kneeX = hipX + Math.sin(phase) * 6 * u + c * 7 * u;
+        const kneeY = hipY + (9 - c * 3.2) * u;
+        const footX = hipX + Math.sin(phase + 0.75) * 10.5 * u - c * 1.5 * u;
+        const liftFoot = Math.max(0, Math.cos(phase)) * 4.2 * u * (1 - c * 0.7);
+        /* Стопа держится на грунте. Тело уже опущено на crouch, поэтому
+         * в локальной системе стопа должна уйти на -crouch, иначе она
+         * проваливается под землю и поза «присел» не читается. */
+        const footY = -liftFoot - (crouch || 0);
 
         b.strokeStyle = color;
         b.lineWidth = Math.max(2, 5.2 * u);
@@ -941,126 +950,550 @@ SS.start({
             Math.max(2, Math.round(4.2 * u)), Math.max(1, Math.round(2 * u)));
     },
 
+    /* ---------------------------------------------------------------- */
+    /* Динозавр: характер                                                */
+    /* ---------------------------------------------------------------- */
+
+    /* Поведение выбирается взвешенно: бежит чаще всего, вытворяет
+     * странное редко. Если странность каждые две секунды, она
+     * перестаёт быть странностью и становится анимацией.
+     *
+     * Вес — относительная частота. Длительность — [мин, макс] в секундах. */
+    BEHAVIOURS: {
+        run: { w: 30, dur: [4.0, 9.0] },
+        trot: { w: 16, dur: [3.0, 6.0] },
+        dash: { w: 9, dur: [1.3, 2.4] },
+        look: { w: 7, dur: [1.8, 3.2] },
+        sniff: { w: 6, dur: [2.2, 3.6] },
+        dig: { w: 4, dur: [1.6, 2.8] },
+        startle: { w: 4, dur: [0.9, 1.6] },
+        hop: { w: 4, dur: [0.70, 0.95] },
+        roar: { w: 3, dur: [1.4, 2.1] },
+        sit: { w: 4, dur: [2.6, 4.6] },
+        scratch: { w: 3, dur: [1.7, 2.5] },
+        shake: { w: 4, dur: [1.1, 1.8] }
+    },
+
+    /* Следующее поведение. Некоторые зависят от предыдущего: после
+     * испуга он не останавливается нюхать цветок, а убегает. Такая
+     * связка и создаёт ощущение, что у него есть намерение. */
+    pickBehaviour(s, prev) {
+        if (prev === 'startle') return s.rnd() > 0.3 ? 'dash' : 'run';
+        if (prev === 'dash') return s.rnd() > 0.45 ? 'trot' : 'run';
+        if (prev === 'dig') return s.rnd() > 0.5 ? 'look' : 'trot';
+        if (prev === 'sit') return 'trot';
+        if (prev === 'roar') return 'run';
+        if (prev === 'hop') return s.rnd() > 0.75 ? 'hop' : 'run';
+
+        /* Взвешенный выбор по остальным. «Испуг» в случайный набор не
+         * входит: он бывает только как реакция на птеродактиля, иначе
+         * это уже не испуг, а репертуар. */
+        const keys = Object.keys(this.BEHAVIOURS).filter((k) => k !== 'startle');
+        let total = 0;
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            if (k === prev) continue;
+            /* Не повторять спокойные состояния подряд: после «смотрит»
+             * снова «смотрит» — это уже не характер, а залипание. */
+            if (k === 'look' && prev === 'look') continue;
+            total += this.BEHAVIOURS[k].w;
+        }
+        let r = s.rnd() * total;
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            if (k === prev) continue;
+            if (k === 'look' && prev === 'look') continue;
+            r -= this.BEHAVIOURS[k].w;
+            if (r <= 0) return k;
+        }
+        return 'run';
+    },
+
+    startBehaviour(s, name) {
+        const spec = this.BEHAVIOURS[name] || this.BEHAVIOURS.run;
+        s.beh = {
+            name: name,
+            age: 0,
+            dur: spec.dur[0] + s.rnd() * (spec.dur[1] - spec.dur[0]),
+            /* Своя фаза «подёргивания» у каждого поведения, чтобы
+             * осцилляции не совпадали от запуска к запуску */
+            seed: s.rnd() * 100
+        };
+    },
+
+    /* Целевая поза для поведения. Значения в единицах u (u = рост/48). */
+    behPose(name, p, s) {
+        /* p — прогресс 0..1 внутри поведения */
+        const ease = (x) => Math.sin(x * Math.PI);   // 0 → 1 → 0
+
+        switch (name) {
+            case 'dash':
+                return { lean: 1.55, headY: 1.4, headX: 2.0, jaw: 0.12, drop: 0, speed: 17, arm: 0.2, tilt: 0 };
+            case 'trot':
+                return { lean: 0.88, headY: -0.7, headX: 0.2, jaw: 0, drop: 0, speed: 7.4, arm: 0, tilt: 0 };
+            case 'look':
+                /* Голова уходит назад и вверх: он оглядывается через плечо.
+                 * Амплитуды крупные — на низком разрешении мелкая поза
+                 * не читается вообще, читается только силуэт. */
+                return {
+                    lean: 0.50 + ease(p) * 0.06,
+                    headY: -5.0,
+                    headX: -3.4,
+                    jaw: 0,
+                    drop: 0,
+                    speed: 0,
+                    arm: 0,
+                    tilt: Math.sin(p * Math.PI * 2) * 0.09
+                };
+            case 'sniff':
+                return {
+                    lean: 0.30,
+                    headY: 10.5 + Math.sin(p * 12) * 1.4,
+                    headX: 4.2,
+                    jaw: 0.05,
+                    drop: 3.4,
+                    speed: 0,
+                    arm: 0,
+                    tilt: 0
+                };
+            case 'dig':
+                return {
+                    lean: 0.26,
+                    headY: 12.5 + Math.sin(p * 26) * 1.6,
+                    headX: 5.0,
+                    jaw: 0.55,
+                    drop: 4.6,
+                    speed: 0,
+                    arm: 0.85,
+                    tilt: 0
+                };
+            case 'startle':
+                return { lean: 0.14, headY: -6.8, headX: -2.0, jaw: 0.65, drop: -2.4, speed: 0, arm: 0.8, tilt: 0 };
+            case 'hop':
+                return { lean: 0.95, headY: -0.8, headX: 0.4, jaw: 0.15, drop: 0, speed: 4, arm: 0.1, tilt: 0 };
+            case 'roar':
+                return {
+                    lean: 0.36,
+                    headY: -8.4 - ease(p) * 1.2,
+                    headX: -2.8,
+                    jaw: 1,
+                    drop: -1.6,
+                    speed: 0,
+                    arm: 0.15,
+                    tilt: 0
+                };
+            case 'sit':
+                return { lean: 0.14, headY: -3.4, headX: 0.6, jaw: 0, drop: 18.5, speed: 0, arm: 0, tilt: 0 };
+            case 'scratch':
+                return {
+                    lean: 0.44,
+                    headY: -3.4,
+                    headX: -1.0,
+                    jaw: 0.12,
+                    drop: -1.0,
+                    speed: 0,
+                    arm: 0.9,
+                    tilt: -0.10
+                };
+            case 'shake':
+                /* Отряхивается: голова вниз, тело мелко трясётся.
+                 * Тряску даёт не поза, а быстрая осцилляция tilt —
+                 * поэтому в позе она нулевая, а в кадре считается
+                 * отдельно от фазы поведения. */
+                return {
+                    lean: 0.62,
+                    headY: 3.2,
+                    headX: 0.8,
+                    jaw: 0.35,
+                    drop: 1.4,
+                    speed: 0,
+                    arm: 0.25,
+                    tilt: 0
+                };
+            default:
+                return { lean: 1, headY: 0, headX: 0, jaw: 0, drop: 0, speed: 10.5, arm: 0, tilt: 0 };
+        }
+    },
+
+    /* Обновление состояния. Здесь всё, что зависит от времени:
+     * выбор поведения, реакция на события, сглаживание позы, фаза
+     * шага, пыль из-под лап. */
+    updateHero(s, t, dt, dx, dy) {
+        const u = s.dinoH / 48;
+
+        /* Инициализация при первом кадре (и защита от resize: init
+         * вызывается и при смене размера, состояние терять нельзя). */
+        if (!s.beh) {
+            s.beh = null;
+            this.startBehaviour(s, 'run');
+            s.legPhase = 0;
+            s.tailPh = 0;
+            s.pose = { lean: 1, headY: 0, headX: 0, jaw: 0, drop: 0, speed: 10.5, arm: 0, tilt: 0 };
+            s.camShift = 0;
+            s.camShake = 0;
+            s.heroLift = 0;
+            s.heroVY = 0;
+            s.airborne = false;
+            s.exclaim = 0;
+        }
+
+        const beh = s.beh;
+        beh.age += dt;
+
+        /* --- Реакция на внешние события ---
+         * Птеродактиль пикирует низко и близко — пугается. НЛО висит
+         * над ним — задирает голову. Это связывает героя с миром: он
+         * реагирует не по расписанию, а на то, что происходит.
+         *
+         * Кулдаун обязателен: пикирование длится почти две секунды,
+         * и без паузы герой пугался повторно сразу после испуга —
+         * выходило startle → dash → startle → dash, что читается
+         * не как характер, а как заевшая анимация. */
+        s.reactCool = Math.max(0, (s.reactCool || 0) - dt);
+        /* Первые три секунды герой просто бежит: зритель должен
+         * сначала увидеть его в спокойном состоянии. */
+        s.spawnGuard = (s.spawnGuard || 0) + dt;
+
+        if (s.reactCool <= 0 && s.spawnGuard > 3 && beh.name !== 'startle') {
+            if (s.pteroActive && s.pteroDive && Math.abs(s.pteroX - dx) < s.bw * 0.16) {
+                this.startBehaviour(s, 'startle');
+                s.exclaim = 1;
+                s.camShake = Math.max(s.camShake, 1);
+                s.reactCool = 7;
+            } else if (s.ufoActive && s.ufoNear && beh.name !== 'look' && beh.name !== 'roar') {
+                this.startBehaviour(s, 'look');
+                s.reactCool = 9;
+            }
+        }
+
+        /* --- Конец поведения --- */
+        if (beh.age >= beh.dur) {
+            const next = this.pickBehaviour(s, beh.name);
+            this.startBehaviour(s, next);
+            if (next === 'startle') s.exclaim = 1;
+        }
+
+        const cur = s.beh;
+        const p = Math.min(1, cur.age / Math.max(0.001, cur.dur));
+        const target = this.behPose(cur.name, p, s);
+
+        /* --- Сглаживание позы ---
+         * Экспоненциальное, с разной скоростью для разных каналов:
+         * тело тяжелее головы, голова самая быстрая. Именно из-за
+         * разной инерции движение читается живым. */
+        const pose = s.pose;
+        const k = 1 - Math.exp(-dt * 7.5);        // корпус
+        const kh = 1 - Math.exp(-dt * 13.0);      // голова
+        pose.lean += (target.lean - pose.lean) * k;
+        pose.drop += (target.drop - pose.drop) * k;
+        pose.speed += (target.speed - pose.speed) * k;
+        pose.tilt += (target.tilt - pose.tilt) * k;
+        pose.headY += (target.headY - pose.headY) * kh;
+        pose.headX += (target.headX - pose.headX) * kh;
+        pose.arm += (target.arm - pose.arm) * (1 - Math.exp(-dt * 10));
+
+        /* Челюсть открывается быстрее, чем закрывается: так у живой
+         * пасти. Закрывается медленно, «дожёвывая». */
+        const jawK = target.jaw > pose.jaw ? 16 : 6;
+        pose.jaw += (target.jaw - pose.jaw) * (1 - Math.exp(-dt * jawK));
+
+        /* --- Фаза шага: интегрируется, а не берётся из t.
+         * Поэтому при смене скорости ноги не телепортируются, а
+         * плавно ускоряются. На остановке фаза доводится до
+         * «нейтрального» положения — ноги не замирают в шпагате. */
+        const stride = pose.speed;
+        if (stride > 1.2) {
+            s.legPhase += dt * stride;
+        } else {
+            const rest = Math.round(s.legPhase / Math.PI) * Math.PI;
+            s.legPhase += (rest - s.legPhase) * (1 - Math.exp(-dt * 9));
+        }
+
+        /* --- Прыжок: физика, а не синусоида --- */
+        const wantsHop = cur.name === 'hop' && !s.airborne && cur.age < 0.1;
+        if (wantsHop) {
+            s.airborne = true;
+            s.heroVY = -21 * u;
+        }
+        if (s.airborne) {
+            /* Гравитация: скорость растёт вниз, смещение копится.
+             * heroLift — высота над землёй (вверх положительно). */
+            s.heroVY += 105 * u * dt;
+            s.heroLift -= s.heroVY * dt;
+            if (s.heroLift >= 0) {
+                s.heroLift = 0;
+                s.heroVY = 0;
+                s.airborne = false;
+                s.camShake = Math.max(s.camShake, 0.7);
+                this.spawnDust(s, dx, dy, 8, 1.0);
+            }
+        }
+
+        /* --- Хвост: маятник с собственной частотой. Тяжелее тела,
+         * поэтому отстаёт и качается дольше. --- */
+        s.tailPh += dt * (1.8 + pose.speed * 0.42);
+        s.tailAmp = 0.55 + Math.min(1, pose.speed / 14) * 0.45;
+
+        /* --- Камера: смещение в ответ на скорость ---
+         * Разгонялся — уходит вправо по экрану (камера отстаёт),
+         * остановился — возвращается. Это самое сильное ощущение
+         * «камера едет с ним рядом». */
+        const camTarget = cur.name === 'dash' ? 1 : (cur.name === 'run' ? 0.35 : 0);
+        s.camShift += (camTarget - s.camShift) * (1 - Math.exp(-dt * 2.6));
+        s.camShake *= Math.exp(-dt * 4.5);
+
+        /* --- Пыль --- */
+        if (cur.name === 'dig') {
+            s._digTimer = (s._digTimer || 0) + dt;
+            if (s._digTimer > 0.10) {
+                s._digTimer = 0;
+                /* Комья летят назад и вверх: он копает передними лапами */
+                this.spawnDust(s, dx + 14 * u, dy - 3 * u, 5, 1.25);
+            }
+        } else if (cur.name === 'dash') {
+            s._dustTimer = (s._dustTimer || 0) + dt;
+            if (s._dustTimer > 0.055) {
+                s._dustTimer = 0;
+                this.spawnDust(s, dx - 2 * u, dy - 1 * u, 2, 1.1);
+            }
+        } else if (pose.speed > 4) {
+            s._dustTimer = (s._dustTimer || 0) + dt;
+            if (s._dustTimer > 0.11) {
+                s._dustTimer = 0;
+                this.spawnDust(s, dx - 2 * u, dy - 1 * u, 1, 0.85);
+            }
+        }
+
+        /* «!» над головой гаснет */
+        if (s.exclaim > 0) s.exclaim = Math.max(0, s.exclaim - dt * 1.5);
+
+        /* Наружу: позиция и состояние — для малыша и для кадра */
+        s.hero = {
+            x: dx,
+            y: dy,
+            name: cur.name,
+            age: cur.age,
+            lift: s.heroLift,
+            speed: pose.speed,
+            camShift: s.camShift
+        };
+    },
+
+    spawnDust(s, x, y, n, power) {
+        for (let i = 0; i < n; i++) {
+            if (s.dust.length > 70) break;
+            s.dust.push({
+                x: x + (Math.random() - 0.5) * 8,
+                y: y - Math.random() * 3,
+                vx: -(20 + Math.random() * 55) * power,
+                vy: -(18 + Math.random() * 46) * power,
+                life: 0,
+                max: 0.42 + Math.random() * 0.5,
+                r: 0.9 + Math.random() * 1.8
+            });
+        }
+    },
+
     drawDino(b, s, t, dx, dy) {
         const u = s.dinoH / 48;
-        const stride = t * 10.5;
+        const pose = s.pose;
+        const cur = s.beh;
 
-        /* Покачивание в такт шагам: два раза за шаг, как у бегуна */
-        const bob = Math.abs(Math.sin(stride)) * 1.6 * u;
+        /* Покачивание корпуса в такт шагам. При остановке частота
+         * падает — он «покачивается на месте». */
+        const bob = Math.abs(Math.sin(s.legPhase)) * 1.6 * u * Math.min(1, pose.speed / 8);
 
-        /* Пасхалка: остановка понюхать цветок */
-        const sniff = cyc(t, 26, 3.4, 6);
-        const sniffing = sniff >= 0;
+        /* Дыхание: всегда, даже на бегу — но заметно на остановке */
+        const breath = Math.sin(t * 2.6) * (0.55 + Math.max(0, 4 - pose.speed) * 0.12) * u;
 
-        /* Пасхалка: подпрыгнуть без повода */
-        const hop = cyc(t, 13, 0.78, 2);
-        const hopLift = hop >= 0 ? Math.sin(hop * Math.PI) * 17 * u : 0;
-
-        /* Пасхалка: праздничный колпак */
-        const hat = cyc(t, 41, 7, 11);
-
-        /* На бегу динозавр наклонён вперёд; на остановке выпрямляется
-         * и опускает голову — так видно, что он именно остановился. */
-        const lean = sniffing ? 1 : 0;
-        const headDrop = sniffing ? Math.sin(sniff * Math.PI) * 6 * u : 0;
-        const headFwd = sniffing ? Math.sin(sniff * Math.PI) * 4 * u : 0;
-
-        /* Дыхание: грудь ходит, когда стоит */
-        const breath = sniffing ? Math.sin(t * 3.4) * 0.6 * u : 0;
+        const lift = s.heroLift;
 
         b.save();
         b.translate(
             Math.round(dx),
-            Math.round(dy - bob - hopLift)
+            Math.round(dy - bob - lift)
         );
 
-        /* Тень на земле: она главный признак того, что объект стоит на
-         * земле, а не висит над ней. Прыжок поднимает динозавра, но тень
-         * остаётся на грунте и слабеет — это и читается как прыжок. */
-        const shadowA = 0.34 * (1 - hopLift / (17 * u + 1));
-        b.fillStyle = 'rgba(24,12,16,' + Math.max(0.05, shadowA).toFixed(3) + ')';
+        /* Тень: остаётся на грунте, слабеет с высотой прыжка */
+        const shadowA = 0.34 * (1 - Math.min(1, lift / (22 * u)));
+        b.fillStyle = 'rgba(24,12,16,' + Math.max(0.06, shadowA).toFixed(3) + ')';
         b.beginPath();
-        b.ellipse(2 * u, bob + hopLift, 16 * u, 2.6 * u, 0, 0, SS.TAU);
+        b.ellipse(2 * u, bob + lift, (16 - Math.min(6, lift / u * 0.3)) * u, 2.6 * u, 0, 0, SS.TAU);
         b.fill();
 
-        /* Порядок: дальняя нога, хвост, тело, ближняя нога, рука, шея,
-         * голова. Ближние части перекрывают дальние — так силуэт
-         * читается объёмным без единой тени. */
-        const phase = sniffing ? 0.35 : stride;
+        const sitting = cur.name === 'sit';
 
-        /* Дальняя нога — темнее */
-        this.drawLeg(b, s, u, phase + Math.PI, '#0e0b16');
+        /* Отряхивание: быстрая тряска всего тела. Считается здесь,
+         * а не в сглаженной позе, потому что сглаживание съело бы
+         * высокую частоту. Затухает к концу поведения — он
+         * «стряхивает и успокаивается». */
+        let shakeTilt = 0;
+        if (cur.name === 'shake') {
+            const fade = Math.min(1, cur.age * 6) * (1 - Math.min(1, cur.age / Math.max(0.001, cur.dur)) * 0.55);
+            shakeTilt = Math.sin(cur.age * 46) * 0.13 * fade;
+        }
+        b.rotate(shakeTilt);
 
-        /* Хвост: клин назад и вниз, кончик чуть приподнят */
+        /* Наклон всего тела */
+        b.rotate(pose.tilt);
+
+        /* Корпус опускается и сдвигается: приседание, копание, посадка.
+         * Коэффициент наклона крупный сознательно: при 3u разница между
+         * «бежит» и «присел» не видна, силуэт остаётся тем же. */
+        const drop = pose.drop * u;
+        const leanShift = (pose.lean - 1) * 7 * u;
+        b.translate(leanShift, drop);
+
+        /* === дальняя нога === */
+        if (sitting) {
+            this.drawLegSeated(b, s, u, '#0e0b16', -1, drop);
+        } else {
+            this.drawLeg(b, s, u, s.legPhase + Math.PI, '#0e0b16', drop);
+        }
+
+        /* === хвост === */
+        /* Маятник: угол от собственной фазы, кончик отстаёт ещё на
+         * полпериода. Основание хвоста начинается ВНУТРИ тела и
+         * толще его — иначе на повороте между ними появляется щель
+         * и хвост читается отдельным плавником. */
+        const tailA = Math.sin(s.tailPh) * 0.055 * s.tailAmp;
+        const tipA = Math.sin(s.tailPh - 1.1) * 0.10 * s.tailAmp;
+
         b.fillStyle = C.dino;
+        b.save();
+        b.translate(-6 * u, -24 * u);
+        b.rotate(tailA);
         b.beginPath();
-        b.moveTo(-14 * u, -30 * u);
-        b.lineTo(-36 * u, -25 * u);
-        b.lineTo(-33 * u, -20 * u);
-        b.lineTo(-13 * u, -20 * u);
+        b.moveTo(2 * u, -7 * u);
+        b.lineTo(-13 * u, -3 * u);
+        b.lineTo(-13 * u, 3 * u);
+        b.lineTo(2 * u, 7 * u);
         b.closePath();
         b.fill();
 
-        /* Тело: эллипс, наклонённый вперёд */
+        /* Второе звено: уже и тоньше, продолжает линию */
+        b.translate(-13 * u, 0);
+        b.rotate(tipA);
         b.beginPath();
-        b.ellipse(-6 * u, -26 * u + breath, 13.5 * u, 9.5 * u, -0.12 + (lean ? 0.10 : 0), 0, SS.TAU);
+        b.moveTo(0, -3 * u);
+        b.lineTo(-12 * u, -0.4 * u);
+        b.lineTo(-1 * u, 3 * u);
+        b.closePath();
+        b.fill();
+        b.restore();
+
+        /* === тело === */
+        b.fillStyle = C.dino;
+        const bodyTilt = -0.12 + (pose.lean - 1) * 0.42;
+        b.beginPath();
+        b.ellipse(-6 * u, -26 * u + breath, 13.5 * u, 9.5 * u, bodyTilt, 0, SS.TAU);
         b.fill();
 
-        /* Бедро-масса: перекрывает стык ноги с телом */
+        /* Бедро */
         b.beginPath();
         b.ellipse(-1 * u, -21 * u, 7.5 * u, 7 * u, 0, 0, SS.TAU);
         b.fill();
 
-        /* Ближняя нога */
-        this.drawLeg(b, s, u, phase, C.dino);
+        /* === ближняя нога === */
+        if (sitting) {
+            this.drawLegSeated(b, s, u, C.dino, 1, drop);
+        } else if (cur.name === 'scratch') {
+            /* Одна нога на земле, вторая чешет бок: маленькая петля
+             * у груди. Движение читается как «чешется». */
+            this.drawLeg(b, s, u, Math.PI * 0.5, C.dino, drop);
+            b.save();
+            b.translate(0, -18 * u);
+            b.strokeStyle = C.dino;
+            b.lineWidth = Math.max(2, 4.6 * u);
+            b.lineCap = 'butt';
+            const sc = Math.sin(t * 16) * 2.2 * u;
+            b.beginPath();
+            b.moveTo(1 * u, 2 * u);
+            b.lineTo(7 * u + sc, -3 * u);
+            b.lineTo(4 * u + sc, -9 * u);
+            b.stroke();
+            b.restore();
+        } else {
+            this.drawLeg(b, s, u, s.legPhase, C.dino, drop);
+        }
 
-        /* Рука: короткая, прижата к груди. У т-рекса она такая и есть. */
+        /* === рука === */
+        /* Рука тянется вперёд при копании и испуге, иначе прижата. */
+        const armX = 7 * u + pose.arm * 5 * u;
+        const armY = -25 * u - pose.arm * 3 * u;
         b.strokeStyle = C.dino;
         b.lineWidth = Math.max(1.5, 3.2 * u);
+        b.lineCap = 'round';
         b.beginPath();
         b.moveTo(2 * u, -28 * u);
-        b.lineTo(7 * u, -25 * u);
-        b.lineTo(9 * u, -26.5 * u);
+        b.lineTo(armX, armY);
+        if (pose.arm > 0.4) b.lineTo(armX + 1.5 * u, armY + 2.5 * u);
         b.stroke();
 
-        /* Шея: от груди вверх и вперёд */
+        /* === шея === */
+        /* Шея поворачивается вместе с головой: два куска, чтобы
+         * не было «головы на палке». */
+        const hy = pose.headY * u;
+        const hx = pose.headX * u;
+
         b.fillStyle = C.dino;
         b.beginPath();
         b.moveTo(-1 * u, -31 * u);
-        b.lineTo(4 * u, -46 * u);
-        b.lineTo(11 * u, -47 * u);
+        b.lineTo(4 * u + hx, -46 * u + hy);
+        b.lineTo(11 * u + hx, -47 * u + hy);
         b.lineTo(9 * u, -32 * u);
         b.closePath();
         b.fill();
 
-        /* Голова: череп, морда, челюсть. Без глаз — по условию силуэт.
-         * Слегка опущена при остановке: это читается как «нюхает». */
-        const hx = headFwd;
-        const hy = headDrop;
+        /* === голова === */
+        b.save();
+        b.translate(hx, hy);
+        /* Кивок в такт шагам: голова опаздывает за корпусом.
+         * На остановке кивок гаснет. */
+        b.rotate(Math.sin(s.legPhase + 1.2) * 0.045 * Math.min(1, pose.speed / 9));
+
         b.beginPath();
-        b.moveTo(2 * u + hx, -48 * u + hy);
-        b.lineTo(16 * u + hx, -48 * u + hy);
-        b.lineTo(18 * u + hx, -43 * u + hy);
-        b.lineTo(23 * u + hx, -43 * u + hy);
-        b.lineTo(23 * u + hx, -39 * u + hy);
-        b.lineTo(12 * u + hx, -38 * u + hy);
-        b.lineTo(2 * u + hx, -39 * u + hy);
+        b.moveTo(2 * u, -48 * u);
+        b.lineTo(16 * u, -48 * u);
+        b.lineTo(18 * u, -43 * u);
+        b.lineTo(23 * u, -43 * u);
+        b.lineTo(23 * u, -39 * u);
+        b.lineTo(12 * u, -38 * u);
+        b.lineTo(2 * u, -39 * u);
         b.closePath();
         b.fill();
 
-        /* Челюсть: отдельный блок ниже морды, с щелью между ними */
+        /* Челюсть: открывается на pose.jaw. Верхняя часть неподвижна,
+         * нижняя уходит вниз — пасть распахивается. */
+        const jawDrop = pose.jaw * 5 * u;
         b.fillRect(
-            Math.round(10 * u + hx), Math.round(-38 * u + hy),
+            Math.round(10 * u), Math.round(-38 * u + jawDrop * 0.55),
             Math.round(11 * u), Math.max(1, Math.round(2.4 * u))
         );
+        /* Горло в раскрытой пасти — тёмный клин между челюстями */
+        if (pose.jaw > 0.12) {
+            b.fillStyle = '#0a0810';
+            b.beginPath();
+            b.moveTo(12 * u, -39 * u);
+            b.lineTo(22 * u, -39 * u);
+            b.lineTo(21 * u, -39 * u + jawDrop * 0.5);
+            b.lineTo(13 * u, -39 * u + jawDrop * 0.5);
+            b.closePath();
+            b.fill();
+            b.fillStyle = C.dino;
+        }
 
-        /* Светлая кромка сверху: один пиксель по спине и голове.
-         * Она отделяет силуэт от тёмного неба у горизонта. */
+        /* Светлая кромка по спине и голове */
         b.fillStyle = C.rim;
-        b.fillRect(Math.round(2 * u + hx), Math.round(-48 * u + hy), Math.round(13 * u), 1);
-        b.fillRect(Math.round(-8 * u), Math.round(-35 * u), Math.round(6 * u), 1);
+        b.fillRect(Math.round(2 * u), Math.round(-48 * u), Math.round(13 * u), 1);
 
-        /* Колпак: конус из трёх ступенек + помпон */
+        b.restore();
+
+        /* === праздничный колпак === */
+        /* Надевает сам, в середине фазы «бежит»: раз в ~70 секунд.
+         * Берём от времени, а не от поведения, чтобы колпак не прыгал
+         * при смене состояния. */
+        const hat = cyc(t, 71, 9, 17);
         if (hat >= 0) {
             const hx2 = 9 * u + hx;
             const hy2 = -48 * u + hy;
@@ -1072,30 +1505,44 @@ SS.start({
             b.fillRect(Math.round(hx2), Math.round(hy2 - 10 * u), Math.max(1, Math.round(2 * u)), Math.max(1, Math.round(2 * u)));
         }
 
-        /* Птица на спине: садится на 12 секунд из 23 */
+        /* === птица на спине === */
+        /* Улетает, если динозавр испугался или понёсся — испуганная
+         * птица улетает первой. Это самая заметная реакция на мир. */
+        const perched = cur.name !== 'startle' && cur.name !== 'dash' && cur.name !== 'roar';
         const perch = cyc(t, 23, 12, 4);
         if (perch >= 0) {
-            const flyOff = perch > 0.82 ? (perch - 0.82) / 0.18 : 0;
-            const bx = -9 * u - flyOff * 26 * u;
-            const by = -36 * u - flyOff * flyOff * 26 * u;
+            const flyOff = perched ? (perch > 0.82 ? (perch - 0.82) / 0.18 : 0) : 1;
+            const bx = -9 * u - flyOff * 30 * u;
+            const by = -36 * u - flyOff * flyOff * 28 * u + breath * 0.5;
             b.fillStyle = '#3a2a34';
             b.fillRect(Math.round(bx), Math.round(by), Math.max(1, Math.round(3 * u)), Math.max(1, Math.round(2 * u)));
             b.fillRect(Math.round(bx + 2.6 * u), Math.round(by - 1 * u), Math.max(1, Math.round(1.6 * u)), Math.max(1, Math.round(1.6 * u)));
-            /* Хвостик вверх */
             b.fillRect(Math.round(bx - 1 * u), Math.round(by - 1 * u), Math.max(1, Math.round(1.4 * u)), 1);
-            /* Крыло поднимается, когда улетает */
             if (flyOff > 0) {
-                const wa = Math.abs(Math.sin(t * 22)) * 3 * u;
+                const wa = Math.abs(Math.sin(t * 24)) * 3.4 * u;
                 b.fillRect(Math.round(bx + 1 * u), Math.round(by - 1 - wa), Math.max(1, Math.round(3 * u)), 1);
             }
         }
 
         b.restore();
 
-        /* Цветок у ног, когда динозавр нюхает */
-        if (sniffing) {
+        /* === «!» над головой === */
+        if (s.exclaim > 0.02) {
+            const ex = Math.round(dx + 6 * u);
+            const ey = Math.round(dy - s.dinoH - 10 * u - lift);
+            const a = Math.min(1, s.exclaim * 1.6);
+            b.globalAlpha = a;
+            b.fillStyle = '#ffe27a';
+            const ew = Math.max(2, Math.round(2.2 * u));
+            b.fillRect(ex, ey, ew, Math.max(2, Math.round(5 * u)));
+            b.fillRect(ex, ey + Math.round(6.4 * u), ew, ew);
+            b.globalAlpha = 1;
+        }
+
+        /* === цветок под носом === */
+        if (cur.name === 'sniff') {
             const fx = Math.round(dx + 20 * u);
-            const fy = Math.round(dy - 5 * u);
+            const fy = Math.round(dy - 4 * u);
             b.strokeStyle = '#2f4a2a';
             b.lineWidth = Math.max(1, u);
             b.beginPath();
@@ -1108,50 +1555,104 @@ SS.start({
             b.fillRect(fx, fy - 3, 1, 1);
         }
 
-        return { u: u, phase: phase, sniffing: sniffing };
+        /* === ямка, которую он выкопал === */
+        if (cur.name === 'dig' && cur.age > 0.3) {
+            const dw = Math.min(1, (cur.age - 0.3) / 1.2);
+            b.fillStyle = 'rgba(40,20,16,0.55)';
+            b.beginPath();
+            b.ellipse(dx + 16 * u, dy + 1, 9 * u * dw, 1.8 * u * dw, 0, 0, SS.TAU);
+            b.fill();
+        }
+
+        return { u: u, speed: pose.speed };
+    },
+
+    /* Сидящая нога: сложена «гармошкой» — колено вверх и вперёд, стопа
+     * под телом. Вытянутая вперёд нога читается как шаг, а не как
+     * посадка, поэтому колено обязательно поднимается. */
+    drawLegSeated(b, s, u, color, side, drop) {
+        const sx = side * 1.5 * u;
+        /* Тело уже опущено на drop, поэтому стопа уходит вверх на ту же
+         * величину в локальных координатах — иначе она под землёй. */
+        const dy = -(drop || 0);
+        b.strokeStyle = color;
+        b.lineWidth = Math.max(2, 5 * u);
+        b.lineCap = 'butt';
+        b.lineJoin = 'miter';
+        b.beginPath();
+        b.moveTo(-1 * u, -12 * u + dy);
+        b.lineTo(5 * u + sx, -9 * u + dy);      // колено вперёд и вверх
+        b.lineTo(2 * u + sx, -1.2 * u + dy);    // голень вниз, стопа на земле
+        b.stroke();
+        b.fillStyle = color;
+        b.fillRect(Math.round(1 * u + sx), Math.round(-2.6 * u + dy), Math.max(2, Math.round(4 * u)), Math.max(1, Math.round(2 * u)));
     },
 
     /* ---------------------------------------------------------------- */
     /* Небесные пасхалки                                                 */
     /* ---------------------------------------------------------------- */
 
+    /* Птеродактиль. Не просто летит: в середине пролёта пикирует на
+     * динозавра. Именно на этот бросок герой и реагирует испугом —
+     * потому и кажется, что он живой, а не играет скрипт. */
     drawPtero(b, s, t) {
         const p = cyc(t, 19, 9.5, 3);
+
+        /* Флаги для героя ставятся всегда, даже когда птица за кадром */
+        s.pteroActive = p >= 0;
+        s.pteroDive = p >= 0.42 && p <= 0.62;
+
         if (p < 0) return;
 
-        /* Летит справа налево, чуть быстрее параллакса облаков */
         const x = s.bw * (1.15 - p * 1.35);
-        const y = s.bh * 0.16 + Math.sin(t * 1.1) * s.bh * 0.02;
-        const flap = Math.sin(t * 7.5) > 0;
+        s.pteroX = x;
+
+        const dive = s.pteroDive ? Math.sin(((p - 0.42) / 0.20) * Math.PI) : 0;
+        const y = s.bh * 0.16 + Math.sin(t * 1.1) * s.bh * 0.02 + dive * s.bh * 0.34;
         const u = s.bh / 210;
 
-        b.fillStyle = 'rgba(30,20,40,0.72)';
+        /* Размер растёт на пикировании: ближе — крупнее */
+        const us = u * (1 + dive * 0.9);
+        const flap = Math.sin(t * (7.5 + dive * 10)) > 0;
+
+        b.save();
+        b.translate(x, y);
+
+        b.fillStyle = dive > 0.4 ? 'rgba(24,14,32,0.90)' : 'rgba(30,20,40,0.72)';
+
         /* Тело */
-        b.fillRect(Math.round(x), Math.round(y), Math.round(9 * u), Math.max(1, Math.round(2 * u)));
+        b.fillRect(0, 0, Math.round(9 * us), Math.max(1, Math.round(2 * us)));
         /* Клюв */
-        b.fillRect(Math.round(x - 4 * u), Math.round(y + 0.5 * u), Math.round(4 * u), Math.max(1, Math.round(u)));
-        /* Крылья: вверх или вниз, в зависимости от фазы */
+        b.fillRect(Math.round(-4 * us), Math.round(0.5 * us), Math.round(4 * us), Math.max(1, Math.round(us)));
+        /* Крылья */
         if (flap) {
             b.beginPath();
-            b.moveTo(x + 1 * u, y);
-            b.lineTo(x + 6 * u, y - 7 * u);
-            b.lineTo(x + 11 * u, y);
+            b.moveTo(1 * us, 0);
+            b.lineTo(6 * us, -7 * us);
+            b.lineTo(11 * us, 0);
             b.closePath();
             b.fill();
         } else {
             b.beginPath();
-            b.moveTo(x + 1 * u, y + 2 * u);
-            b.lineTo(x + 6 * u, y + 8 * u);
-            b.lineTo(x + 11 * u, y + 2 * u);
+            b.moveTo(1 * us, 2 * us);
+            b.lineTo(6 * us, 8 * us);
+            b.lineTo(11 * us, 2 * us);
             b.closePath();
             b.fill();
         }
         /* Гребень */
-        b.fillRect(Math.round(x + 7 * u), Math.round(y - 1.4 * u), Math.round(3 * u), Math.max(1, Math.round(u)));
+        b.fillRect(Math.round(7 * us), Math.round(-1.4 * us), Math.round(3 * us), Math.max(1, Math.round(us)));
+
+        b.restore();
     },
 
     drawUfo(b, s, t) {
         const p = cyc(t, 34, 11, 15);
+
+        s.ufoActive = p >= 0;
+        /* Близко к герою по горизонтали — он запрокидывает голову */
+        s.ufoNear = p >= 0.25 && p <= 0.75;
+
         if (p < 0) return;
 
         const x = s.bw * (0.20 + p * 0.62);
@@ -1195,46 +1696,81 @@ SS.start({
         b.fillRect(Math.round(x + 6 * u), Math.round(y + hover), Math.max(1, Math.round(1.6 * u)), Math.max(1, Math.round(u)));
     },
 
-    /* Мелкий динозаврик плетётся позади и постепенно отстаёт.
-     * Он и есть главная шутка: рядом с нами бежит большой, а этот
-     * старается. Раз в цикл он догоняет и снова отстаёт. */
+    /* Мелкий динозаврик. Раньше он просто отставал по таймеру — это
+     * читалось как декорация. Теперь он копирует поведение большого:
+     * когда тот присел нюхать — малыш тоже приседает и топчется;
+     * когда тот понёсся — малыш отстаёт и догоняет с высунутым
+     * языком. Подражание и есть то, что делает героя живым:
+     * кто-то берёт с него пример. */
     drawChaser(b, s, t, dx, dy) {
-        const cycle = (t % 21) / 21;
-        /* Отставание растёт, потом он рвётся вперёд и снова отстаёт */
-        const gap = 30 + cycle * 120 - (cycle > 0.85 ? (cycle - 0.85) * 700 : 0);
-        const x = dx - gap;
-        if (x < -40) return;
-
+        const hero = s.hero || { name: 'run', speed: 10, lift: 0 };
         const u = (s.dinoH / 48) * 0.46;
-        const stride = t * 15;
+
+        /* Отставание: зависит от скорости героя, а не от таймера.
+         * Большой понёсся — малыш уезжает назад по экрану, потому что
+         * не успевает. Замедлился — подтягивается. */
+        const lagTarget = hero.name === 'dash' ? 165 : (hero.speed < 3 ? 44 : 96);
+        s._chaserLag = s._chaserLag === undefined ? 96 : s._chaserLag;
+        s._chaserLag += (lagTarget - s._chaserLag) * (1 - Math.exp(-1.6 * s.dt));
+
+        /* Лёгкое собственное дрожание: он же маленький, ему тяжелее */
+        const wobble = Math.sin(t * 1.7) * 4;
+        const x = dx - s._chaserLag + wobble;
+        if (x < -60) return;
+
+        /* Скорость ног: своя фаза, ускоряется, когда догоняет */
+        const baseStride = 12 + (hero.speed < 3 ? 2 : 8);
+        s._chaserPhase = (s._chaserPhase || 0) + s.dt * baseStride;
+        const stride = s._chaserPhase;
         const bob = Math.abs(Math.sin(stride)) * 1.4 * u;
 
+        /* Малыш повторяет позу большого, но с задержкой и преувеличением.
+         * Задержку даёт сам факт, что он в другом месте экрана: глаз
+         * читает это как «он старается повторить». */
+        const mimicShrink = hero.name === 'sniff' || hero.name === 'dig' ? 1.9 : 1;
+        const headY = (hero.name === 'sniff' ? 3.4 : hero.name === 'look' ? -2.2 : 0) * u;
+        const crouch = hero.name === 'sniff' || hero.name === 'dig' ? 2.6 * u : 0;
+
         b.save();
-        b.translate(Math.round(x), Math.round(dy - bob));
+        b.translate(Math.round(x), Math.round(dy - bob + crouch));
+        b.scale(1, mimicShrink === 1 ? 1 : 1 + (mimicShrink - 1) * 0.16);
 
         /* Ноги */
         this.drawLeg(b, s, u, stride + Math.PI, '#120e1c');
         b.fillStyle = '#241a2e';
-        /* Хвост */
+        /* Хвост: виляет сильнее большого — он же щенок */
+        b.save();
+        b.translate(-5 * u, -10 * u);
+        b.rotate(Math.sin(t * 7.5) * 0.22);
         b.beginPath();
-        b.moveTo(-6 * u, -12 * u);
-        b.lineTo(-17 * u, -9 * u);
-        b.lineTo(-6 * u, -6 * u);
+        b.moveTo(0, -3 * u);
+        b.lineTo(-12 * u, 0);
+        b.lineTo(0, 3 * u);
         b.closePath();
         b.fill();
+        b.restore();
+
         /* Тело */
         b.beginPath();
         b.ellipse(-2 * u, -11 * u, 7 * u, 5 * u, 0, 0, SS.TAU);
         b.fill();
         this.drawLeg(b, s, u, stride, '#241a2e');
+
         /* Голова — крупная, детская пропорция */
         b.beginPath();
-        b.ellipse(6 * u, -14 * u, 5 * u, 4.4 * u, 0, 0, SS.TAU);
+        b.ellipse(6 * u, -14 * u + headY, 5 * u, 4.4 * u, 0, 0, SS.TAU);
         b.fill();
-        b.fillRect(Math.round(8 * u), Math.round(-13 * u), Math.round(4 * u), Math.max(1, Math.round(2 * u)));
-        /* У него глаз есть: контраст с безглазым большим */
+        b.fillRect(Math.round(8 * u), Math.round(-13 * u + headY), Math.round(4 * u), Math.max(1, Math.round(2 * u)));
+
+        /* Глаз — контраст с безглазым большим */
         b.fillStyle = '#f4e6c8';
-        b.fillRect(Math.round(7 * u), Math.round(-15.4 * u), Math.max(1, Math.round(1.6 * u)), Math.max(1, Math.round(1.6 * u)));
+        b.fillRect(Math.round(7 * u), Math.round(-15.4 * u + headY), Math.max(1, Math.round(1.6 * u)), Math.max(1, Math.round(1.6 * u)));
+
+        /* Язык: вываливается, когда он догоняет после рывка */
+        if (hero.name === 'dash' || hero.speed > 15) {
+            b.fillStyle = '#d24a6a';
+            b.fillRect(Math.round(11 * u), Math.round(-11.5 * u + headY + Math.sin(t * 18) * u * 0.6), Math.max(1, Math.round(2 * u)), Math.max(1, Math.round(2.6 * u)));
+        }
 
         b.restore();
     },
@@ -1244,24 +1780,6 @@ SS.start({
     /* ---------------------------------------------------------------- */
 
     updateDust(s, t, dt, dx, dy, running) {
-        const u = s.dinoH / 48;
-
-        /* Новая порция пыли раз в 0.09 с из-под стопы */
-        s._dustTimer = (s._dustTimer || 0) + dt;
-        if (running && s._dustTimer > 0.09) {
-            s._dustTimer = 0;
-            const side = Math.random() > 0.5 ? 1 : -1;
-            s.dust.push({
-                x: dx - 2 * u + side * 5 * u,
-                y: dy - 2 * u,
-                vx: -s.speed * (0.16 + Math.random() * 0.20),
-                vy: -(6 + Math.random() * 14),
-                life: 0,
-                max: 0.5 + Math.random() * 0.4,
-                r: 1 + Math.random() * 1.6
-            });
-        }
-
         for (let i = s.dust.length - 1; i >= 0; i--) {
             const d = s.dust[i];
             d.life += dt;
@@ -1319,17 +1837,25 @@ SS.start({
         this.drawGround(b, s, t, scroll);
         this.drawProps(b, s, t, scroll);
 
-        /* Позиция динозавра: чуть правее центра, камера «едет рядом».
-         * Медленное покачивание влево-вправо — как от шага оператора. */
-        const sway = Math.sin(t * 0.37) * bw * 0.006 + Math.sin(t * 1.13) * bw * 0.0025;
-        const dx = bw * 0.42 + sway;
-        const dy = s.groundY;
+        /* ---- Позиция героя ----
+         * Базовое место — чуть правее центра. Камера «отстаёт» при
+         * разгоне (hero уезжает вправо) и догоняет на остановке.
+         * Плюс тряска после приземления и испуга. */
+        const sway = Math.sin(t * 0.37) * bw * 0.005 + Math.sin(t * 1.13) * bw * 0.002;
+        const shake = s.camShake || 0;
+        const shakeX = Math.sin(t * 61) * shake * bw * 0.004;
+        const shakeY = Math.cos(t * 73) * shake * bh * 0.005;
+        const dx = bw * 0.40 + sway + (s.camShift || 0) * bw * 0.06 + shakeX;
+        const dy = s.groundY + shakeY;
+
+        this.updateHero(s, t, Math.min(dt, 0.05), dx, dy);
 
         this.drawChaser(b, s, t, dx, dy);
-        const info = this.drawDino(b, s, t, dx, dy);
+        this.drawDino(b, s, t, dx, dy);
 
-        this.updateDust(s, t, Math.min(dt, 0.05), dx, dy, !info.sniffing);
+        this.updateDust(s, t, Math.min(dt, 0.05), dx, dy, false);
         this.drawDust(b, s);
+
 
         /* Передний план: тёмная полоса грунта у самой камеры с редкими
          * травинками. Крестики из прямоугольников читались как знаки
