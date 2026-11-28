@@ -599,10 +599,10 @@ SS.start({
     /* Сигнал в точке u (0..1 по ширине экрана).
      * Сумма несоизмеримых синусов плюс огибающая — так кривая не повторяется. */
     signal(s, u, t) {
-        const a = Math.sin(u * 7.1 + t * 1.7) * 0.52;
-        const b = Math.sin(u * 17.3 - t * 2.9) * 0.24;
-        const c = Math.sin(u * 31.7 + t * 4.1) * 0.11;
-        const d = Math.sin(u * 53.0 - t * 0.8) * 0.05;
+        const a = Math.sin(u * 7.1 - t * 0.62) * 0.52;
+        const b = Math.sin(u * 17.3 + t * 1.05) * 0.24;
+        const c = Math.sin(u * 31.7 - t * 1.55) * 0.11;
+        const d = Math.sin(u * 53.0 + t * 0.30) * 0.05;
         /* Медленная огибающая: всплески и затишья */
         const env = 0.55 + 0.45 * Math.sin(u * 2.3 + t * 0.35);
         return (a + b + c + d) * env;
@@ -696,8 +696,8 @@ SS.start({
         ctx.beginPath();
         for (let i = 0; i <= 160; i++) {
             const u = i / 160;
-            const v = Math.sin(u * 4.3 - t * 0.9) * 0.30
-                + Math.sin(u * 9.7 + t * 0.4) * 0.12;
+            const v = Math.sin(u * 4.3 - t * 0.34) * 0.30
+                + Math.sin(u * 9.7 + t * 0.16) * 0.12;
             const x = s.scrX + u * s.scrW;
             const y = s.midY - v * amp * 0.85;
             if (i === 0) ctx.moveTo(x, y);
@@ -707,7 +707,7 @@ SS.start({
         ctx.restore();
 
         /* --- Курсор: вертикальная черта бежит по экрану --- */
-        const curU = (t * 0.22) % 1;
+        const curU = (t * 0.12) % 1;
         const curX = s.scrX + curU * s.scrW;
         ctx.strokeStyle = 'rgba(160,255,200,0.18)';
         ctx.lineWidth = 1;

@@ -583,7 +583,7 @@ SS.start({
 
     init(s) {
         s.random = SS.rng(1862);
-        s.period = 4.2;
+        s.period = 10.5;          /* оборот луча: 4 с читались как стробоскоп */
         this.layout(s);
     },
 
@@ -655,7 +655,9 @@ SS.start({
         for (let i = 0; i < 40; i++) {
             const k = i / 40;
             const y = s.horizon + (h - s.horizon) * k * k;
-            const x = ((i * 137.5 + t * 6) % (w + 200)) - 100;
+            /* Волны плывут медленно: при t*6 штрихи проносились через кадр
+             * за пару секунд и сцена выглядела дёрганой */
+            const x = ((i * 137.5 + t * 1.5) % (w + 200)) - 100;
             const len = w * (0.01 + k * 0.05);
             ctx.moveTo(x, y);
             ctx.lineTo(x + len, y);

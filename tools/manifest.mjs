@@ -246,7 +246,7 @@ const CATEGORIES = {
         'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial', 'clockworkheart', "clockworksun", "bambooclock", "tidalclock", "sliderule", "abacus", "origamicraneclock", "colorclock", "multiclock", "hudclock", "epochclock", "fractalclock", "barcodeclock"],
     'Интерактив': ['maze', 'disco', 'firework', 'pendulum', 'sand', 'pong', 'dvd', 'breakout', 'snake',
         'tetris', 'gravitywells', 'piano', 'paintsplat', "juggling", "dominoes"],
-    'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow', "pixelgarden", "vinylspin", "dino", "defrag", "cylon", "camera", "attractmode", "beachball", "mowingman", "fish"],
+    'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow', "pixelgarden", "vinylspin", "defrag", "cylon", "camera", "attractmode", "beachball", "mowingman", "fish"],
     'Код': ["hackertyper", "netwatch", "hexdump", "shellops", "portsweep", "levelbars", "vibeagent", "waveform", "gitgraph"],
     'Атмосфера': ["raccoonwalk", "desertride", "coasttrain", "riverside", "nightmarket", "dinotrail", "flipscreen", "castaway", "lighthouse", "skilift", "harbor"]
 };

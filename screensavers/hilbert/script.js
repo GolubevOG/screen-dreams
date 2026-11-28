@@ -640,12 +640,12 @@ SS.start({
         const y0 = s.y0;
         const total = s.total;
 
-        /* Прогресс: быстро прорисовывается (5 с), долго стоит целиком,
-         * затем стирается. Медленный рост оставлял на снимке пустой кадр. */
-        const cycle = 26;
+        /* Прогресс: кривая прорисовывается за 10 с, стоит готовой, затем
+         * стирается. Прежние 5 с на 1024 точки давали слишком дёрганый рост. */
+        const cycle = 34;
         const p = (t % cycle) / cycle;
-        const growFrac = 5 / cycle;            /* 0..0.19 — рост */
-        const holdFrac = 20 / cycle;           /* 0.19..0.96 — стоит готовым */
+        const growFrac = 10 / cycle;           /* 0..0.29 — рост */
+        const holdFrac = 29 / cycle;           /* 0.29..0.85 — стоит готовым */
         let drawn;
         if (p < growFrac) {
             drawn = Math.floor((p / growFrac) * total);

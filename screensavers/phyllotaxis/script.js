@@ -667,12 +667,12 @@ SS.start({
         ctx.translate(s.cx, s.cy);
         ctx.rotate(spin);
         for (let j = 0; j < 26; j++) {
-            const seed = j * 13.7 + Math.floor(t * 0.55) * 7.1;
+            const seed = j * 13.7 + Math.floor(t * 0.28) * 7.1;
             const idx = (seed * 331) % N;
             const a = idx * s.golden;
             const r0 = c * Math.sqrt(idx);
             /* Сбегание: дальше от центра, гаснет */
-            const esc = ((t * 0.30 + j * 0.11) % 1);
+            const esc = ((t * 0.18 + j * 0.11) % 1);
             const r = r0 + esc * s.R * 0.22;
             const k = Math.min(1, r / s.R);
             const alpha = (1 - esc) * (1 - k) * 0.60;

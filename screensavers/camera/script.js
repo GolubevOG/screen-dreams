@@ -675,7 +675,7 @@ SS.start({
             const p = lampDepth[i];
             const yy = s.vy - fh - (s.vy - fh) * (1 - p) * 0.9;
             const lw = w * 0.05 * (1.3 - p * 0.6);
-            const flick = 0.85 + 0.15 * Math.sin(t * (7 + i * 3) + i * 2);
+            const flick = 0.85 + 0.15 * Math.sin(t * (2.4 + i * 1.1) + i * 2);
             ctx.fillStyle = `rgba(255,250,235,${0.30 * flick * (1.2 - p * 0.5)})`;
             ctx.fillRect(s.vx - lw * 0.5, yy, lw, Math.max(2, lw * 0.16));
             const g = ctx.createRadialGradient(s.vx, yy, 0, s.vx, yy, lw * 3);
@@ -730,11 +730,15 @@ SS.start({
             }
         }
 
-        /* --- Шум сенсора --- */
+        /* --- Шум сенсора ---
+         * Зерно обновляется 8 раз в секунду, а не каждый кадр: при 60 обновлениях
+         * кадр мерцал сплошной рябью и сцену было неприятно смотреть. */
         ctx.save();
-        ctx.globalAlpha = 0.055;
-        const nx = Math.floor(s.random() * 128);
-        const ny = Math.floor(s.random() * 128);
+        ctx.globalAlpha = 0.045;
+        const grainStep = Math.floor(t * 8);
+        const gr = SS.rng(4400 + grainStep);
+        const nx = Math.floor(gr() * 128);
+        const ny = Math.floor(gr() * 128);
         for (let x = -nx; x < w; x += 128) {
             for (let y = -ny; y < h; y += 128) {
                 ctx.drawImage(s.noise, x, y);

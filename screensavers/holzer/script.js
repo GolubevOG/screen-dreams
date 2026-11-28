@@ -689,7 +689,7 @@ SS.start({
             'ОДИН ЗНАК НА ВСЁ'
         ];
         if (s.mode === 'scroll') {
-            s.scroll += s.dt * 5.5;
+            s.scroll += s.dt * 3.2;
             const phrase = phrases[s.index % phrases.length];
             if (s.scroll > phrase.length * 6 + s.cols + 4) {
                 s.scroll = 0;

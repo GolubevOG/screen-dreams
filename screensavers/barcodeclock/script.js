@@ -704,8 +704,10 @@ SS.start({
         drawEl(1, cursor, true);
 
         /* --- Красный луч сканера --- */
-        /* Сканер идёт слева-направо за 3 секунды, с резким возвратом */
-        const scanPhase = (t % 3.2) / 3.2;
+        /* Сканер идёт слева-направо за 7 секунд: на 3.2 с луч проносился
+         * через кадр слишком быстро и мешал читать время */
+        const SCAN_PERIOD = 7.0;
+        const scanPhase = (t % SCAN_PERIOD) / SCAN_PERIOD;
         const scanX = s.barLeft + scanPhase * (s.barRight - s.barLeft);
 
         ctx.save();
@@ -761,9 +763,9 @@ SS.start({
         ctx.textAlign = 'left';
         ctx.font = `${Math.max(8, h * 0.020)}px monospace`;
         ctx.fillStyle = 'rgba(120,140,170,0.26)';
-        ctx.fillText(`СКАН ${String(Math.floor(t / 3.2)).padStart(4, '0')}`, s.barLeft, s.barTop - h * 0.055);
+        ctx.fillText(`СКАН ${String(Math.floor(t / SCAN_PERIOD)).padStart(4, '0')}`, s.barLeft, s.barTop - h * 0.055);
         ctx.textAlign = 'right';
-        ctx.fillText(`${(1 / 3.2).toFixed(2)} ГЦ`, s.barRight, s.barTop - h * 0.055);
+        ctx.fillText(`${(1 / SCAN_PERIOD).toFixed(2)} ГЦ`, s.barRight, s.barTop - h * 0.055);
 
         SS.vignette(ctx, w, h, 1.05);
     }
