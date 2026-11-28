@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './lib.mjs';
 
-const CATEGORIES = ['Космос', 'Природа', 'Абстракция', 'Часы', 'Интерактив', 'Ретро'];
+const CATEGORIES = ['Космос', 'Природа', 'Абстракция', 'Часы', 'Интерактив', 'Ретро', 'Код', 'Атмосфера'];
 const [id, name, description, category, tagsArg] = process.argv.slice(2);
 if (!id || !name || !description || !category || !tagsArg) {
     console.error('Использование: node tools/add.mjs <id> "<Название>" "<Описание>" <категория> <теги>');

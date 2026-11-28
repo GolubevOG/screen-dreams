@@ -177,6 +177,17 @@ const META = {
     "abacus": ["Abacus", "Счёты, показывающие минуты с полуночи", ["abacus","wood","numbers"]],
     "marblerun": ["Marble Run", "Стеклянный шарик катится по желобам башни", ["marble","glass","motion"]],
     "origamicraneclock": ["Origami Crane Clock", "Часы из бумаги: циферблат из складок, стрелки и гирлянда", ["origami","paper","clock"]],
+    "hackertyper": ["Hackertyper", "Кто-то печатает чужой исходник быстрее, чем это возможно", ["hackertyper","terminal","code","typing"]],
+    "netwatch": ["Netwatch", "Панель мониторинга чужого трафика: графики, узлы, пакеты", ["netwatch","network","monitoring","terminal"]],
+    "hexdump": ["Hexdump", "Байты чужого файла: адреса, hex-код и поиск ключа", ["hexdump","binary","terminal","debug"]],
+    "shellops": ["Shellops", "Чужая сессия ssh: поиск базы, выгрузка, подбор ключа", ["shell","ssh","commands","progress"]],
+    "portsweep": ["Portsweep", "Радар сканирует города мира: волны, цели, журнал портов", ["ports","scan","worldmap","radar"]],
+    "raccoonwalk": ["Raccoonwalk", "Енот идёт по ночному городу после дождя. Камера рядом", ["raccoon","city","walk","night","rain"]],
+    "desertride": ["Desertride", "Велосипед едет по пустынной дороге на закате, рядом столбы и кактусы", ["desert","sunset","bike","road","journey"]],
+    "coasttrain": ["Coasttrain", "Вид из окна поезда: море, скалы и закат за стеклом", ["train","sea","sunset","window","journey"]],
+    "riverside": ["Riverside", "Лодка идёт вдоль камышей в утреннем тумане", ["river","boat","morning","fog","nature"]],
+    "nightmarket": ["Nightmarket", "Ночная улица с неоновыми вывесками, тележкой и спящим псом", ["city","neon","night","market","street"]],
+    "dinotrail": ["Dinotrail", "Динозаврик бежит по дюнам, камера едет рядом", ["dinosaur","desert","pixel","endless","parallax"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
@@ -195,7 +206,9 @@ const CATEGORIES = {
         'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial', 'clockworkheart', "clockworksun", "bambooclock", "tidalclock", "sliderule", "abacus", "origamicraneclock"],
     'Интерактив': ['maze', 'disco', 'firework', 'pendulum', 'sand', 'pong', 'dvd', 'breakout', 'snake',
         'tetris', 'gravitywells', 'piano', 'paintsplat'],
-    'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow', "pixelgarden", "vinylspin"]
+    'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow', "pixelgarden", "vinylspin", "dino"],
+    'Код': [, "hackertyper", "netwatch", "hexdump", "shellops", "portsweep"],
+    'Атмосфера': [, "raccoonwalk", "desertride", "coasttrain", "riverside", "nightmarket", "dinotrail"]
 };
 
 const CATEGORY_OF = {};

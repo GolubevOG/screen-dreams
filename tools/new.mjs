@@ -58,7 +58,7 @@ if (!id || !name || !description || !category || !tagsArg) {
     process.exit(1);
 }
 
-const CATEGORIES = ['Космос', 'Природа', 'Абстракция', 'Часы', 'Интерактив', 'Ретро'];
+const CATEGORIES = ['Космос', 'Природа', 'Абстракция', 'Часы', 'Интерактив', 'Ретро', 'Код', 'Атмосфера'];
 if (!CATEGORIES.includes(category)) {
     console.error(`Категория «${category}» не из списка: ${CATEGORIES.join(', ')}`);
     process.exit(1);

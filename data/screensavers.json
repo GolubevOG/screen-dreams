@@ -335,6 +335,22 @@
       "technology": "canvas2d"
     },
     {
+      "id": "coasttrain",
+      "name": "Coasttrain",
+      "description": "Вид из окна поезда: море, скалы и закат за стеклом",
+      "category": "Атмосфера",
+      "preview": "images/previews/coasttrain.png",
+      "path": "screensavers/coasttrain/",
+      "tags": [
+        "train",
+        "sea",
+        "sunset",
+        "window",
+        "journey"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "confetti",
       "name": "Confetti",
       "description": "Праздничное конфетти",
@@ -401,6 +417,38 @@
         "desert",
         "nature",
         "sand"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "desertride",
+      "name": "Desertride",
+      "description": "Велосипед едет по пустынной дороге на закате, рядом столбы и кактусы",
+      "category": "Атмосфера",
+      "preview": "images/previews/desertride.png",
+      "path": "screensavers/desertride/",
+      "tags": [
+        "desert",
+        "sunset",
+        "bike",
+        "road",
+        "journey"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "dinotrail",
+      "name": "Dinotrail",
+      "description": "Динозаврик бежит по дюнам, камера едет рядом",
+      "category": "Атмосфера",
+      "preview": "images/previews/dinotrail.png",
+      "path": "screensavers/dinotrail/",
+      "tags": [
+        "dinosaur",
+        "desert",
+        "pixel",
+        "endless",
+        "parallax"
       ],
       "technology": "canvas2d"
     },
@@ -783,6 +831,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "hackertyper",
+      "name": "Hackertyper",
+      "description": "Кто-то печатает чужой исходник быстрее, чем это возможно",
+      "category": "Код",
+      "preview": "images/previews/hackertyper.png",
+      "path": "screensavers/hackertyper/",
+      "tags": [
+        "hackertyper",
+        "terminal",
+        "code",
+        "typing"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "harmonograph",
       "name": "Harmonograph",
       "description": "Затухающие кривые Лиссажу от двух маятников",
@@ -793,6 +856,21 @@
         "harmonograph",
         "abstract",
         "math"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "hexdump",
+      "name": "Hexdump",
+      "description": "Байты чужого файла: адреса, hex-код и поиск ключа",
+      "category": "Код",
+      "preview": "images/previews/hexdump.png",
+      "path": "screensavers/hexdump/",
+      "tags": [
+        "hexdump",
+        "binary",
+        "terminal",
+        "debug"
       ],
       "technology": "canvas2d"
     },
@@ -1259,6 +1337,37 @@
       "technology": "canvas2d"
     },
     {
+      "id": "netwatch",
+      "name": "Netwatch",
+      "description": "Панель мониторинга чужого трафика: графики, узлы, пакеты",
+      "category": "Код",
+      "preview": "images/previews/netwatch.png",
+      "path": "screensavers/netwatch/",
+      "tags": [
+        "netwatch",
+        "network",
+        "monitoring",
+        "terminal"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "nightmarket",
+      "name": "Nightmarket",
+      "description": "Ночная улица с неоновыми вывесками, тележкой и спящим псом",
+      "category": "Атмосфера",
+      "preview": "images/previews/nightmarket.png",
+      "path": "screensavers/nightmarket/",
+      "tags": [
+        "city",
+        "neon",
+        "night",
+        "market",
+        "street"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "obsidian",
       "name": "Obsidian",
       "description": "Обсидиановые осколки с радужной плёнкой на гранях",
@@ -1483,6 +1592,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "portsweep",
+      "name": "Portsweep",
+      "description": "Радар сканирует города мира: волны, цели, журнал портов",
+      "category": "Код",
+      "preview": "images/previews/portsweep.png",
+      "path": "screensavers/portsweep/",
+      "tags": [
+        "ports",
+        "scan",
+        "worldmap",
+        "radar"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "pulsar",
       "name": "Pulsar",
       "description": "Нейтронная звезда с двумя конусами излучения и силовыми линиями",
@@ -1507,6 +1631,22 @@
         "pulse",
         "abstract",
         "glow"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "raccoonwalk",
+      "name": "Raccoonwalk",
+      "description": "Енот идёт по ночному городу после дождя. Камера рядом",
+      "category": "Атмосфера",
+      "preview": "images/previews/raccoonwalk.png",
+      "path": "screensavers/raccoonwalk/",
+      "tags": [
+        "raccoon",
+        "city",
+        "walk",
+        "night",
+        "rain"
       ],
       "technology": "canvas2d"
     },
@@ -1549,6 +1689,22 @@
         "ripple",
         "water",
         "abstract"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "riverside",
+      "name": "Riverside",
+      "description": "Лодка идёт вдоль камышей в утреннем тумане",
+      "category": "Атмосфера",
+      "preview": "images/previews/riverside.png",
+      "path": "screensavers/riverside/",
+      "tags": [
+        "river",
+        "boat",
+        "morning",
+        "fog",
+        "nature"
       ],
       "technology": "canvas2d"
     },
@@ -1605,6 +1761,21 @@
         "space",
         "planet",
         "saturn"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "shellops",
+      "name": "Shellops",
+      "description": "Чужая сессия ssh: поиск базы, выгрузка, подбор ключа",
+      "category": "Код",
+      "preview": "images/previews/shellops.png",
+      "path": "screensavers/shellops/",
+      "tags": [
+        "shell",
+        "ssh",
+        "commands",
+        "progress"
       ],
       "technology": "canvas2d"
     },
