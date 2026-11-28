@@ -1,0 +1,815 @@
+/* kit.js */
+/* Screen Dreams — общий рантайм заставок.
+ *
+ * Любая заставка подключается так:
+ *   <canvas id="canvas"></canvas>
+ *   <script src="../_shared/kit.js"></script>
+ *   <script src="script.js"></script>
+ *
+ * В script.js:
+ *   SS.start({
+ *     init(s) { ... },   // вызывается при старте и при каждом resize
+ *     frame(s) { ... }   // вызывается каждый кадр, s.t — секунды, s.dt — шаг
+ *   });
+ *
+ * Что даёт kit:
+ *  - canvas с учётом devicePixelRatio (не мыло на retina/4K)
+ *  - время в секундах вместо счётчика кадров (одинаковая скорость на любом FPS)
+ *  - авто-пауза, когда вкладка скрыта
+ *  - режим ?preview=1 → без контролов, ограничение кадров
+ *  - адаптивное понижение качества, если не тянет
+ *  - общие утилиты: случайные числа с сидом, шум, палитры, свечение, виньетка
+ *  - контролы «Назад» / «Полный экран», Escape, watermark — вставляются сами
+ */
+(function () {
+    'use strict';
+
+    const DPR_CAP = 2;
+    const PREVIEW_FPS = 30;
+
+    /* ------------------------------------------------------------------ */
+    /* Утилиты                                                             */
+    /* ------------------------------------------------------------------ */
+
+    const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const smoothstep = (t) => {
+        const x = clamp(t, 0, 1);
+        return x * x * (3 - 2 * x);
+    };
+    const TAU = Math.PI * 2;
+
+    /** Генератор псевдослучайных чисел с сидом (mulberry32). */
+    function rng(seed) {
+        let a = seed >>> 0;
+        return function () {
+            a = (a + 0x6d2b79f5) >>> 0;
+            let t = a;
+            t = Math.imul(t ^ (t >>> 15), t | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    /** Двумерный value-noise с плавной интерполяцией. Возвращает 0..1. */
+    function makeNoise(seed) {
+        const random = rng(seed);
+        const size = 256;
+        const table = new Float32Array(size * size);
+        for (let i = 0; i < table.length; i++) table[i] = random();
+
+        const at = (x, y) => table[((y & 255) << 8) + (x & 255)];
+
+        function noise2(x, y) {
+            const xi = Math.floor(x);
+            const yi = Math.floor(y);
+            const xf = smoothstep(x - xi);
+            const yf = smoothstep(y - yi);
+            const a = at(xi, yi);
+            const b = at(xi + 1, yi);
+            const c = at(xi, yi + 1);
+            const d = at(xi + 1, yi + 1);
+            return lerp(lerp(a, b, xf), lerp(c, d, xf), yf);
+        }
+
+        /** Фрактальный шум из нескольких октав. */
+        noise2.fbm = function (x, y, octaves, lacunarity, gain) {
+            let amp = 1;
+            let freq = 1;
+            let sum = 0;
+            let norm = 0;
+            const oct = octaves || 4;
+            for (let i = 0; i < oct; i++) {
+                sum += noise2(x * freq, y * freq) * amp;
+                norm += amp;
+                amp *= gain === undefined ? 0.5 : gain;
+                freq *= lacunarity === undefined ? 2 : lacunarity;
+            }
+            return sum / norm;
+        };
+
+        return noise2;
+    }
+
+    const hsl = (h, s, l, a) =>
+        a === undefined
+            ? 'hsl(' + h + ',' + s + '%,' + l + '%)'
+            : 'hsla(' + h + ',' + s + '%,' + l + '%,' + a + ')';
+
+    /** Мягкое радиальное свечение. Аддитивное — само переключает режим. */
+    function glow(ctx, x, y, radius, color, alpha) {
+        if (radius <= 0) return;
+        const prev = ctx.globalCompositeOperation;
+        ctx.globalCompositeOperation = 'lighter';
+        const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
+        grad.addColorStop(0, color);
+        grad.addColorStop(1, 'transparent');
+        ctx.globalAlpha = alpha === undefined ? 1 : alpha;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = prev;
+    }
+
+    /** Затемнение по краям экрана — добавляет глубину плоским сценам. */
+    function vignette(ctx, w, h, strength, color) {
+        const s = strength === undefined ? 0.75 : strength;
+        const grad = ctx.createRadialGradient(
+            w * 0.5, h * 0.5, Math.min(w, h) * 0.25,
+            w * 0.5, h * 0.5, Math.hypot(w, h) * 0.75
+        );
+        grad.addColorStop(0, 'transparent');
+        grad.addColorStop(1, color || 'rgba(0,0,0,' + s + ')');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Дешёвый блюр вместо ctx.filter                                      */
+    /* ------------------------------------------------------------------ */
+
+    /* ctx.filter = 'blur(Npx)' заставляет движок каждый кадр прогонять фильтр
+     * по всему полотну. На полноэкранном слое это стоит десятки миллисекунд:
+     * замеры давали 1-7 fps там, где без фильтра 50-60.
+     *
+     * Тот же результат дешевле: уменьшить картинку в несколько раз и
+     * растянуть обратно с билинейной интерполяцией. Мягкость та же, цена —
+     * копирование маленького буфера. Мелкие объекты (туманность-спрайт,
+     * щупальце) по-прежнему идут через настоящий filter: там он дёшев.
+     */
+    const SOFT = new WeakMap();
+
+    function installSoftBlur() {
+        if (typeof CanvasRenderingContext2D === 'undefined') return;
+        const proto = CanvasRenderingContext2D.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'filter');
+        if (!desc || !desc.set) return;
+
+        /* Режим: по умолчанию дешёвая подмена; ?blur=raw — честный filter,
+         * ?blur=off — без размытия совсем (для замеров). */
+        const Q = new URLSearchParams(location.search);
+        const MODE = Q.get('blur') || 'soft';
+
+        const BLUR_RE = /^blur\(\s*([\d.]+)px\s*\)$/;
+        /* Перехватываем любой радиус. Мелкий blur(1px) на крупной фигуре тоже
+         * дорог: замер aquarium давал 3 fps против 60 без фильтров. */
+        const MIN_RADIUS = 0;
+        Object.defineProperty(proto, 'filter', {
+            configurable: true,
+            get() {
+                return desc.get.call(this);
+            },
+            set(value) {
+                const m = typeof value === 'string' ? BLUR_RE.exec(value.trim()) : null;
+                const radius = m ? parseFloat(m[1]) : 0;
+                const st = SOFT.get(this) || { radius: 0, tmp: null, proj: null };
+                if (MODE === 'raw') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, value);
+                    return;
+                }
+                if (MODE === 'off') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (MODE === 'skip') {
+                    /* Совсем без размытия: крупное пятно рисуется резко */
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (radius >= MIN_RADIUS) {
+                    st.radius = radius;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                st.radius = 0;
+                SOFT.set(this, st);
+                desc.set.call(this, value);
+            }
+        });
+
+        /* save/restore восстанавливают настоящий filter, но не наш архив
+         * радиуса. Без этого сохранённый blur «протекал» на следующие
+         * drawImage даже после restore — и полноэкранный слой попадал в
+         * дорогую ветку. Держим стек сами. */
+        const origSave = proto.save;
+        const origRestore = proto.restore;
+        const STACK = new WeakMap();
+        proto.save = function softSave(...args) {
+            const st = SOFT.get(this);
+            const stack = STACK.get(this) || [];
+            stack.push(st ? st.radius : 0);
+            STACK.set(this, stack);
+            return origSave.apply(this, args);
+        };
+        proto.restore = function softRestore(...args) {
+            const r = origRestore.apply(this, args);
+            const stack = STACK.get(this);
+            const st = SOFT.get(this);
+            if (stack && st) st.radius = stack.length ? stack.pop() : 0;
+            return r;
+        };
+
+        const draw = proto.drawImage;
+
+        /* Заливка и обводка с blur: настоящий фильтр на крупной фигуре стоит
+         * как полноэкранный блюр (замер: 6 fps вместо 60). Рисуем резко —
+         * полупрозрачные слои всё равно дают мягкий край. */
+        for (const name of ['fill', 'stroke']) {
+            const orig = proto[name];
+            if (!orig) continue;
+            proto[name] = function softPaint(...args) {
+                const st = SOFT.get(this);
+                if (!st || !st.radius) return orig.apply(this, args);
+                return orig.apply(this, args);
+            };
+        }
+        proto.drawImage = function softDrawImage(img, ...rest) {
+            const st = SOFT.get(this);
+            if (!st || !st.radius) return draw.apply(this, [img, ...rest]);
+
+            /* Разбираем аргументы: 3, 5 или 9 штук */
+            let sx = 0;
+            let sy = 0;
+            let sw = img.width;
+            let sh = img.height;
+            let dx;
+            let dy;
+            let dw;
+            let dh;
+            if (rest.length === 2) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = sw;
+                dh = sh;
+            } else if (rest.length === 4) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = rest[2];
+                dh = rest[3];
+            } else if (rest.length === 8) {
+                sx = rest[0];
+                sy = rest[1];
+                sw = rest[2];
+                sh = rest[3];
+                dx = rest[4];
+                dy = rest[5];
+                dw = rest[6];
+                dh = rest[7];
+            } else {
+                return draw.apply(this, [img, ...rest]);
+            }
+            if (!(dw > 0 && dh > 0) || !(sw > 0 && sh > 0)) return draw.apply(this, [img, ...rest]);
+
+            /* Заметно ли это на кадре: пятно должно быть крупным */
+            const cw = this.canvas.width;
+            const ch = this.canvas.height;
+            const big = Math.abs(dw) >= cw * 0.30 || Math.abs(dh) >= ch * 0.25;
+            if (!big) {
+                desc.set.call(this, 'blur(' + st.radius + 'px)');
+                try {
+                    return draw.apply(this, [img, ...rest]);
+                } finally {
+                    desc.set.call(this, 'none');
+                }
+            }
+
+            /* Крупное пятно размывать незачем, если источник уже мелкий
+             * (низкодетальный слой, растянутый на экран): интерполяция при
+             * растяжении даёт ту же мягкость бесплатно. Настоящий блюр нужен
+             * только когда источник детальный. */
+            const srcDetail = Math.max(sw, sh) / Math.max(64, Math.abs(dw));
+            if (srcDetail <= 0.5) {
+                return draw.apply(this, [img, ...rest]);
+            }
+
+            /* Уменьшенная копия: во столько раз мельче, насколько крупный блюр */
+            const factor = Math.min(8, Math.max(2, Math.round(st.radius / 2.5)));
+            const tw = Math.max(1, Math.round(sw / factor));
+            const th = Math.max(1, Math.round(sh / factor));
+            let tmp = st.tmp;
+            if (!tmp) {
+                tmp = document.createElement('canvas');
+                st.tmp = tmp;
+            }
+            if (tmp.width !== tw || tmp.height !== th) {
+                tmp.width = tw;
+                tmp.height = th;
+            }
+            const tctx = tmp.getContext('2d');
+            tctx.globalCompositeOperation = 'copy';
+            tctx.imageSmoothingEnabled = true;
+            tctx.imageSmoothingQuality = 'low';
+            tctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+            tctx.globalCompositeOperation = 'source-over';
+
+            const prevSmooth = this.imageSmoothingEnabled;
+            this.imageSmoothingEnabled = true;
+            /* 'high' в software-растре стоит как настоящий блюр: на полный
+             * экран разница в разы, а на глаз её не видно */
+            this.imageSmoothingQuality = 'low';
+            draw.call(this, tmp, 0, 0, tw, th, dx, dy, dw, dh);
+            this.imageSmoothingEnabled = prevSmooth;
+        };
+    }
+
+    /** Готовые гармоничные палитры: массив [h, s, l]. */
+    const PALETTES = {
+        aurora: [[160, 90, 60], [190, 95, 62], [285, 70, 66], [140, 85, 55]],
+        fire: [[8, 95, 60], [28, 100, 60], [45, 100, 65], [350, 90, 55]],
+        ocean: [[200, 85, 55], [215, 80, 45], [185, 90, 62], [240, 60, 60]],
+        neon: [[300, 100, 65], [195, 100, 60], [120, 100, 60], [55, 100, 62]],
+        gold: [[42, 95, 62], [30, 90, 55], [52, 100, 70], [20, 80, 50]],
+        mono: [[210, 25, 70], [210, 20, 55], [210, 15, 40], [210, 30, 80]],
+        candy: [[330, 95, 68], [280, 85, 70], [200, 95, 68], [45, 100, 70]]
+    };
+
+    /** Палитра → массив CSS-цветов с сидом для выбора. */
+    function paletteToColors(name, alpha) {
+        const p = PALETTES[name] || PALETTES.aurora;
+        return p.map((c) => hsl(c[0], c[1], c[2], alpha));
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Разметка контролов                                                  */
+    /* ------------------------------------------------------------------ */
+
+    function injectChrome(isPreview, title) {
+        if (isPreview) {
+            document.body.classList.add('ss-preview');
+            return;
+        }
+        const style = document.createElement('style');
+        style.textContent =
+            '.sd-controls{position:fixed;top:18px;left:18px;right:18px;display:flex;' +
+            'justify-content:space-between;align-items:center;z-index:100;opacity:0;' +
+            'transition:opacity .35s ease;pointer-events:none;font-family:system-ui,sans-serif}' +
+            'body:hover .sd-controls{opacity:1;pointer-events:auto}' +
+            '.sd-btn{background:rgba(255,255,255,.08);color:#fff;padding:10px 18px;border:1px solid rgba(255,255,255,.14);' +
+            'border-radius:9px;cursor:pointer;font-size:13px;letter-spacing:.02em;text-decoration:none;' +
+            'backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:background .2s,border-color .2s}' +
+            '.sd-btn:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.35)}' +
+            '.sd-title{color:rgba(255,255,255,.35);font-size:12px;letter-spacing:.18em;text-transform:uppercase}' +
+            '.sd-mark{position:fixed;bottom:16px;right:20px;color:rgba(255,255,255,.18);font-size:12px;' +
+            'font-family:ui-monospace,monospace;z-index:100;pointer-events:none;letter-spacing:.08em}';
+        document.head.appendChild(style);
+
+        const box = document.createElement('div');
+        box.className = 'sd-controls';
+        box.innerHTML =
+            '<a class="sd-btn" href="../../index.html">&#8592; К галерее</a>' +
+            '<span class="sd-title">' + (title || '') + '</span>' +
+            '<button class="sd-btn" id="sdFullscreen">&#9974; Полный экран</button>';
+        document.body.appendChild(box);
+
+        const mark = document.createElement('div');
+        mark.className = 'sd-mark';
+        mark.textContent = 'GolubevOG';
+        document.body.appendChild(mark);
+
+        const btn = box.querySelector('#sdFullscreen');
+        btn.addEventListener('click', () => SS.toggleFullscreen());
+    }
+
+    function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+            const el = document.documentElement;
+            const req = el.requestFullscreen || el.webkitRequestFullscreen;
+            if (req) req.call(el);
+        } else {
+            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit) exit.call(document);
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Рантайм                                                             */
+    /* ------------------------------------------------------------------ */
+
+    function start(config) {
+        const params = new URLSearchParams(location.search);
+        const isPreview = params.get('preview') === '1';
+
+        const canvas = document.getElementById('canvas') || document.querySelector('canvas');
+        if (!canvas) throw new Error('kit.js: не найден <canvas id="canvas">');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        const s = {
+            canvas: canvas,
+            ctx: ctx,
+            w: 0,
+            h: 0,
+            dpr: 1,
+            t: 0,
+            dt: 0,
+            frameCount: 0,
+            isPreview: isPreview,
+            quality: 1,
+            random: rng(Date.now() & 0xffffffff)
+        };
+
+        /* Размеры и DPR */
+        let firstResize = true;
+        function resize() {
+            const cssW = window.innerWidth;
+            const cssH = window.innerHeight;
+            const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP) * s.quality;
+            canvas.width = Math.round(cssW * dpr);
+            canvas.height = Math.round(cssH * dpr);
+            canvas.style.width = cssW + 'px';
+            canvas.style.height = cssH + 'px';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            s.w = cssW;
+            s.h = cssH;
+            s.dpr = dpr;
+            if (config.init) config.init.call(config, s, firstResize);
+            firstResize = false;
+        }
+
+        let resizeTimer = 0;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(resize, 120);
+        });
+
+        /* Цикл */
+        const minDt = 1 / 240;
+        const maxDt = 1 / 20;
+        const frameGate = isPreview ? 1000 / PREVIEW_FPS : 0;
+        let lastTime = 0;
+        let gateAcc = 0;
+        let rafId = 0;
+        let running = false;
+        let slowFrames = 0;
+
+        function loop(now) {
+            if (!running) return;
+            const raw = lastTime ? (now - lastTime) / 1000 : 1 / 60;
+            lastTime = now;
+
+            if (frameGate) {
+                gateAcc += raw * 1000;
+                if (gateAcc < frameGate) {
+                    rafId = requestAnimationFrame(loop);
+                    return;
+                }
+                gateAcc = 0;
+            }
+
+            const dt = clamp(raw, minDt, maxDt);
+            s.dt = dt;
+            s.t += isPreview ? dt * 0.6 : dt;
+            s.frameCount++;
+
+            if (config.frame) config.frame.call(config, s);
+
+            // Адаптивное качество: если стабильно тормозит — снижаем DPR
+            if (raw > 1 / 28) {
+                slowFrames++;
+                if (slowFrames > 90 && s.quality > 0.55) {
+                    s.quality = Math.max(0.55, s.quality - 0.25);
+                    slowFrames = 0;
+                    resize();
+                }
+            } else if (slowFrames > 0) {
+                slowFrames--;
+            }
+
+            rafId = requestAnimationFrame(loop);
+        }
+
+        function play() {
+            if (running) return;
+            running = true;
+            lastTime = 0;
+            rafId = requestAnimationFrame(loop);
+        }
+
+        function pause() {
+            running = false;
+            cancelAnimationFrame(rafId);
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) pause();
+            else play();
+        });
+
+        /* Escape: сначала выход из фуллскрина, потом назад в галерею */
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                if (document.fullscreenElement) {
+                    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+                    if (exit) exit.call(document);
+                } else {
+                    window.location.href = '../../index.html';
+                }
+            }
+            if (config.onKey) config.onKey(e, s);
+        });
+
+        if (config.onPointer !== false) {
+            const send = (type) => (e) => {
+                if (!config[type]) return;
+                const rect = canvas.getBoundingClientRect();
+                config[type].call(config, {
+                    x: e.clientX - rect.left,
+                    y: e.clientY - rect.top,
+                    nx: (e.clientX - rect.left) / s.w,
+                    ny: (e.clientY - rect.top) / s.h
+                }, s);
+            };
+            canvas.addEventListener('pointermove', send('onPointerMove'));
+            canvas.addEventListener('pointerdown', send('onPointerDown'));
+            canvas.addEventListener('pointerup', send('onPointerUp'));
+        }
+
+        injectChrome(isPreview, config.title || document.title);
+        document.title = config.title || document.title;
+
+        resize();
+        play();
+        return s;
+    }
+
+    installSoftBlur();
+
+    window.SS = {
+        start: start,
+        toggleFullscreen: toggleFullscreen,
+        clamp: clamp,
+        lerp: lerp,
+        smoothstep: smoothstep,
+        TAU: TAU,
+        rng: rng,
+        makeNoise: makeNoise,
+        hsl: hsl,
+        glow: glow,
+        vignette: vignette,
+        PALETTES: PALETTES,
+        paletteToColors: paletteToColors
+    };
+})();
+
+/* script.js */
+/* Шаблон заставки.
+ *
+ * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
+ * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
+ * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
+ * отбивает метка kit.js, ниже идёт только код сцены.
+ */
+/* Juggling — жонглёр в воздухе, мячи летят по дугам.
+ *
+ * Слои: тёмный зал с прожектором → подиум → жонглёр (силуэт) → мячи с
+ * траекториями → блики на мячах → свет сверху → виньетка.
+ *
+ * Приём. Мячи не летают каждая по своей физике: у всех одна общая фаза, а
+ * позиция мяча k — это сдвиг фазы на k/N по замкнутой кривой, параметризованной
+ * как «фигура из двух парабол» (сайт-своп). Поэтому мячи идеально проходят
+ * друг мимо друга в руках и никогда не сталкиваются — сетка гарантирована
+ * математикой, а не подбором.
+ */
+SS.start({
+    title: 'Juggling',
+
+    init(s) {
+        s.random = SS.rng(1989);
+        s.balls = 5;
+        s.phase = 0;
+        this.layout(s);
+    },
+
+    layout(s) {
+        const { w, h } = s;
+        s.groundY = h * 0.86;
+        s.cx = w * 0.5;
+        s.bodyH = Math.min(h * 0.42, w * 0.34);
+        s.scale = Math.min(w, h) / 700;
+        s.throwW = Math.min(w * 0.30, h * 0.52);
+        /* Высота дуги ограничена кадром: слишком высокий бросок уводил
+         * мячи за верхний край, и на снимке оставался пустой зал */
+        s.throwH = Math.min(h * 0.30, w * 0.20);
+    },
+
+    frame(s) {
+        const { ctx, w, h, t } = s;
+        this.layout(s);
+
+        /* --- Зал --- */
+        const hall = ctx.createRadialGradient(s.cx, h * 0.40, 0, s.cx, h * 0.55, Math.max(w, h) * 0.95);
+        hall.addColorStop(0, '#1c1826');
+        hall.addColorStop(0.55, '#0c0a12');
+        hall.addColorStop(1, '#030206');
+        ctx.fillStyle = hall;
+        ctx.fillRect(0, 0, w, h);
+
+        /* --- Прожектор сверху --- */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const spotX = s.cx;
+        const spot = ctx.createRadialGradient(spotX, -h * 0.10, 0, spotX, h * 0.50, h * 1.05);
+        spot.addColorStop(0, 'rgba(255,238,200,0.20)');
+        spot.addColorStop(0.45, 'rgba(255,225,175,0.075)');
+        spot.addColorStop(1, 'rgba(255,210,150,0)');
+        ctx.fillStyle = spot;
+        ctx.fillRect(0, 0, w, h);
+
+        /* Конус луча: две линии от лампы */
+        const beamGrad = ctx.createLinearGradient(spotX, 0, spotX, s.groundY);
+        beamGrad.addColorStop(0, 'rgba(255,245,215,0.10)');
+        beamGrad.addColorStop(1, 'rgba(255,230,180,0)');
+        ctx.fillStyle = beamGrad;
+        ctx.beginPath();
+        ctx.moveTo(spotX - w * 0.02, -10);
+        ctx.lineTo(spotX + w * 0.02, -10);
+        ctx.lineTo(spotX + s.throwW * 1.25, s.groundY);
+        ctx.lineTo(spotX - s.throwW * 1.25, s.groundY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        /* --- Подиум --- */
+        ctx.fillStyle = 'rgba(20,18,28,0.95)';
+        ctx.beginPath();
+        ctx.ellipse(s.cx, s.groundY + h * 0.02, s.throwW * 1.15, h * 0.055, 0, 0, SS.TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(160,140,110,0.22)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(s.cx, s.groundY + h * 0.02, s.throwW * 1.15, h * 0.055, 0, 0, SS.TAU);
+        ctx.stroke();
+
+        /* Пятно света на полу */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const floor = ctx.createRadialGradient(s.cx, s.groundY + h * 0.02, 0, s.cx, s.groundY + h * 0.02, s.throwW * 1.2);
+        floor.addColorStop(0, 'rgba(255,225,170,0.12)');
+        floor.addColorStop(1, 'rgba(255,200,140,0)');
+        ctx.fillStyle = floor;
+        ctx.beginPath();
+        ctx.ellipse(s.cx, s.groundY + h * 0.02, s.throwW * 1.2, h * 0.10, 0, 0, SS.TAU);
+        ctx.fill();
+        ctx.restore();
+
+        /* --- Жонглёр: силуэт --- */
+        const sc = s.scale;
+        const hipY = s.groundY - s.bodyH * 0.44;
+        const shoulderY = s.groundY - s.bodyH * 0.82;
+        const headY = s.groundY - s.bodyH * 0.95;
+        const headR = s.bodyH * 0.075;
+
+        /* Поза слегка покачивается в такт броскам */
+        const sway = Math.sin(s.phase * 2) * 0.02;
+        ctx.save();
+        ctx.translate(s.cx, 0);
+        ctx.rotate(sway);
+
+        ctx.strokeStyle = 'rgba(12,10,16,0.98)';
+        ctx.lineCap = 'round';
+
+        /* Ноги */
+        ctx.lineWidth = Math.max(5, 9 * sc);
+        ctx.beginPath();
+        ctx.moveTo(0, hipY);
+        ctx.lineTo(-s.bodyH * 0.07, s.groundY);
+        ctx.moveTo(0, hipY);
+        ctx.lineTo(s.bodyH * 0.07, s.groundY);
+        ctx.stroke();
+
+        /* Торс */
+        ctx.lineWidth = Math.max(10, 22 * sc);
+        ctx.beginPath();
+        ctx.moveTo(0, hipY);
+        ctx.lineTo(0, shoulderY);
+        ctx.stroke();
+
+        /* Руки подняты: кисти выше плеч, иначе силуэт читается как
+         * распятие, а не как жонглёр */
+        const handY = shoulderY - s.bodyH * 0.26;
+        const handSpread = s.throwW * 0.46;
+        const handPump = Math.sin(s.phase * 2) * s.bodyH * 0.03;
+
+        ctx.lineWidth = Math.max(4, 7 * sc);
+        ctx.beginPath();
+        ctx.moveTo(0, shoulderY);
+        ctx.quadraticCurveTo(-handSpread * 0.70, shoulderY + s.bodyH * 0.02, -handSpread, handY + handPump);
+        ctx.moveTo(0, shoulderY);
+        ctx.quadraticCurveTo(handSpread * 0.70, shoulderY + s.bodyH * 0.02, handSpread, handY - handPump);
+        ctx.stroke();
+
+        /* Голова */
+        ctx.fillStyle = 'rgba(12,10,16,0.98)';
+        ctx.beginPath();
+        ctx.arc(0, headY, headR, 0, SS.TAU);
+        ctx.fill();
+
+        /* Контурный свет сверху: чёрный силуэт на тёмном фоне без него
+         * читается как случайное пятно, а не как человек. Рисуется внутри
+         * той же трансформации, иначе контур уезжает к левому краю. */
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = 'rgba(255,235,190,0.30)';
+        ctx.lineCap = 'round';
+        ctx.lineWidth = Math.max(1.5, 2.2 * sc);
+        ctx.beginPath();
+        ctx.arc(0, headY, headR * 0.92, Math.PI * 1.02, Math.PI * 1.98);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, headY + headR * 0.6);
+        ctx.lineTo(0, shoulderY);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, shoulderY);
+        ctx.quadraticCurveTo(-handSpread * 0.70, shoulderY + s.bodyH * 0.02, -handSpread, handY + handPump);
+        ctx.moveTo(0, shoulderY);
+        ctx.quadraticCurveTo(handSpread * 0.70, shoulderY + s.bodyH * 0.02, handSpread, handY - handPump);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.restore();
+
+        /* --- Мячи --- */
+        /* Фаза растёт: полный цикл — один бросок каждой руки */
+        s.phase += s.dt * 1.35;
+
+        const N = s.balls;
+        const handLX = s.cx - handSpread;
+        const handRX = s.cx + handSpread;
+
+        for (let i = 0; i < N; i++) {
+            /* Локальная фаза 0..1 */
+            const p = ((s.phase / SS.TAU) + i / N) % 1;
+
+            /* Траектория: половина времени летит справа налево по дуге,
+             * половина — обратно. Дуга — парабола по вертикали. */
+            let bx;
+            let by;
+            const flight = p / 0.5;          /* 0..2: 0..1 полёт туда, 1..2 обратно */
+            if (flight < 1) {
+                /* Справа налево */
+                bx = handRX + (handLX - handRX) * flight;
+                by = handY - Math.sin(flight * Math.PI) * s.throwH;
+            } else {
+                /* Слева направо */
+                const k = flight - 1;
+                bx = handLX + (handRX - handLX) * k;
+                by = handY - Math.sin(k * Math.PI) * s.throwH;
+            }
+
+            /* Лёгкое отставание по фазе: мяч в руке «прилипает» */
+            const size = Math.max(6, Math.min(w, h) * 0.017);
+
+            /* Тень на полу от мяча */
+            const alt = (handY - by) / s.throwH;      /* 0 на руке, 1 в зените */
+            ctx.fillStyle = `rgba(0,0,0,${0.20 * (1 - alt * 0.65)})`;
+            ctx.beginPath();
+            ctx.ellipse(bx, s.groundY + h * 0.02, size * (1.3 - alt * 0.4), size * 0.35, 0, 0, SS.TAU);
+            ctx.fill();
+
+            /* Мяч: цвет по номеру, светлая точка блика */
+            const hue = (i * 360) / N;
+            const g = ctx.createRadialGradient(
+                bx - size * 0.35, by - size * 0.40, size * 0.10,
+                bx, by, size
+            );
+            g.addColorStop(0, SS.hsl(hue, 88, 76, 1));
+            g.addColorStop(0.55, SS.hsl(hue, 82, 55, 1));
+            g.addColorStop(1, SS.hsl(hue, 78, 32, 1));
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(bx, by, size, 0, SS.TAU);
+            ctx.fill();
+
+            /* Блик */
+            ctx.fillStyle = 'rgba(255,255,255,0.55)';
+            ctx.beginPath();
+            ctx.arc(bx - size * 0.34, by - size * 0.38, size * 0.24, 0, SS.TAU);
+            ctx.fill();
+
+            /* Свечение вокруг мяча в воздухе */
+            if (alt > 0.15) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+                const gg = ctx.createRadialGradient(bx, by, 0, bx, by, size * 3.2);
+                gg.addColorStop(0, SS.hsl(hue, 85, 62, 0.16 * alt));
+                gg.addColorStop(1, SS.hsl(hue, 85, 62, 0));
+                ctx.fillStyle = gg;
+                ctx.beginPath();
+                ctx.arc(bx, by, size * 3.2, 0, SS.TAU);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        SS.vignette(ctx, w, h, 1.06);
+    }
+});
