@@ -159,19 +159,30 @@ setInterval(() => {
 не указывает. Поэтому регистрируется свой протокол, и все пути остаются
 относительными.
 
+Схему нужно объявить привилегированной **до** `app.whenReady()`. Без этого она
+остаётся нестандартной, у страницы непрозрачный origin, а обращение к
+`localStorage` бросает `SecurityError`.
+
 ```js
-import { protocol, net } from 'electron';
+import { app, protocol, net } from 'electron';
 import { pathToFileURL } from 'node:url';
 
-protocol.handle('sd', (req) => {
-    const rel = new URL(req.url).pathname;          // /screensavers/koi/index.html
-    return net.fetch(pathToFileURL(ROOT + rel).toString());
+protocol.registerSchemesAsPrivileged([{
+    scheme: 'sd',
+    privileges: { standard: true, secure: true, supportFetchAPI: true }
+}]);
+
+app.whenReady().then(() => {
+    protocol.handle('sd', (req) => {
+        const rel = new URL(req.url).pathname;      // /screensavers/koi/index.html
+        return net.fetch(pathToFileURL(ROOT + rel).toString());
+    });
 });
 ```
 
-`player.html` тогда грузит `sd://app/screensavers/koi/index.html`. Побочный
-плюс: у сцен появляется нормальный origin, и `localStorage` в них работает
-предсказуемо, чего не скажешь про `file://`.
+`player.html` тогда грузит `sd://app/screensavers/koi/index.html`. С
+`standard: true` origin становится обычным `sd://app`, и `localStorage` в сценах
+работает как на http, чего не скажешь про `file://`.
 
 ### 5. Мультимонитор
 
@@ -261,6 +272,7 @@ Electron не станет системной заставкой: это отд�
 |---|---|---|
 | `asar` и `file://` | Сцены не находятся | Свой протокол `sd://` |
 | `file://` и iframe | Разные origin, `localStorage` не шарится | Тот же протокол |
+| Протокол без `standard: true` | Непрозрачный origin, `SecurityError` на `localStorage` | `registerSchemesAsPrivileged` до `whenReady()` |
 | Wayland | `getSystemIdleTime()` возвращает 0 | Честно написать в README, путь через X11 |
 | Разный DPI у мониторов | Сцена мыльная или обрезана | Брать `display.bounds`, масштаб оставить `kit.js` |
 | Закрытое окно без трея | Процесс живёт невидимо | Трей обязателен с первого дня |
