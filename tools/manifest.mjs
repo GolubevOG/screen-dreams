@@ -228,6 +228,11 @@ const META = {
     "gitgraph": ["Gitgraph", "История правок растёт ветками и сливается обратно в main", ["gitgraph","git","branches","merge","history"]],
     "lagrange": ["Lagrange", "Точки Лагранжа: пять островов равновесия в системе двух тел", ["lagrange","orbit","gravity","physics","diagram"]],
     "spacejunk": ["Spacejunk", "На орбите дрейфует мусор: обломки, гайки и панели над Землёй", ["spacejunk","orbit","debris","earth","satellite"]],
+    "wordclock24": ["Word Clock 24", "Часы словами по 24-часовому кругу: от НОЛЬ до ДВАДЦАТЬ ТРИ", ["wordclock","clock","words","24h","night"]],
+    "wordclockpaper": ["Word Clock Paper", "Часы словами на листе бумаги: чернила вместо свечения", ["wordclock","clock","words","paper","light"]],
+    "wordclockneon": ["Word Clock Neon", "Часы словами на неоновой вывеске у ночной стены", ["wordclock","clock","words","neon","sign"]],
+    "wordclockterminal": ["Word Clock Terminal", "Часы словами на зелёном ЭЛТ-терминале с скан-линиями", ["wordclock","clock","words","terminal","crt"]],
+    "wordclockblueprint": ["Word Clock Blueprint", "Часы словами на синем чертеже с миллиметровкой и штампом", ["wordclock","clock","words","blueprint","technical"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
@@ -243,7 +248,7 @@ const CATEGORIES = {
         'fractaltree', 'mandelbrot', 'julia', 'moire', 'voronoi', 'kaleidoscope', 'metaballs', 'truchet',
         'harmonograph', 'magnetic', 'fractalterrain', 'ferrofluid', 'chladni', 'lissajous', 'temari', 'fluidink', 'marble', 'lightningsphere', 'sobel', 'stainedglass', 'kintsugi', 'obsidian', 'papercut', "cathedrallight", "neonalley", "origamibirds", "inkwash", "liquidchrome", "emberfield", "glassharmonica", "featherfall", "kilnglaze", "loom", "marblerun", "tenprint", "spotlight", "truisms", "quasicrystal", "pointillize", "holzer", "phyllotaxis", "glitch", "hilbert", "spirograph"],
     'Часы': ['clock', 'flipclock', 'moonclock', 'pixelclock', 'gravityclock', 'orbitclock', 'starclock',
-        'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial', 'clockworkheart', "clockworksun", "bambooclock", "tidalclock", "sliderule", "abacus", "origamicraneclock", "colorclock", "multiclock", "hudclock", "epochclock", "fractalclock", "barcodeclock"],
+        'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial', 'clockworkheart', "clockworksun", "bambooclock", "tidalclock", "sliderule", "abacus", "origamicraneclock", "colorclock", "multiclock", "hudclock", "epochclock", "fractalclock", "barcodeclock", "wordclock24", "wordclockpaper", "wordclockneon", "wordclockterminal", "wordclockblueprint"],
     'Интерактив': ['maze', 'disco', 'firework', 'pendulum', 'sand', 'pong', 'dvd', 'breakout', 'snake',
         'tetris', 'gravitywells', 'piano', 'paintsplat', "juggling", "dominoes"],
     'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow', "pixelgarden", "vinylspin", "defrag", "cylon", "camera", "attractmode", "beachball", "mowingman", "fish"],

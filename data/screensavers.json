@@ -2880,6 +2880,86 @@
       "technology": "canvas2d"
     },
     {
+      "id": "wordclock24",
+      "name": "Word Clock 24",
+      "description": "Часы словами по 24-часовому кругу: от НОЛЬ до ДВАДЦАТЬ ТРИ",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/wordclock24/",
+      "tags": [
+        "wordclock",
+        "clock",
+        "words",
+        "24h",
+        "night"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "wordclockblueprint",
+      "name": "Word Clock Blueprint",
+      "description": "Часы словами на синем чертеже с миллиметровкой и штампом",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/wordclockblueprint/",
+      "tags": [
+        "wordclock",
+        "clock",
+        "words",
+        "blueprint",
+        "technical"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "wordclockneon",
+      "name": "Word Clock Neon",
+      "description": "Часы словами на неоновой вывеске у ночной стены",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/wordclockneon/",
+      "tags": [
+        "wordclock",
+        "clock",
+        "words",
+        "neon",
+        "sign"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "wordclockpaper",
+      "name": "Word Clock Paper",
+      "description": "Часы словами на листе бумаги: чернила вместо свечения",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/wordclockpaper/",
+      "tags": [
+        "wordclock",
+        "clock",
+        "words",
+        "paper",
+        "light"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "wordclockterminal",
+      "name": "Word Clock Terminal",
+      "description": "Часы словами на зелёном ЭЛТ-терминале с скан-линиями",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/wordclockterminal/",
+      "tags": [
+        "wordclock",
+        "clock",
+        "words",
+        "terminal",
+        "crt"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "wormhole",
       "name": "Wormhole",
       "description": "Туннель из искажённых колец, уводящий в бесконечность",
