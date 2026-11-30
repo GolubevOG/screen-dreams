@@ -15,6 +15,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "analog24",
+      "name": "Analog 24",
+      "description": "Стрелочные часы на 24 часа: полночь внизу, полдень сверху",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/analog24/",
+      "tags": [
+        "clock",
+        "analog",
+        "24hour",
+        "daynight"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "analogclock",
       "name": "Analog Clock",
       "description": "Аналоговый циферблат с люминесцентными стрелками",
@@ -202,6 +217,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "beatclock",
+      "name": "Beat Time",
+      "description": "Интернет-время Swatch: 1000 битов в сутках, шкала и дробь",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/beatclock/",
+      "tags": [
+        "clock",
+        "swatch",
+        "internet",
+        "teal"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "binaryclock",
       "name": "Binary Clock",
       "description": "Двоичные часы из колонок точек BCD",
@@ -254,6 +284,21 @@
         "boids",
         "birds",
         "nature"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "braunclock",
+      "name": "Braun Clock",
+      "description": "Часы в духе Дитера Рамса: строгая геометрия и один жёлтый акцент",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/braunclock/",
+      "tags": [
+        "clock",
+        "braun",
+        "minimal",
+        "design"
       ],
       "technology": "canvas2d"
     },
@@ -370,6 +415,21 @@
         "circle",
         "abstract",
         "mandala"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "cistercianclock",
+      "name": "Cistercian Clock",
+      "description": "Цистерцианские цифры: средневековые знаки на вертикальной оси, пергамент",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/cistercianclock/",
+      "tags": [
+        "clock",
+        "cistercian",
+        "medieval",
+        "parchment"
       ],
       "technology": "canvas2d"
     },
@@ -507,6 +567,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "crtdosclock",
+      "name": "DOS Clock",
+      "description": "Старый CRT-монитор под DOS: фосфор, скан-линии, меню и полоса помех",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/crtdosclock/",
+      "tags": [
+        "clock",
+        "dos",
+        "crt",
+        "green"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "crystal",
       "name": "Crystal",
       "description": "Кристаллический мир с гранями и дисперсией",
@@ -517,6 +592,21 @@
         "crystal",
         "abstract",
         "glass"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "cuckooclock",
+      "name": "Cuckoo Clock",
+      "description": "Часы с кукушкой: резной корпус, маятник, гири, птичка куёт в начале часа",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/cuckooclock/",
+      "tags": [
+        "clock",
+        "cuckoo",
+        "wood",
+        "mechanical"
       ],
       "technology": "canvas2d"
     },
@@ -815,6 +905,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "flapclock",
+      "name": "Flap Clock",
+      "description": "Аэропортовое сплит-флап табло: металлические лепестки переворачиваются",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/flapclock/",
+      "tags": [
+        "clock",
+        "flip",
+        "airport",
+        "mechanical"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "flipclock",
       "name": "Flip Clock",
       "description": "Часы с перекидывающимися карточками цифр",
@@ -825,6 +930,21 @@
         "clock",
         "flip",
         "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "flipdotclock",
+      "name": "Flip-dot Clock",
+      "description": "Механическое табло из двойных дисков: точка поворачивается и меняет цвет",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/flipdotclock/",
+      "tags": [
+        "clock",
+        "flipdot",
+        "mechanical",
+        "airport"
       ],
       "technology": "canvas2d"
     },
@@ -1164,6 +1284,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "hexclock",
+      "name": "Hex Clock",
+      "description": "Время в шестнадцатеричном коде, и тем же кодом закрашена полоса",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/hexclock/",
+      "tags": [
+        "clock",
+        "hex",
+        "color",
+        "code"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "hexdump",
       "name": "Hexdump",
       "description": "Байты чужого файла: адреса, hex-код и поиск ключа",
@@ -1399,6 +1534,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "ledmatrixclock",
+      "name": "LED Matrix",
+      "description": "Светодиодное табло 5×7: горячие точки с линзовым ореолом и шлейфом",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/ledmatrixclock/",
+      "tags": [
+        "clock",
+        "led",
+        "matrix",
+        "red"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "levelbars",
       "name": "Levelbars",
       "description": "Панель состояния системы: полосы, проценты и журнал событий",
@@ -1487,6 +1637,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "liquidclock",
+      "name": "Liquid Clock",
+      "description": "Время из жидкого металла: ртутные сегменты дышат и капают",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/liquidclock/",
+      "tags": [
+        "clock",
+        "liquid",
+        "metal",
+        "chrome"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "lissajous",
       "name": "Lissajous",
       "description": "Светящаяся кривая Лиссажу, которую рисует луч осциллографа",
@@ -1567,6 +1732,21 @@
         "marble",
         "glass",
         "motion"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "marqueeclock",
+      "name": "Marquee Clock",
+      "description": "Ночная вывеска с бегущей строкой, лампочками по контуру и отражением в луже",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/marqueeclock/",
+      "tags": [
+        "clock",
+        "marquee",
+        "neon",
+        "night"
       ],
       "technology": "canvas2d"
     },
@@ -1816,6 +1996,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "nixieclock",
+      "name": "Nixie Clock",
+      "description": "Газоразрядные лампы ИН-14: оранжевое тление цифр на бронзовых цоколях",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/nixieclock/",
+      "tags": [
+        "clock",
+        "nixie",
+        "retro",
+        "orange"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "obsidian",
       "name": "Obsidian",
       "description": "Обсидиановые осколки с радужной плёнкой на гранях",
@@ -1882,6 +2077,21 @@
         "origami",
         "paper",
         "clock"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "orlojclock",
+      "name": "Orloj",
+      "description": "Средневековые астрономические часы: зодиак, римские цифры, фаза луны",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/orlojclock/",
+      "tags": [
+        "clock",
+        "astronomy",
+        "medieval",
+        "gold"
       ],
       "technology": "canvas2d"
     },
@@ -2054,6 +2264,21 @@
         "painting",
         "process",
         "landscape"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "polarclock",
+      "name": "Polar Clock",
+      "description": "Время кольцами: длина дуги вместо цифр, шесть радиусов",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/polarclock/",
+      "tags": [
+        "clock",
+        "polar",
+        "rings",
+        "minimal"
       ],
       "technology": "canvas2d"
     },
@@ -2257,6 +2482,36 @@
         "space",
         "planet",
         "saturn"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "seg7clock",
+      "name": "Seven-segment Clock",
+      "description": "Красный LED-будильник: погасшие сегменты тлеют розовым",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/seg7clock/",
+      "tags": [
+        "clock",
+        "led",
+        "alarm",
+        "red"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "shadowclock",
+      "name": "Shadow Clock",
+      "description": "Время из теней: гвозди на бетонной стене, тени складываются в цифры",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/shadowclock/",
+      "tags": [
+        "clock",
+        "shadow",
+        "sundial",
+        "light"
       ],
       "technology": "canvas2d"
     },
@@ -2722,6 +2977,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "vfdclock",
+      "name": "VFD Clock",
+      "description": "Вакуумно-люминесцентный дисплей: бирюзовые сегменты с фосфорным ореолом",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/vfdclock/",
+      "tags": [
+        "clock",
+        "vfd",
+        "display",
+        "teal"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "vhssnow",
       "name": "VHS Snow",
       "description": "Экран видеомагнитофона со снегом, полосой трекинга и REC",
@@ -2866,6 +3136,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "wolfeggs",
+      "name": "Wolf & Eggs",
+      "description": "Электроника ИМ-02: волк ловит яйца на ЖК-экране, а сверху идёт время",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/wolfeggs/",
+      "tags": [
+        "clock",
+        "game",
+        "lcd",
+        "soviet"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "wordclock",
       "name": "Word Clock",
       "description": "Время, сложенное словами из сетки букв",
@@ -2884,7 +3169,7 @@
       "name": "Word Clock 24",
       "description": "Часы словами по 24-часовому кругу: от НОЛЬ до ДВАДЦАТЬ ТРИ",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/wordclock24.png",
       "path": "screensavers/wordclock24/",
       "tags": [
         "wordclock",
@@ -2900,7 +3185,7 @@
       "name": "Word Clock Blueprint",
       "description": "Часы словами на синем чертеже с миллиметровкой и штампом",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/wordclockblueprint.png",
       "path": "screensavers/wordclockblueprint/",
       "tags": [
         "wordclock",
@@ -2916,7 +3201,7 @@
       "name": "Word Clock Neon",
       "description": "Часы словами на неоновой вывеске у ночной стены",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/wordclockneon.png",
       "path": "screensavers/wordclockneon/",
       "tags": [
         "wordclock",
@@ -2932,7 +3217,7 @@
       "name": "Word Clock Paper",
       "description": "Часы словами на листе бумаги: чернила вместо свечения",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/wordclockpaper.png",
       "path": "screensavers/wordclockpaper/",
       "tags": [
         "wordclock",
@@ -2948,7 +3233,7 @@
       "name": "Word Clock Terminal",
       "description": "Часы словами на зелёном ЭЛТ-терминале с скан-линиями",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/wordclockterminal.png",
       "path": "screensavers/wordclockterminal/",
       "tags": [
         "wordclock",
@@ -2956,6 +3241,21 @@
         "words",
         "terminal",
         "crt"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "worldclocks",
+      "name": "World Clocks",
+      "description": "Двадцать четыре аналоговых циферблата: все часовые пояса от UTC-11 до UTC+12",
+      "category": "Часы",
+      "preview": "",
+      "path": "screensavers/worldclocks/",
+      "tags": [
+        "clock",
+        "world",
+        "zones",
+        "analog"
       ],
       "technology": "canvas2d"
     },

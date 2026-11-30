@@ -785,24 +785,28 @@ SS.start({
             ctx.fillRect(x, y, w, h * 0.5);
             s.ctx.restore();
         } else {
-            // Фаза B: снизу ещё старая цифра, поверх неё разворачивается
-            // новый нижний клапан от шва вниз.
+            // Фаза B: верхний клапан уже лёг, снизу открыта НОВАЯ цифра,
+            // а поверх неё падает старая нижняя створка. Раньше здесь было
+            // наоборот — новая цифра сжималась поверх старой, и старая
+            // торчала из-под неё обрывками.
             this.clipHalf(s, x, y, w, h, 'top');
             this.paintDigit(s, to, cx, cy, fs, 1);
             s.ctx.restore();
 
+            // Нижняя половина: сначала новая цифра, она уже открыта
             this.clipHalf(s, x, y, w, h, 'bottom');
-            this.paintDigit(s, from, cx, cy, fs, 1);
+            this.paintDigit(s, to, cx, cy, fs, 1);
             s.ctx.restore();
 
+            // Старая нижняя створка падает к зрителю и сжимается к шву
             const t = (p - 0.5) * 2;
             this.clipHalf(s, x, y, w, h, 'bottom');
             ctx.save();
             ctx.translate(cx, cy);
-            ctx.scale(1, Math.max(0.02, t));
-            this.paintDigit(s, to, 0, 0, fs, 1);
+            ctx.scale(1, Math.max(0.02, 1 - t));
+            this.paintDigit(s, from, 0, 0, fs, 1);
             ctx.restore();
-            // Новый клапан выходит из тени на свет
+            // Створка ещё затеняет открытую цифру, к концу падения светлеет
             ctx.fillStyle = 'rgba(3,6,14,' + ((1 - t) * 0.42).toFixed(3) + ')';
             ctx.fillRect(x, cy, w, h * 0.5);
             s.ctx.restore();

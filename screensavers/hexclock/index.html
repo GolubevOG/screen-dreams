@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hex Clock</title>
+    <style>
+/* Screen Dreams — общие стили заставок.
+ * Копия лежит в стилях каждой сцены (см. tools/jekyllify.mjs).
+ */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html,
+body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #05060a;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+}
+
+/* Режим превью внутри галереи: интерактив не должен перехватывать клики карточки */
+body.ss-preview .sd-controls,
+body.ss-preview .sd-mark {
+    display: none !important;
+}
+
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <script src="script.js"></script>
+</body>
+</html>
