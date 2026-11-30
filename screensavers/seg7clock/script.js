@@ -567,6 +567,22 @@
  * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
  * отбивает метка kit.js, ниже идёт только код сцены.
  */
+
+/* Шаблон заставки.
+ *
+ * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
+ * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
+ * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
+ * отбивает метка kit.js, ниже идёт только код сцены.
+ */
+
+/* Шаблон заставки.
+ *
+ * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
+ * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
+ * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
+ * отбивает метка kit.js, ниже идёт только код сцены.
+ */
 /* Seven-segment Clock — красный LED-будильник.
  *
  * Слои: тёмная спальня → глянцевый корпус с наклонной панелью → сетка
@@ -604,7 +620,10 @@ SS.start({
         s.dh = scale * 1.85;
         s.gap = s.dw * 0.26;
         s.groupGap = s.dw * 0.42;
-        const total = 4 * s.dw + 2 * s.gap + s.groupGap;
+        /* Раскладка: x = x0 + i*(dw+gap) + (i>=2 ? groupGap : 0),
+         * то есть 4 цифры, 3 зазора и один расширенный. Было 2 зазора —
+         * блок съезжал влево на пол-зазора. */
+        const total = 4 * s.dw + 3 * s.gap + s.groupGap;
         s.x0 = (s.w - total) * 0.5;
         s.y0 = s.h * 0.5 - s.dh * 0.5;
     },
@@ -693,7 +712,7 @@ SS.start({
         const { ctx } = s;
         const x = s.x0 - s.dw * 0.2;
         const y = s.y0 - s.dh * 0.1;
-        const pw = 4 * s.dw + 2 * s.gap + s.groupGap + s.dw * 0.4;
+        const pw = 4 * s.dw + 3 * s.gap + s.groupGap + s.dw * 0.4;
         const ph = s.dh * 1.2;
         ctx.fillStyle = 'rgba(255,120,90,0.035)';
         const step = Math.max(5, s.dw * 0.09);
@@ -749,9 +768,10 @@ SS.start({
         };
 
         if (!on) {
-            /* Погасший сегмент тлеет розовым, а не исчезает */
-            stroke(1, 'rgba(52,18,16,0.9)', sh * 0.9);
-            stroke(0.5, 'rgba(96,28,22,0.5)', sh * 0.55);
+            /* Погасший сегмент тлеет, но еле-еле: при сильном розовом
+             * выключенные палочки начинали читаться как вторая цифра
+             * и «12:34» выглядело как «18:38» */
+            stroke(1, 'rgba(44,16,14,0.75)', sh * 0.9);
             return;
         }
 
@@ -770,7 +790,7 @@ SS.start({
         const { ctx } = s;
         const x = s.x0 - s.dw * 0.45;
         const y = s.y0 - s.dh * 0.26;
-        const pw = 4 * s.dw + 2 * s.gap + s.groupGap + s.dw * 0.9;
+        const pw = 4 * s.dw + 3 * s.gap + s.groupGap + s.dw * 0.9;
         const ph = s.dh * 1.5;
         const g = ctx.createLinearGradient(x, y, x + pw * 0.6, y + ph);
         g.addColorStop(0, 'rgba(255,255,255,0.055)');

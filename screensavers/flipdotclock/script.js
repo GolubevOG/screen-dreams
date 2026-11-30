@@ -567,6 +567,22 @@
  * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
  * отбивает метка kit.js, ниже идёт только код сцены.
  */
+
+/* Шаблон заставки.
+ *
+ * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
+ * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
+ * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
+ * отбивает метка kit.js, ниже идёт только код сцены.
+ */
+
+/* Шаблон заставки.
+ *
+ * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
+ * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
+ * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
+ * отбивает метка kit.js, ниже идёт только код сцены.
+ */
 /* Flip-dot Clock — механическое табло на «флип-дотах».
  *
  * Слои: тёмная панель → сетка маленьких двойных дисков (жёлтый/чёрный) →
@@ -632,8 +648,10 @@ SS.start({
     },
 
     layout(s) {
-        s.cols = 5 + 1 + 5;
-        const cellFromW = (s.w * 0.92) / s.cols;
+        /* 21 колонка: 5+5+1+5+5 — две пары цифр вплотную и двоеточие.
+         * Раньше было 11 колонок, и минуты обрезались границей массива. */
+        s.cols = 5 + 5 + 1 + 5 + 5;
+        const cellFromW = (s.w * 0.90) / s.cols;
         const cellFromH = (s.h * 0.72) / 7;
         s.cell = Math.min(cellFromW, cellFromH);
         s.x0 = (s.w - s.cols * s.cell) * 0.5;
@@ -651,18 +669,29 @@ SS.start({
         }
 
         const bits = new Uint8Array(cols * 7);
-        const glyphs = [str[0], str[1], ':', str[3], str[4]];
         let col = 0;
-        for (const glyph of glyphs) {
+        const put = (glyph) => {
             const g = s.Font[glyph] || s.Font['0'];
-            const gw = glyph === ':' ? 1 : 5;
             for (let r = 0; r < 7; r++) {
-                for (let c = 0; c < gw; c++) {
+                for (let c = 0; c < 5; c++) {
                     if (col + c < cols && g[r][c] === '1') bits[r * cols + col + c] = 1;
                 }
             }
-            col += gw + 1;
+            col += 5;
+        };
+
+        /* Часы: две цифры вплотную. Двоеточие рисуем явно двумя точками:
+         * глиф «:» в шрифте 5 колонок, его первый столбец пустой, поэтому
+         * раньше двоеточие на табло не появлялось совсем. */
+        put(str[0]);
+        put(str[1]);
+        if (col < cols) {
+            bits[2 * cols + col] = 1;
+            bits[4 * cols + col] = 1;
         }
+        col += 1;
+        put(str[3]);
+        put(str[4]);
 
         s.state.set(bits);
 
