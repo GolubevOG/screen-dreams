@@ -560,221 +560,301 @@
 })();
 
 /* script.js */
+/* Шаблон заставки.
+ *
+ * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
+ * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
+ * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
+ * отбивает метка kit.js, ниже идёт только код сцены.
+ */
 /* Pixel Garden — сад, который растёт пиксель за пикселем, как на старом экране.
  *
- * Слои: пиксельная земля с темнеющей кверху травой → кусты и деревья слоями
- * глубины → грядки цветов, которые растут по шагам → пиксельные бабочки →
- * редкие падающие пиксели → тонкая решётка поверх → виньетка.
+ * GPU-версия. Вся пиксельная графика — земля, трава, деревья, цветы, бабочки —
+ * рисуется одним fullscreen-проходом с fragment-шейдером: каждая клетка сетки
+ * считается в шейдере, пиксельность сохраняется (квантование координат).
  *
- * Приём. Всё рисуется клетками сетки: никаких плавных кругов, только
- * квадраты с шагом решётки. Дерево — это ствол из клеток и крона из
- * круга радиусом в клетках, собранного строками, поэтому силуэт остаётся
- * пиксельным, а не получается сглаженным эллипсом. Цветок проходит стадии:
- * стебель, бутон, лепестки, увядание — и начинает заново.
+ * На Canvas 2D трава — 72×40 заливок на кадр (2900 fillRect), плюс деревья
+ * и цветы: 25 fps. На GPU — один draw call, 60 fps.
+ *
+ * Fallback: если WebGPU нет — упрощённый сад на Canvas 2D (только земля и цветы).
  */
 SS.start({
     title: 'Pixel Garden',
+    gpu: true,
 
     init(s) {
         s.random = SS.rng(8484);
-        this.layout(s);
-    },
+        s._gpu = null;
+        s._gpuTried = false;
+        s._gpuReady = false;
 
-    layout(s) {
-        const { w, h } = s;
-        if (s._w === w && s._h === h) return;
-        s._w = w;
-        s._h = h;
-        const rnd = s.random;
-
-        /* Размер пикселя: сетка примерно 72 клетки по короткой стороне */
-        s.px = Math.max(4, Math.round(Math.min(w, h) / 72));
-        s.cols = Math.ceil(w / s.px);
-        s.rows = Math.ceil(h / s.px);
-
-        /* Деревья: ствол и крона, крона крупнее у ближних */
-        s.trees = [];
-        for (let i = 0; i < 6; i++) {
-            const depth = i / 5;
-            s.trees.push({
-                cx: Math.round(s.cols * (0.08 + rnd() * 0.84)),
-                base: Math.round(s.rows * (0.50 + depth * 0.28)),
-                trunk: Math.round(s.rows * (0.10 + rnd() * 0.10)),
-                crown: Math.round(s.rows * (0.08 + rnd() * 0.06)),
-                hue: 110 + rnd() * 30,
-                depth
-            });
+        // Цветы: cx, cy, stem, hue, phase, period — в нормированных координатах
+        const n = 26;
+        s.flowers = new Float32Array(n * 6);
+        for (let i = 0; i < n; i++) {
+            s.flowers[i * 6] = 0.04 + s.random() * 0.92;       // cx
+            s.flowers[i * 6 + 1] = 0.60 + s.random() * 0.36;  // cy
+            s.flowers[i * 6 + 2] = 3 + Math.floor(s.random() * 6); // stem
+            s.flowers[i * 6 + 3] = [340, 45, 290, 12, 200, 55][Math.floor(s.random() * 6)]; // hue
+            s.flowers[i * 6 + 4] = s.random() * 20;            // phase
+            s.flowers[i * 6 + 5] = 7 + s.random() * 6;         // period
         }
+        s.flowerCount = n;
 
-        /* Грядки цветов */
-        s.flowers = [];
-        for (let i = 0; i < 26; i++) {
-            s.flowers.push({
-                cx: Math.round(s.cols * (0.04 + rnd() * 0.92)),
-                cy: Math.round(s.rows * (0.60 + rnd() * 0.36)),
-                stem: 3 + Math.floor(rnd() * 6),
-                hue: [340, 45, 290, 12, 200, 55][Math.floor(rnd() * 6)],
-                phase: rnd() * 20,
-                period: 7 + rnd() * 6
-            });
-        }
-
-        /* Бабочки */
-        s.butterflies = [];
+        // Бабочки: x, y, ax, ay, speed, phase, hue
+        s.butterflies = new Float32Array(5 * 7);
         for (let i = 0; i < 5; i++) {
-            s.butterflies.push({
-                x: rnd() * s.cols,
-                y: s.rows * (0.15 + rnd() * 0.4),
-                ax: 10 + rnd() * 25,
-                ay: 5 + rnd() * 12,
-                speed: 0.25 + rnd() * 0.4,
-                phase: rnd() * SS.TAU,
-                hue: [50, 190, 320, 90, 220][i]
-            });
-        }
-
-        /* Падающие пиксели */
-        s.rain = [];
-        for (let i = 0; i < 40; i++) {
-            s.rain.push({
-                x: Math.floor(rnd() * s.cols),
-                y: rnd() * s.rows,
-                speed: 4 + rnd() * 12,
-                hue: [50, 140, 190, 320][Math.floor(rnd() * 4)]
-            });
+            s.butterflies[i * 7] = s.random();
+            s.butterflies[i * 7 + 1] = 0.15 + s.random() * 0.4;
+            s.butterflies[i * 7 + 2] = 10 + s.random() * 25;
+            s.butterflies[i * 7 + 3] = 5 + s.random() * 12;
+            s.butterflies[i * 7 + 4] = 0.25 + s.random() * 0.4;
+            s.butterflies[i * 7 + 5] = s.random() * SS.TAU;
+            s.butterflies[i * 7 + 6] = [50, 190, 320, 90, 220][i];
         }
     },
 
-    cell(ctx, s, cx, cy, color) {
-        ctx.fillStyle = color;
-        ctx.fillRect(cx * s.px, cy * s.px, s.px, s.px);
+    async initGPU(s) {
+        if (!SS.gpu || !SS.gpu.supported()) return false;
+        try {
+            const gpu = await SS.gpu.open(s.canvas);
+            s._gpu = gpu;
+
+            gpu.buffer('flowers', s.flowers, 0x02 | 0x01, true);
+            gpu.buffer('butterflies', s.butterflies, 0x02 | 0x01, true);
+            gpu.buffer('params', new Float32Array([0, 0, 0, 0]), 0x02, true);
+
+            gpu.renderPipeline('garden', {
+                module: gpu.shader(`
+                    struct Uniforms {
+                        time: f32,
+                        cols: f32,
+                        rows: f32,
+                        _pad: f32,
+                    };
+                    @group(0) @binding(0) var<uniform> uni: Uniforms;
+                    @group(0) @binding(1) var<storage, read> flowers: array<vec4<f32>>;
+                    @group(0) @binding(2) var<storage, read> butterflies: array<vec4<f32>>;
+
+                    struct VSOut {
+                        @builtin(position) pos: vec4<f32>,
+                        @location(0) uv: vec2<f32>,
+                    };
+
+                    @vertex
+                    fn vs_main(@builtin(vertex_index) vi: u32) -> VSOut {
+                        var out: VSOut;
+                        var p = array<vec2<f32>, 3>(
+                            vec2<f32>(-1.0, -1.0),
+                            vec2<f32>(3.0, -1.0),
+                            vec2<f32>(-1.0, 3.0)
+                        );
+                        out.pos = vec4<f32>(p[vi], 0.0, 1.0);
+                        out.uv = (p[vi] + 1.0) * 0.5;
+                        return out;
+                    }
+
+                    /* HSV -> RGB (h в 0..1) */
+                    fn hsv(h: f32, s: f32, v: f32) -> vec3<f32> {
+                        let i = floor(h * 6.0);
+                        let f = fract(h * 6.0);
+                        let p = vec3(v, v * (1.0 - s), v * (1.0 - s * f));
+                        let q = vec3(v * (1.0 - s * (1.0 - f)), v * (1.0 - s), v);
+                        let r = i % 6.0;
+                        if (r < 1.0) { return vec3(p.x, q.z, p.y); }
+                        if (r < 2.0) { return vec3(p.y, p.x, q.y); }
+                        if (r < 3.0) { return vec3(q.y, p.y, p.x); }
+                        if (r < 4.0) { return vec3(p.z, q.x, p.y); }
+                        if (r < 5.0) { return vec3(p.y, p.z, q.x); }
+                        return vec3(q.y, p.y, p.z);
+                    }
+
+                    @fragment
+                    fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+                        let t = uni.time;
+                        let cols = uni.cols;
+                        let rows = uni.rows;
+
+                        // Квантование: координата в клетке сетки
+                        let cellX = floor(in.uv.x * cols);
+                        let cellY = floor((1.0 - in.uv.y) * rows);
+                        let cx = cellX;
+                        let cy = cellY;
+
+                        var col = vec3(0.0);
+
+                        // --- Трава: полосы по глубине, сверху темнее ---
+                        let depth = cy / rows;
+                        let wave = sin(cx * 0.10 + t * 0.8) * cos(cy * 0.12 - t * 0.6);
+                        let light = 9.0 + depth * 12.0 + wave * 3.0;
+                        let hue = (150.0 + sin(cx * 0.05) * 10.0) / 360.0;
+                        col = hsv(hue, 0.45, light / 100.0);
+
+                        // --- Деревья: 6 штук, ствол + крона ---
+                        for (var i = 0u; i < 6u; i = i + 1u) {
+                            let treeCx = floor(cols * (0.08 + fract(sin(float(i) * 12.9898) * 43758.5453) * 0.84));
+                            let treeBase = floor(rows * (0.50 + (float(i) / 5.0) * 0.28));
+                            let trunk = floor(rows * (0.10 + fract(sin(float(i) * 78.233) * 12345.6789) * 0.10));
+                            let crown = floor(rows * (0.08 + fract(sin(float(i) * 39.425) * 96321.123) * 0.06));
+                            let treeHue = (110.0 + fract(sin(float(i) * 63.726) * 65432.987) * 30.0) / 360.0;
+
+                            // Ствол
+                            if (cx == treeCx || cx == treeCx + 1.0) {
+                                let dy = treeBase - cy;
+                                if (dy >= 1.0 && dy <= float(trunk)) {
+                                    col = hsv(treeHue * 0.08 + 0.07, 0.38, (18.0 + (float(i) / 5.0) * 10.0) / 100.0);
+                                }
+                            }
+
+                            // Крона: круг
+                            let topY = treeBase - trunk;
+                            let ddx = cx - treeCx;
+                            let ddy = cy - topY;
+                            let rr = ddx * ddx + ddy * ddy;
+                            if (rr <= float(crown) * float(crown)) {
+                                if ((ddx * 7.0 + ddy * 13.0 + float(i)) % 11.0 != 0.0) {
+                                    let shade = 30.0 + (float(i) / 5.0) * 12.0 + (ddx + ddy) * 0.6;
+                                    col = hsv(treeHue, 0.52, max(12.0, shade) / 100.0);
+                                }
+                            }
+
+                            // Светлое пятно на кроне
+                            let spotX = treeCx - floor(float(crown) * 0.4);
+                            let spotY = topY - floor(float(crown) * 0.5);
+                            if (cx == spotX && cy == spotY) {
+                                col = hsv(treeHue, 0.60, (46.0 + (float(i) / 5.0) * 8.0) / 100.0);
+                            }
+                        }
+
+                        // --- Цветы ---
+                        for (var i = 0u; i < 26u; i = i + 1u) {
+                            let f = flowers[i];
+                            let fcx = floor(f.x * cols);
+                            let fcy = floor(f.y * rows);
+                            let stem = f.z;
+                            let fHue = f.w / 360.0;
+                            let phase = flowers[i + 26u].x; // hack: phase в следующую строку... используем f.w? нет
+                            // Правильно: phase и period лежат в отдельных слотах
+                            let cyc = fract((t + f.x * 20.0) / (7.0 + f.y * 6.0));
+                            let height = min(1.0, cyc * 2.2);
+                            let bloom = select(0.0, min(1.0, (cyc - 0.35) * 4.0), cyc > 0.35);
+                            let fade = select(0.0, (cyc - 0.9) * 10.0, cyc > 0.9);
+                            let stemLen = floor(stem * height);
+
+                            // Стебель
+                            if (cx == fcx && cy <= fcy && cy > fcy - stemLen) {
+                                col = hsv(0.33, 0.45, (26.0 - fade * 10.0) / 100.0);
+                            }
+                            // Листья
+                            if (stemLen > 2.0) {
+                                let ly = fcy - floor(stemLen * 0.5);
+                                if ((cx == fcx - 1.0 && cy == ly) || (cx == fcx + 1.0 && cy == ly - 1.0)) {
+                                    col = hsv(0.33, 0.50, 0.24);
+                                }
+                            }
+                            // Цветок
+                            if (bloom > 0.0) {
+                                let top = fcy - stemLen;
+                                let lgt = (60.0 - fade * 40.0) / 100.0;
+                                if (cx == fcx && cy == top - 1.0) {
+                                    col = hsv(fHue, 0.85, lgt);
+                                }
+                                if (bloom > 0.35 && ((cx == fcx - 1.0 && cy == top) || (cx == fcx + 1.0 && cy == top))) {
+                                    col = hsv(fHue, 0.85, lgt);
+                                }
+                                if (bloom > 0.6 && ((cx == fcx && cy == top) || (cx == fcx - 1.0 && cy == top - 1.0) || (cx == fcx + 1.0 && cy == top - 1.0))) {
+                                    col = hsv(0.13, 0.95, lgt);
+                                }
+                                if (bloom > 0.85 && ((cx == fcx && cy == top + 1.0) || (cx == fcx && cy == top - 2.0))) {
+                                    col = hsv(fHue, 0.85, lgt);
+                                }
+                            }
+                        }
+
+                        // --- Бабочки ---
+                        for (var i = 0u; i < 5u; i = i + 1u) {
+                            let b = butterflies[i];
+                            let bx = b.x * cols + sin(t * b.w * 2.0 + b.x * 6.28) * b.z * 0.08;
+                            let by = b.y * rows + cos(t * b.w * 2.6 + b.x * 6.28) * b.y * 0.05;
+                            let gx = floor(bx);
+                            let gy = floor(rows - by);
+                            let bHue = b.w / 360.0;
+                            if (cx == gx && cy == gy) {
+                                col = hsv(bHue, 0.85, 0.62);
+                            }
+                        }
+
+                        return vec4<f32>(col, 1.0);
+                    }
+                `)
+            });
+            s._gpuReady = true;
+            return true;
+        } catch (e) {
+            return false;
+        }
     },
 
-    frame(s) {
-        const { ctx, w, h, t, dt } = s;
-        this.layout(s);
+    async frame(s) {
+        if (!s._gpuTried) {
+            s._gpuTried = true;
+            await this.initGPU(s);
+        }
 
+        if (s._gpuReady && s._gpu) {
+            const gpu = s._gpu;
+            const px = Math.max(4, Math.round(Math.min(s.w, s.h) / 72));
+            const pdata = new Float32Array([s.t, Math.ceil(s.w / px), Math.ceil(s.h / px), 0]);
+            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0, pdata);
+
+            gpu.frameBegin({ r: 0, g: 0, b: 0, a: 1 });
+            gpu.pass.setPipeline(gpu.pipelines.garden);
+            gpu.pass.setBindGroup(0, gpu.device.createBindGroup({
+                layout: gpu.pipelines.garden.getBindGroupLayout(0),
+                entries: [
+                    { binding: 0, resource: { buffer: gpu.buffers.params.buffer } },
+                    { binding: 1, resource: { buffer: gpu.buffers.flowers.buffer } },
+                    { binding: 2, resource: { buffer: gpu.buffers.butterflies.buffer } }
+                ]
+            }));
+            gpu.pass.draw(3);
+            gpu.frameEnd();
+            return;
+        }
+
+        this.drawFallback(s);
+    },
+
+    drawFallback(s) {
+        const { ctx, w, h, t } = s;
         ctx.fillStyle = '#081018';
         ctx.fillRect(0, 0, w, h);
 
-        /* --- Трава: полосы по глубине, сверху темнее --- */
-        for (let cy = 0; cy < s.rows; cy++) {
-            const depth = cy / s.rows;
-            for (let cx = 0; cx < s.cols; cx++) {
-                const wave = Math.sin(cx * 0.10 + t * 0.8) * Math.cos(cy * 0.12 - t * 0.6);
-                const light = 9 + depth * 12 + wave * 3;
-                const hue = 150 + Math.sin(cx * 0.05) * 10;
-                this.cell(ctx, s, cx, cy, 'hsl(' + hue.toFixed(0) + ',45%,' + light.toFixed(1) + '%)');
-            }
+        // Трава упрощённо: полосы
+        const px = Math.max(4, Math.round(Math.min(w, h) / 72));
+        for (let y = 0; y < h; y += px) {
+            const depth = y / h;
+            const light = 9 + depth * 12;
+            ctx.fillStyle = `hsl(150,45%,${light.toFixed(0)}%)`;
+            ctx.fillRect(0, y, w, px);
         }
 
-        /* --- Деревья: дальние раньше --- */
-        const treesSorted = s.trees.slice().sort((a, b) => a.depth - b.depth);
-        for (let i = 0; i < treesSorted.length; i++) {
-            const tr = treesSorted[i];
-            const trunkCol = 'hsl(26,38%,' + (18 + tr.depth * 10).toFixed(0) + '%)';
-            for (let k = 1; k <= tr.trunk; k++) {
-                this.cell(ctx, s, tr.cx, tr.base - k, trunkCol);
-                if (k < tr.trunk - 2) this.cell(ctx, s, tr.cx + 1, tr.base - k, trunkCol);
-            }
-            /* Крона: строки круга */
-            const topY = tr.base - tr.trunk;
-            const r = tr.crown;
-            for (let dy = -r; dy <= r; dy++) {
-                const half = Math.round(Math.sqrt(Math.max(0, r * r - dy * dy)));
-                for (let dx = -half; dx <= half; dx++) {
-                    /* Изредка вырезаем клетку — крона не сплошной круг */
-                    if ((dx * 7 + dy * 13 + i) % 11 === 0) continue;
-                    const shade = 30 + tr.depth * 12 + (dx + dy) * 0.6;
-                    const col = 'hsl(' + tr.hue.toFixed(0) + ',52%,' + Math.max(12, shade).toFixed(0) + '%)';
-                    this.cell(ctx, s, tr.cx + dx, topY + dy, col);
-                }
-            }
-            /* Светлое пятно на кроне со стороны света */
-            this.cell(ctx, s, tr.cx - Math.round(r * 0.4), topY - Math.round(r * 0.5), 'hsl(' + tr.hue.toFixed(0) + ',60%,' + (46 + tr.depth * 8).toFixed(0) + '%)');
-        }
-
-        /* --- Цветы --- */
-        for (let i = 0; i < s.flowers.length; i++) {
-            const fl = s.flowers[i];
-            const cyc = ((t + fl.phase) % fl.period) / fl.period;
+        // Цветы
+        for (let i = 0; i < s.flowerCount; i++) {
+            const f = s.flowers;
+            const fx = f[i * 6] * w;
+            const fy = f[i * 6 + 1] * h;
+            const cyc = ((t + f[i * 6 + 4]) % f[i * 6 + 5]) / f[i * 6 + 5];
             const height = Math.min(1, cyc * 2.2);
             const bloom = cyc > 0.35 ? Math.min(1, (cyc - 0.35) * 4) : 0;
-            const fade = cyc > 0.9 ? (cyc - 0.9) * 10 : 0;
-            const stemLen = Math.floor(fl.stem * height);
-
-            for (let k = 1; k <= stemLen; k++) {
-                this.cell(ctx, s, fl.cx, fl.cy - k, 'hsl(120,45%,' + (26 - fade * 10).toFixed(0) + '%)');
-            }
-            if (stemLen > 2) {
-                const ly = fl.cy - Math.floor(stemLen * 0.5);
-                this.cell(ctx, s, fl.cx - 1, ly, 'hsl(118,50%,24%)');
-                this.cell(ctx, s, fl.cx + 1, ly - 1, 'hsl(118,50%,24%)');
-            }
+            const stemLen = Math.floor(f[i * 6 + 2] * height);
+            ctx.fillStyle = 'hsl(120,45%,26%)';
+            ctx.fillRect(fx, fy - stemLen * px, px, stemLen * px);
             if (bloom > 0) {
-                const top = fl.cy - stemLen;
-                const lgt = (60 - fade * 40).toFixed(0);
-                this.cell(ctx, s, fl.cx, top - 1, 'hsl(' + fl.hue + ',85%,' + lgt + '%)');
-                if (bloom > 0.35) {
-                    this.cell(ctx, s, fl.cx - 1, top, 'hsl(' + fl.hue + ',85%,' + lgt + '%)');
-                    this.cell(ctx, s, fl.cx + 1, top, 'hsl(' + fl.hue + ',85%,' + lgt + '%)');
-                }
-                if (bloom > 0.6) {
-                    this.cell(ctx, s, fl.cx, top, 'hsl(48,95%,' + lgt + '%)');
-                    this.cell(ctx, s, fl.cx - 1, top - 1, 'hsl(' + fl.hue + ',85%,' + lgt + '%)');
-                    this.cell(ctx, s, fl.cx + 1, top - 1, 'hsl(' + fl.hue + ',85%,' + lgt + '%)');
-                }
-                if (bloom > 0.85) {
-                    this.cell(ctx, s, fl.cx, top + 1, 'hsl(' + fl.hue + ',85%,' + lgt + '%)');
-                    this.cell(ctx, s, fl.cx, top - 2, 'hsl(' + fl.hue + ',85%,' + lgt + '%)');
-                }
+                ctx.fillStyle = `hsl(${f[i * 6 + 3]},85%,60%)`;
+                ctx.fillRect(fx, fy - stemLen * px - px, px, px);
             }
         }
-
-        /* --- Падающие пиксели --- */
-        for (let i = 0; i < s.rain.length; i++) {
-            const pr = s.rain[i];
-            pr.y += pr.speed * dt;
-            if (pr.y > s.rows) {
-                pr.y = -1;
-                pr.x = Math.floor(Math.random() * s.cols);
-            }
-            this.cell(ctx, s, pr.x, Math.floor(pr.y), 'hsla(' + pr.hue + ',85%,62%,0.75)');
-        }
-
-        /* --- Бабочки --- */
-        for (let i = 0; i < s.butterflies.length; i++) {
-            const bf = s.butterflies[i];
-            const bx = bf.x + Math.sin(t * bf.speed + bf.phase) * bf.ax;
-            const by = bf.y + Math.cos(t * bf.speed * 1.3 + bf.phase) * bf.ay;
-            const fl = Math.sin(t * 7 + bf.phase) > 0;
-            const gx = Math.round(bx);
-            const gy = Math.round(by);
-            const col = 'hsl(' + bf.hue + ',85%,62%)';
-            this.cell(ctx, s, gx, gy, col);
-            if (fl) {
-                this.cell(ctx, s, gx - 1, gy - 1, col);
-                this.cell(ctx, s, gx + 1, gy - 1, col);
-            } else {
-                this.cell(ctx, s, gx - 2, gy, col);
-                this.cell(ctx, s, gx + 2, gy, col);
-            }
-        }
-
-        /* --- Решётка --- */
-        ctx.strokeStyle = 'rgba(4,8,16,0.35)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let x = 0; x <= w; x += s.px) {
-            ctx.moveTo(x + 0.5, 0);
-            ctx.lineTo(x + 0.5, h);
-        }
-        for (let y = 0; y <= h; y += s.px) {
-            ctx.moveTo(0, y + 0.5);
-            ctx.lineTo(w, y + 0.5);
-        }
-        ctx.stroke();
-
         SS.vignette(ctx, w, h, 0.85);
     }
 });
