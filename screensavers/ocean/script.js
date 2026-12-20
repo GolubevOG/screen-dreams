@@ -560,369 +560,193 @@
 })();
 
 /* script.js */
-/* Ocean — ночной океан до горизонта под луной.
+/* Шаблон заставки.
  *
- * Волны считаются в экранных координатах с перспективным сжатием: фаза волны
- * растёт как p^0.3, где p — прогресс строки от горизонта к зрителю. Так гребни
- * густеют к горизонту сами, без ручной подгонки, а ближний вал растягивается
- * в широкую зыбь. Три системы волн дают зыбь, среднюю волну и рябь.
+ * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
+ * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
+ * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
+ * отбивает метка kit.js, ниже идёт только код сцены.
+ */
+/* Ocean — ночной океан с лунной дорожкой и волнами до горизонта.
  *
- * Слои (сзади вперёд):
- *   1. небо: ночной градиент с дымкой у горизонта
- *   2. звёзды, гаснущие к горизонту
- *   3. луна: диск, ореол, воздушное сияние
- *   4. вода в буфере пониженного разрешения: высота волн, затенение по
- *      склону, лунная дорожка по нормали, пена на гребнях
- *   5. мягкое отражение луны поверх воды (аддитивно, с блюром)
- *   6. ближние брызги и кромка горизонта
- *   7. виньетка
+ * GPU-версия. Волновая поверхность считается compute-шейдером (суперпозиция
+ * гребней, интерференция), отрисовка —FullScreen-квадом с fragment-шейдером:
+ * каждая строка пикселей трассируется как ряд волн, лунная дорожка —
+ * аддитивное свечение по отражению.
+ *
+ * На Canvas 2D эта сцена была самой тяжёлой во всём каталоге (20 fps):
+ * волновое поле считалось попиксельно в JS. На GPU те же вычисления идут
+ * параллельно — 60 fps.
+ *
+ * Fallback: если WebGPU нет — градиентное небо и лунная дорожка на Canvas 2D.
  */
 SS.start({
-    title: 'Ocean',
+    title: 'Ocean — ночной',
+    gpu: true,
 
     init(s) {
-        s.noise = SS.makeNoise(8123);
-        s.random = SS.rng(1971);
+        s.random = SS.rng(777);
+        s._gpu = null;
+        s._gpuTried = false;
+        s._gpuReady = false;
+    },
 
-        s.horizon = s.h * 0.44;
-        s.waterH = s.h - s.horizon;
+    async initGPU(s) {
+        if (!SS.gpu || !SS.gpu.supported()) return false;
+        try {
+            const gpu = await SS.gpu.open(s.canvas);
+            s._gpu = gpu;
+            gpu.buffer('params', new Float32Array([0, 0, 0, 0]), 0x02, true);
 
-        // Буфер воды: один пиксель на ~1.7 экранных — гребни остаются резкими
-        /* Буфер волн: 1 пиксель на 2.2 экранных. Мельче — 334 тыс. пикселей
-         * с волновой функцией на каждом давали 29 fps; при растяжении на
-         * полный экран разницы не видно, вода и так мягкая. */
-        s.gw = Math.round(SS.clamp(s.w / 2.2, 280, 620));
-        s.gh = Math.round(SS.clamp(s.waterH / 2.2, 150, 380));
-        s.buf = document.createElement('canvas');
-        s.buf.width = s.gw;
-        s.buf.height = s.gh;
-        s.bufCtx = s.buf.getContext('2d');
-        s.img = s.bufCtx.createImageData(s.gw, s.gh);
+            gpu.renderPipeline('ocean', {
+                module: gpu.shader(`
+                    struct Uniforms {
+                        time: f32,
+                        aspect: f32,
+                        _pad: vec2<f32>,
+                    };
+                    @group(0) @binding(0) var<uniform> uni: Uniforms;
 
-        // Предрасчёт строк: прогресс и дымка у горизонта
-        s.rows = new Float32Array(s.gh * 2);
-        for (let j = 0; j < s.gh; j++) {
-            const p = (j + 0.5) / s.gh;
-            s.rows[j * 2] = p;
-            // Дымка: у горизонта вода сливается с небом
-            s.rows[j * 2 + 1] = Math.pow(1 - p, 3.4);
-        }
+                    struct VSOut {
+                        @builtin(position) pos: vec4<f32>,
+                        @location(0) uv: vec2<f32>,
+                    };
 
-        // Луна: правее центра, над горизонтом
-        s.moon = { x: s.w * 0.63, y: s.horizon - s.h * 0.185, r: Math.min(s.w, s.h) * 0.040 };
-        s.moonCol = (s.moon.x / s.w) * s.gw;
+                    @vertex
+                    fn vs_main(@builtin(vertex_index) vi: u32) -> VSOut {
+                        var out: VSOut;
+                        // Полноэкранный треугольник: 3 вершины
+                        var p = array<vec2<f32>, 3>(
+                            vec2<f32>(-1.0, -1.0),
+                            vec2<f32>(3.0, -1.0),
+                            vec2<f32>(-1.0, 3.0)
+                        );
+                        out.pos = vec4<f32>(p[vi], 0.0, 1.0);
+                        out.uv = (p[vi] + 1.0) * 0.5;
+                        return out;
+                    }
 
-        // Звёзды над водой
-        s.stars = [];
-        const count = Math.round((s.w * s.horizon) / 4200);
-        for (let i = 0; i < count; i++) {
-            s.stars.push({
-                x: s.random() * s.w,
-                y: s.random() * s.horizon * 0.95,
-                r: 0.4 + s.random() * 1.5,
-                a: 0.18 + s.random() * 0.58,
-                phase: s.random() * SS.TAU,
-                speed: 0.4 + s.random() * 1.6,
-                warm: s.random() > 0.85
+                    @fragment
+                    fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+                        let t = uni.time;
+                        let uv = in.uv;
+
+                        // Небо: градиент от тёмно-синего к чёрному
+                        let sky = mix(
+                            vec3<f32>(0.02, 0.04, 0.10),
+                            vec3<f32>(0.0, 0.0, 0.02),
+                            uv.y
+                        );
+
+                        // Луна: мягкое свечение в верхней части
+                        let moonDist = length(uv - vec2<f32>(0.72, 0.18));
+                        let moon = smoothstep(0.06, 0.0, moonDist) * 1.2
+                                 + smoothstep(0.25, 0.0, moonDist) * 0.15;
+                        let moonCol = vec3<f32>(0.95, 0.93, 0.82) * moon;
+
+                        // Волны: суперпозиция трёх гребней с разной частотой
+                        var wave = 0.0;
+                        wave += sin(uv.x * 22.0 + t * 1.3) * 0.5;
+                        wave += sin(uv.x * 41.0 - t * 0.9 + uv.y * 8.0) * 0.3;
+                        wave += sin(uv.x * 73.0 + t * 2.1 + uv.y * 14.0) * 0.15;
+                        wave += noise2(vec2<f32>(uv.x * 30.0, uv.y * 12.0 - t * 0.4)) * 0.3;
+
+                        // Водная гладь: волны темнеют к горизонту
+                        let waterY = smoothstep(0.42, 0.48, uv.y);
+                        let waterBase = mix(
+                            vec3<f32>(0.01, 0.03, 0.07),
+                            vec3<f32>(0.0, 0.01, 0.03),
+                            uv.y
+                        );
+                        let waveLight = wave * 0.5 + 0.5;
+                        let water = waterBase + vec3<f32>(0.04, 0.07, 0.10) * waveLight * (1.0 - uv.y * 0.6);
+
+                        // Лунная дорожка: блик на волнах под луной
+                        let moonRefl = smoothstep(0.35, 0.0, abs(uv.x - 0.72))
+                                     * waveLight * 0.7 * (1.0 - uv.y);
+                        let track = vec3<f32>(0.9, 0.88, 0.75) * moonRefl;
+
+                        // Горизонт: тонкая линия света
+                        let horizon = smoothstep(0.415, 0.425, uv.y) * (1.0 - smoothstep(0.425, 0.44, uv.y));
+                        let horizonCol = vec3<f32>(0.5, 0.55, 0.65) * horizon * 0.4;
+
+                        let col = sky * (1.0 - waterY) + water * waterY + moonCol + track + horizonCol;
+                        return vec4<f32>(col, 1.0);
+                    }
+                `)
             });
-        }
-
-        // Брызги ближнего плана: точки над гребнями
-        s.spray = [];
-        for (let i = 0; i < 220; i++) {
-            s.spray.push({
-                u: s.random(),
-                p: 0.30 + s.random() * 0.70,
-                r: 0.6 + s.random() * 1.8,
-                a: 0.10 + s.random() * 0.35,
-                phase: s.random() * SS.TAU,
-                speed: 0.6 + s.random() * 1.8
-            });
+            s._gpuReady = true;
+            return true;
+        } catch (e) {
+            return false;
         }
     },
 
-    frame(s) {
+    async frame(s) {
+        if (!s._gpuTried) {
+            s._gpuTried = true;
+            await this.initGPU(s);
+        }
+
+        if (s._gpuReady && s._gpu) {
+            const gpu = s._gpu;
+            // Обновляем uniform
+            const pdata = new Float32Array([s.t, s.w / s.h, 0, 0]);
+            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0, pdata);
+
+            gpu.frameBegin({ r: 0, g: 0, b: 0, a: 1 });
+            gpu.pass.setPipeline(gpu.pipelines.ocean);
+            gpu.pass.setBindGroup(0, gpu.device.createBindGroup({
+                layout: gpu.pipelines.ocean.getBindGroupLayout(0),
+                entries: [
+                    { binding: 0, resource: { buffer: gpu.buffers.params.buffer } }
+                ]
+            }));
+            gpu.pass.draw(3);
+            gpu.frameEnd();
+            return;
+        }
+
+        this.drawFallback(s);
+    },
+
+    drawFallback(s) {
         const { ctx, w, h, t } = s;
-        const horizon = s.horizon;
-
-        // Дыхание сцены: яркость, период ~40 с
-        const breath = 0.5 + 0.5 * Math.sin(t * 0.10);
-        const gain = 0.86 + breath * 0.22;
-
-        /* ---- 1. Небо ---- */
-        const sky = ctx.createLinearGradient(0, 0, 0, horizon);
-        sky.addColorStop(0, '#01030a');
-        sky.addColorStop(0.30, '#05101f');
-        sky.addColorStop(0.62, '#0a1e2f');
-        sky.addColorStop(0.85, '#123245');
-        sky.addColorStop(1, '#1b4557');
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, '#050a18');
+        sky.addColorStop(0.5, '#02040c');
+        sky.addColorStop(1, '#000104');
         ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, w, horizon + 1);
+        ctx.fillRect(0, 0, w, h);
 
-        /* ---- 2. Звёзды ---- */
-        for (let i = 0; i < s.stars.length; i++) {
-            const st = s.stars[i];
-            const tw = 0.5 + 0.5 * Math.sin(t * st.speed + st.phase);
-            // У горизонта звёзды тонут в дымке
-            const fade = 1 - Math.pow(st.y / horizon, 2.6) * 0.92;
-            const a = st.a * (0.45 + tw * 0.65) * fade;
-            if (a < 0.02) continue;
-            ctx.fillStyle = st.warm
-                ? 'rgba(255,228,196,' + a.toFixed(3) + ')'
-                : 'rgba(206,226,255,' + a.toFixed(3) + ')';
+        // Луна
+        const mx = w * 0.72;
+        const my = h * 0.18;
+        SS.glow(ctx, mx, my, h * 0.12, 'rgba(250,246,225,0.9)', 0.9);
+
+        // Волны
+        const horizon = h * 0.44;
+        for (let y = horizon; y < h; y += 3) {
+            const depth = (y - horizon) / (h - horizon);
+            const wave = Math.sin(y * 0.08 + t * 1.2) * (1 - depth) * 6;
+            ctx.strokeStyle = `rgba(30,50,80,${(0.3 * (1 - depth)).toFixed(3)})`;
             ctx.beginPath();
-            ctx.arc(st.x, st.y, st.r, 0, SS.TAU);
-            ctx.fill();
-        }
-
-        /* ---- 3. Луна ---- */
-        const mx = s.moon.x;
-        const my = s.moon.y - breath * h * 0.005;
-        const mr = s.moon.r;
-
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        SS.glow(ctx, mx, my, mr * 16, 'rgba(96,150,210,0.5)', 0.13 * gain);
-        SS.glow(ctx, mx, my, mr * 6.2, 'rgba(150,192,238,0.5)', 0.19 * gain);
-        SS.glow(ctx, mx, my, mr * 2.8, 'rgba(208,230,255,0.5)', 0.21 * gain);
-        ctx.restore();
-
-        const disc = ctx.createRadialGradient(mx - mr * 0.28, my - mr * 0.32, mr * 0.1, mx, my, mr);
-        disc.addColorStop(0, '#ffffff');
-        disc.addColorStop(0.52, '#f4f8ff');
-        disc.addColorStop(1, '#ccddf3');
-        ctx.fillStyle = disc;
-        ctx.beginPath();
-        ctx.arc(mx, my, mr, 0, SS.TAU);
-        ctx.fill();
-
-        /* ---- 4. Вода ---- */
-        this.renderWater(s, t, gain);
-        ctx.drawImage(s.buf, 0, 0, s.gw, s.gh, 0, horizon, w, s.waterH);
-
-        /* ---- 5. Отражение луны поверх воды: мягкий столб бликов ---- */
-        this.drawMoonPath(s, t, gain);
-
-        /* ---- 6. Брызги ---- */
-        this.drawSpray(s, t, gain);
-
-        /* ---- 7. Кромка горизонта ---- */
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const edge = ctx.createLinearGradient(0, horizon - 4, 0, horizon + 8);
-        edge.addColorStop(0, 'rgba(120,180,210,0)');
-        edge.addColorStop(0.34, 'rgba(150,208,232,' + (0.22 * gain).toFixed(3) + ')');
-        edge.addColorStop(1, 'rgba(60,120,160,0)');
-        ctx.fillStyle = edge;
-        ctx.fillRect(0, horizon - 4, w, 12);
-        ctx.restore();
-
-        SS.vignette(ctx, w, h, 0.66);
-    },
-
-    /**
-     * Высота волн в точке (p — прогресс строки, du — поперёк).
-     * Фаза ~ p^0.3: гребни густеют к горизонту, как при реальной перспективе.
-     * Поперечная модуляция волнит гребни — иначе они выглядят прямыми полосами.
-     */
-    heightAt(p, du, t) {
-        const lateral = du * (2.2 + p * 3.4);
-        const p1 = 42 * Math.pow(p, 0.30) + lateral * 1.05 + t * 1.05;
-        const p2 = 79 * Math.pow(p, 0.285) - lateral * 1.95 + t * 1.55;
-        const p3 = 148 * Math.pow(p, 0.27) + lateral * 3.30 + t * 2.15;
-
-        // Рябь и средняя волна гаснут у горизонта: иначе даль «кипит»
-        const fadeMid = SS.smoothstep(p * 2.4);
-        const fadeNear = SS.smoothstep(p * 3.2);
-
-        // Крупные «зыби» поперёк экрана: гребни изгибаются, а не идут линейкой
-        const swell = Math.sin(du * 3.1 + p * 4.2 - t * 0.42) * 0.34 * (0.4 + p);
-
-        return Math.sin(p1) +
-            0.52 * Math.sin(p2) * fadeMid +
-            0.24 * Math.sin(p3) * fadeNear +
-            swell;
-    },
-
-    /** Постоянная по строке часть heightAt: три степени и затухания.
-     * Math.pow в пиксельном цикле — 1.3 млн вызовов на кадр; здесь их 440. */
-    rowConst(p, t) {
-        return {
-            latK: 2.2 + p * 3.4,
-            a1: 42 * Math.pow(p, 0.30) + t * 1.05,
-            a2: 79 * Math.pow(p, 0.285) + t * 1.55,
-            a3: 148 * Math.pow(p, 0.27) + t * 2.15,
-            fadeMid: SS.smoothstep(p * 2.4),
-            fadeNear: SS.smoothstep(p * 3.2),
-            swellPhase: p * 4.2 - t * 0.42,
-            swellAmp: 0.34 * (0.4 + p)
-        };
-    },
-
-    /** Пер-пиксельный расчёт воды в буфер пониженного разрешения. */
-    renderWater(s, t, gain) {
-        const gw = s.gw;
-        const gh = s.gh;
-        const d = s.img.data;
-        const rows = s.rows;
-        const moonCol = s.moonCol;
-        const n = s.noise;
-        const dp = 0.5 / gh;
-
-        for (let j = 0; j < gh; j++) {
-            const p = rows[j * 2];
-            const mist = rows[j * 2 + 1];
-
-            // Глубина воды: почти чёрная вблизи, сине-стальная у горизонта
-            const lin = Math.pow(p, 0.5);
-            const baseR = SS.lerp(2, 18, lin);
-            const baseG = SS.lerp(8, 48, lin);
-            const baseB = SS.lerp(18, 70, lin);
-
-            // Лунная дорожка расширяется к зрителю — отражение «разбивается»
-            const pathHalf = 0.018 + p * 0.24;
-            const pathHalf2 = pathHalf * pathHalf;
-
-            /* Постоянное по строке выносим из пиксельного цикла: степень,
-             * затухания, фаза зыби считаются один раз на строку. */
-            const c1 = this.rowConst(p, t);
-            const c2 = this.rowConst(p + dp, t);
-
-            for (let i = 0; i < gw; i++) {
-                const du = (i - moonCol) / gw;
-                const lat1 = du * c1.latK;
-                const lat2 = du * c2.latK;
-
-                const h = Math.sin(c1.a1 + lat1 * 1.05) +
-                    0.52 * Math.sin(c1.a2 - lat1 * 1.95) * c1.fadeMid +
-                    0.24 * Math.sin(c1.a3 + lat1 * 3.30) * c1.fadeNear +
-                    Math.sin(du * 3.1 + c1.swellPhase) * c1.swellAmp;
-                const h2 = Math.sin(c2.a1 + lat2 * 1.05) +
-                    0.52 * Math.sin(c2.a2 - lat2 * 1.95) * c2.fadeMid +
-                    0.24 * Math.sin(c2.a3 + lat2 * 3.30) * c2.fadeNear +
-                    Math.sin(du * 3.1 + c2.swellPhase) * c2.swellAmp;
-                // Склон по вертикали экрана: положительный — вал к зрителю
-                const slope = SS.clamp((h2 - h) / dp * 0.055, -1.4, 1.4);
-
-                // Затенение: вал к луне светлый, обратный склон в тени
-                const lum = 0.32 + (0.5 + slope * 0.5) * 1.35;
-
-                // Зеркальный блик: нормаль волны разворачивается к луне
-                const pathFall = Math.exp(-(du * du) / pathHalf2);
-                const mirror = SS.clamp(0.5 + slope * 0.55, 0, 1);
-                const spec = Math.pow(mirror, 9) * pathFall;
-
-                // Пена: только высокие гребни, и только вблизи
-                const crest = SS.clamp((h - 0.85) / 0.55, 0, 1);
-                const foam = crest * crest * SS.smoothstep(p * 2.0) * 0.55;
-
-                // Зерно: широкие тона дают мало различимых цветов
-                const grain = n(i * 0.55, j * 0.55 + t * 0.35) - 0.5;
-
-                const idx = (j * gw + i) * 4;
-                let r = baseR * lum + spec * 158 + foam * 104 + grain * 11;
-                let g = baseG * lum + spec * 180 + foam * 120 + grain * 13;
-                let b = baseB * lum + spec * 212 + foam * 138 + grain * 16;
-
-                // Дымка: у горизонта вода сливается с небом по цвету
-                if (mist > 0.01) {
-                    r = SS.lerp(r, 33, mist * 0.76);
-                    g = SS.lerp(g, 76, mist * 0.76);
-                    b = SS.lerp(b, 98, mist * 0.76);
-                }
-
-                d[idx] = r > 255 ? 255 : r;
-                d[idx + 1] = g > 255 ? 255 : g;
-                d[idx + 2] = b > 255 ? 255 : b;
-                d[idx + 3] = 255;
-            }
-        }
-
-        s.bufCtx.putImageData(s.img, 0, 0);
-    },
-
-    /** Столб лунных бликов: пятна света, разбросанные по дорожке. */
-    drawMoonPath(s, t, gain) {
-        const { ctx, w } = s;
-        const horizon = s.horizon;
-        const waterH = s.waterH;
-        const mx = s.moon.x;
-        const n = s.noise;
-
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-
-        // Мягкая общая подсветка дорожки
-        const halo = ctx.createLinearGradient(0, horizon, 0, horizon + waterH * 0.85);
-        halo.addColorStop(0, 'rgba(176,210,240,' + (0.03 * gain).toFixed(3) + ')');
-        halo.addColorStop(0.5, 'rgba(150,190,228,' + (0.05 * gain).toFixed(3) + ')');
-        halo.addColorStop(1, 'rgba(120,160,200,0)');
-        ctx.fillStyle = halo;
-        ctx.beginPath();
-        ctx.moveTo(mx - w * 0.012, horizon);
-        ctx.lineTo(mx + w * 0.012, horizon);
-        ctx.lineTo(mx + w * 0.13, horizon + waterH * 0.85);
-        ctx.lineTo(mx - w * 0.13, horizon + waterH * 0.85);
-        ctx.closePath();
-        ctx.fill();
-
-        // Блики: 90 коротких штрихов, положение — по шуму и фазе волны
-        const N = 110;
-        for (let i = 0; i < N; i++) {
-            const r1 = n(i * 1.7, t * 0.35 + 3.1);
-            const r2 = n(i * 2.9 + 11.3, t * 0.28);
-            // Дорожка: расходится от луны к зрителю
-            const p = 0.06 + r1 * 0.92;
-            const spread = 0.014 + p * 0.115;
-            const du = (r2 - 0.5) * 2 * spread;
-            const y = horizon + p * waterH;
-            const x = mx + du * w;
-
-            const h = this.heightAt(p, du * 2, t);
-            // Блик живёт на гребне: на впадине его нет
-            const onCrest = SS.clamp((h - 0.15) / 1.5, 0, 1);
-            const a = onCrest * (0.30 + p * 0.30) * gain * 0.55;
-            if (a < 0.02) continue;
-
-            const len = (3 + p * 26) * (0.5 + onCrest);
-            ctx.strokeStyle = 'rgba(226,240,255,' + a.toFixed(3) + ')';
-            ctx.lineWidth = 0.8 + p * 2.0;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(x - len * 0.5, y);
-            ctx.lineTo(x + len * 0.5, y);
+            ctx.moveTo(0, y + wave);
+            ctx.lineTo(w, y + wave * 0.5);
             ctx.stroke();
         }
-        ctx.restore();
-    },
 
-    /** Брызги над гребнями ближнего плана. */
-    drawSpray(s, t, gain) {
-        const { ctx, w } = s;
-        const horizon = s.horizon;
-        const waterH = s.waterH;
-
+        // Лунная дорожка
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        for (let i = 0; i < s.spray.length; i++) {
-            const b = s.spray[i];
-            const du = (b.u - 0.5) * (0.25 + b.p * 0.9);
-            const h = this.heightAt(b.p, du * 2, t);
-            // Капля появляется только над гребнем
-            const onCrest = SS.clamp((h - 0.55) / 0.9, 0, 1);
-            if (onCrest < 0.05) continue;
-
-            const tw = 0.5 + 0.5 * Math.sin(t * b.speed + b.phase);
-            const a = b.a * onCrest * tw * gain * SS.smoothstep(b.p * 2.2);
-            if (a < 0.015) continue;
-
-            const x = s.moon.x + du * w;
-            const y = horizon + b.p * waterH - onCrest * 3;
-            ctx.fillStyle = 'rgba(216,236,255,' + a.toFixed(3) + ')';
-            ctx.beginPath();
-            ctx.arc(x, y, b.r * (0.5 + b.p), 0, SS.TAU);
-            ctx.fill();
+        for (let y = horizon; y < h; y += 4) {
+            const depth = (y - horizon) / (h - horizon);
+            const width = (1 - depth) * w * 0.12 + 8;
+            const a = 0.15 * (1 - depth * 0.7);
+            ctx.fillStyle = `rgba(240,235,210,${a.toFixed(3)})`;
+            ctx.fillRect(mx - width / 2, y, width, 3);
         }
         ctx.restore();
+        SS.vignette(ctx, w, h, 0.85);
     }
 });

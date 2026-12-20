@@ -28,10 +28,30 @@
 
 ## Этап 2. Миграция тяжёлых сцен (коммит на каждую)
 
-- [ ] `galaxy` — 36→60 fps: рендер звёзд и диска через instancing + аддитивный
-      fragment-шейдер. Симуляция остаётся на CPU (её нагрузка мала), на GPU уходит
-      отрисовка тысяч объектов и градиентного свечения.
-- [ ] По итогам фонового прогона fps.mjs — остальные сцены ниже 40 fps.
+Итог полного прогона fps.mjs (226 сцен, ниже 40 fps — 4):
+
+| Сцена | FPS | Кадр, мс | Топ операций |
+|---|---|---|---|
+| ocean | 20 | 26.3 | putImageData — попиксельная генерация волн на CPU |
+| voronoi | 22 | 21.1 | putImageData — вычисление клеток на CPU |
+| pixelgarden | 25 | 19.5 | fillRect 736мс — рост растений полосами |
+| galaxy | 38 | 12.6 | fill 289мс, createRadialGradient 39мс, putImageData 30мс |
+| lava | 41 | 12.2 | putImageData — метаболы на CPU |
+| blackhole | 42 | 11.4 | fill 430мс |
+| forest | 42 | 11.6 | fill 168мс |
+| deepfield | 46 | 8.3 | drawImage 752мс |
+| pulsar | 50 | 8.9 | fill 662мс |
+| eclipse | 50 | 6.8 | fill 437мс |
+
+План миграции (по возрастанию FPS, все — putImageData/fill-проблемы, то есть
+кандидаты на compute shader):
+
+- [ ] `ocean` — 20 fps: генерация волн через compute shader, отрисовка инстансами
+- [ ] `voronoi` — 22 fps: клеточный шум в compute shader
+- [ ] `pixelgarden` — 25 fps: рост растений в compute + instancing
+- [ ] `galaxy` — 38 fps: звёздная пыль и ядро на GPU (см. этапы 1-3)
+- [ ] `lava` — 41 fps: метаболы на compute shader
+- [ ] `blackhole` — 42 fps: диск и линзирование в fragment shader
 
 ## Этап 3. Тридцать новых GPU-сцен (коммит на каждую)
 
