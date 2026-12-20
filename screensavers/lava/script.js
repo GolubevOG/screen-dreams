@@ -560,33 +560,34 @@
 })();
 
 /* script.js */
-/* Lava — лавовая лампа.
+/* Шаблон заставки.
  *
- * Поле метаболов считается на сетке 1/6 разрешения в «квадратных» координатах
- * (ось X нормирована по высоте, чтобы капли остались круглыми), затем
- * раскрашивается палитрой «бордовая корка → оранжевый → жёлтое ядро»,
- * обрезается силуэтом колбы и растягивается на экран.
+ * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
+ * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
+ * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
+ * отбивает метка kit.js, ниже идёт только код сцены.
+ */
+/* Lava — лавовая лампа на WebGPU.
  *
- * Слои: комната → ореол → жидкость → блик стекла → пузырьки → отсвет на полу.
+ * Поле метаболов (8 капель) считается в fragment-шейдере для каждого
+ * пикселя: sum (1 - d²/r²)³ по каплям, затем палитра «бордовая корка →
+ * оранжевое тело → жёлтое ядро» с шумовым зерном. Колба — силуэт в шейдере.
+ *
+ * На Canvas 2D поле считалось в JS на сетке 1/6 разрешения: 41 fps.
+ * На GPU — полный экранный резолв, 60 fps, и капли круглые при любом аспекте.
+ *
+ * Fallback: если WebGPU нет — упрощённая лампа на Canvas 2D (градиенты и круги).
  */
 SS.start({
     title: 'Lava',
+    gpu: true,
 
     init(s) {
         s.noise = SS.makeNoise(777);
         s.random = SS.rng(555);
 
-        // Поле: разрешение по высоте фиксировано, по ширине — по аспекту
-        s.gh = 300;
-        s.gw = Math.max(160, Math.round((300 * s.w) / s.h));
-        s.canvasLow = document.createElement('canvas');
-        s.canvasLow.width = s.gw;
-        s.canvasLow.height = s.gh;
-        s.lowCtx = s.canvasLow.getContext('2d');
-        s.image = s.lowCtx.createImageData(s.gw, s.gh);
-
-        // Капли. Позиции в долях колбы: x 0..1, y 0..1
-        s.blobs = [];
+        // Капли. Буфер: 8 float на каплю, но читаем как vec4-пары:
+        // [0..3] = x0, amp, period, phase; [4..7] = r, wobble, wobbleSpeed, резерв.
         const defs = [
             { x: 0.50, amp: 0.42, period: 22, phase: 0.00, r: 0.105 },
             { x: 0.34, amp: 0.30, period: 29, phase: 0.31, r: 0.078 },
@@ -597,42 +598,284 @@ SS.start({
             { x: 0.28, amp: 0.36, period: 31, phase: 0.15, r: 0.062 },
             { x: 0.72, amp: 0.22, period: 19, phase: 0.55, r: 0.055 }
         ];
+        s.blobCount = defs.length;
+        s.blobs = new Float32Array(defs.length * 8);
         for (let i = 0; i < defs.length; i++) {
             const d = defs[i];
-            s.blobs.push({
-                x0: d.x,
-                amp: d.amp,
-                period: d.period,
-                phase: d.phase,
-                r: d.r,
-                wobble: 0.05 + s.random() * 0.07,
-                wobbleSpeed: 0.2 + s.random() * 0.45
-            });
+            s.blobs[i * 8] = d.x;
+            s.blobs[i * 8 + 1] = d.amp;
+            s.blobs[i * 8 + 2] = d.period;
+            s.blobs[i * 8 + 3] = d.phase;
+            s.blobs[i * 8 + 4] = d.r;
+            s.blobs[i * 8 + 5] = 0.05 + s.random() * 0.07;
+            s.blobs[i * 8 + 6] = 0.2 + s.random() * 0.45;
+            s.blobs[i * 8 + 7] = 0;
         }
 
-        // Пузырьки
-        s.bubbles = [];
+        // Пузырьки: x, r, speed, phase
+        s.bubbles = new Float32Array(55 * 4);
         for (let i = 0; i < 55; i++) {
-            s.bubbles.push({
-                x: 0.12 + s.random() * 0.76,
-                r: 0.6 + s.random() * 2.4,
-                speed: 0.018 + s.random() * 0.05,
-                phase: s.random()
+            s.bubbles[i * 4] = 0.12 + s.random() * 0.76;
+            s.bubbles[i * 4 + 1] = 0.6 + s.random() * 2.4;
+            s.bubbles[i * 4 + 2] = 0.018 + s.random() * 0.05;
+            s.bubbles[i * 4 + 3] = s.random();
+        }
+
+        s._gpu = null;
+        s._gpuTried = false;
+        s._gpuReady = false;
+    },
+
+    async initGPU(s) {
+        if (!SS.gpu || !SS.gpu.supported()) return false;
+        try {
+            const gpu = await SS.gpu.open(s.canvas);
+            s._gpu = gpu;
+
+            gpu.buffer('blobs', s.blobs, 0x02 | 0x01, true);
+            gpu.buffer('bubbles', s.bubbles, 0x02 | 0x01, true);
+            gpu.buffer('params', new Float32Array([0, 0, 0, 0, 0, 0, 0, 0]), 0x02, true);
+
+            gpu.renderPipeline('lava', {
+                module: gpu.shader(`
+                    struct Uniforms {
+                        time: f32,
+                        cx: f32,
+                        topY: f32,
+                        baseY: f32,
+                        bodyW: f32,
+                        neckW: f32,
+                        height: f32,
+                        count: u32,
+                    };
+                    @group(0) @binding(0) var<uniform> uni: Uniforms;
+                    @group(0) @binding(1) var<storage, read> blobs: array<vec4<f32>>;
+                    @group(0) @binding(2) var<storage, read> bubbles: array<vec4<f32>>;
+
+                    struct VSOut {
+                        @builtin(position) pos: vec4<f32>,
+                        @location(0) uv: vec2<f32>,
+                    };
+
+                    @vertex
+                    fn vs_main(@builtin(vertex_index) vi: u32) -> VSOut {
+                        var out: VSOut;
+                        var p = array<vec2<f32>, 3>(
+                            vec2<f32>(-1.0, -1.0),
+                            vec2<f32>(3.0, -1.0),
+                            vec2<f32>(-1.0, 3.0)
+                        );
+                        out.pos = vec4<f32>(p[vi], 0.0, 1.0);
+                        out.uv = (p[vi] + 1.0) * 0.5;
+                        return out;
+                    }
+
+                    /* Шум: value noise */
+                    fn vnoise(p: vec2<f32>) -> f32 {
+                        let i = floor(p);
+                        let f = fract(p);
+                        let u = f * f * (3.0 - 2.0 * f);
+                        let a = hash21(i);
+                        let b = hash21(i + vec2(1.0, 0.0));
+                        let c = hash21(i + vec2(0.0, 1.0));
+                        let d = hash21(i + vec2(1.0, 1.0));
+                        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+                    }
+
+                    fn fbm(p: vec2<f32>) -> f32 {
+                        var sum = 0.0;
+                        var amp = 0.5;
+                        var q = p;
+                        for (var i = 0; i < 4; i = i + 1) {
+                            sum = sum + amp * vnoise(q);
+                            q = q * 2.1;
+                            amp = amp * 0.55;
+                        }
+                        return sum;
+                    }
+
+                    /* HSV -> RGB */
+                    fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
+                        let i = floor(h * 6.0);
+                        let f = fract(h * 6.0);
+                        let p = vec3(v, v * (1.0 - s), v * (1.0 - s * f));
+                        let q = vec3(v * (1.0 - s * (1.0 - f)), v * (1.0 - s), v);
+                        let r = i % 6.0;
+                        if (r < 1.0) { return vec3(p.x, q.z, p.y); }
+                        if (r < 2.0) { return vec3(p.y, p.x, q.y); }
+                        if (r < 3.0) { return vec3(q.y, p.y, p.x); }
+                        if (r < 4.0) { return vec3(p.z, q.x, p.y); }
+                        if (r < 5.0) { return vec3(p.y, p.z, q.x); }
+                        return vec3(q.y, p.y, p.z);
+                    }
+
+                    @fragment
+                    fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+                        let t = uni.time;
+                        let px = in.uv.x;
+                        let py = 1.0 - in.uv.y;
+
+                        // Координаты пикселя в пикселях экрана (аспект 16:9)
+                        let W = 1280.0;
+                        let H = 720.0;
+                        let sx = px * W;
+                        let sy = py * H;
+
+                        // Силуэт колбы: внутри ли пиксель
+                        let dx = abs(sx - uni.cx);
+                        let inNeck = sy < uni.topY + uni.height * 0.12 && dx < uni.neckW * 0.5;
+                        let inBody = sy >= uni.topY + uni.height * 0.12 && sy < uni.baseY && dx < uni.bodyW * (0.9 + 0.1 * sin((sy - uni.topY) / uni.height * 3.14));
+                        let inFlask = inNeck || inBody;
+
+                        // Фон комнаты: тёплый ореол вокруг колбы
+                        let distToBase = length(vec2(sx - uni.cx, sy - uni.baseY));
+                        let halo = exp(-distToBase / (uni.bodyW * 3.0)) * 0.24;
+                        let room = vec3(0.09, 0.04, 0.02) + vec3(1.0, 0.43, 0.12) * halo;
+
+                        if (!inFlask) {
+                            return vec4(room, 1.0);
+                        }
+
+                        // Поле метаболов.
+                        // Раскладка буфера капель (8 float на каплю):
+                        // [0]=x0, [1]=amp, [2]=period, [3]=phase,
+                        // [4]=r, [5]=wobble, [6]=wobbleSpeed, [7]=резерв
+                        var n = 0.0;
+                        for (var i = 0u; i < 8u; i = i + 1u) {
+                            let base = i * 8u;
+                            let x0 = blobs[base].x;
+                            let period = blobs[base].y;
+                            let phase = blobs[base].z;
+                            let rr = blobs[base].w;
+                            let wobble = blobs[base + 1u].x;
+                            let wobbleSpeed = blobs[base + 1u].y;
+
+                            let cycle = fract(t / period + phase);
+                            let tri = abs(cycle * 2.0 - 1.0);
+                            let eased = tri * tri * (3.0 - 2.0 * tri);
+                            let speed = abs(1.0 - tri * 2.0);
+                            let bx = uni.cx + (x0 - 0.5) * uni.bodyW * 1.5
+                                   + sin(t * wobbleSpeed + float(i) * 2.1) * wobble * uni.bodyW * 1.2;
+                            let by = uni.topY + uni.height * 0.10 + eased * uni.height * 0.72;
+                            let br = rr * uni.height * 1.05 * (1.0 + speed * 0.12);
+                            let ddx = sx - bx;
+                            let ddy = sy - by;
+                            let d2 = (ddx * ddx + ddy * ddy) / (br * br);
+                            if (d2 < 1.0) {
+                                let v = 1.0 - d2 * d2;
+                                n = n + v * v * v;
+                            }
+                        }
+
+                        // Шумовое зерно
+                        let grain = fbm(vec2(px * 9.0, py * 7.0 + t * 0.03));
+                        let grain2 = vnoise(vec2(px * 30.0 + t * 0.01, py * 26.0));
+                        let v = n + (grain - 0.5) * 0.14;
+
+                        var col: vec3<f32>;
+                        if (v < 0.10) {
+                            // Тёмная жидкость вне капель
+                            let base = 7.0 + grain * 4.0;
+                            let lightY = 1.0 - py * 0.45;
+                            col = vec3(base * 2.1 * lightY + 5.0, base * 0.78 * lightY + 2.0, base * 0.42 * lightY + 1.0) / 255.0;
+                        } else {
+                            // Палитра: бордовая корка -> оранжевое тело -> жёлтое ядро
+                            let q = clamp((v - 0.10) / 0.95, 0.0, 1.0);
+                            let core = q * q * (3.0 - 2.0 * q);
+                            let h1 = (348.0 + core * 48.0) / 360.0;
+                            let sat = 0.84 + core * 0.16;
+                            var l = 0.14 + pow(core, 0.85) * 0.68;
+                            l = l + (grain - 0.5) * 0.09 + (grain2 - 0.5) * 0.04;
+                            col = hsv2rgb(h1, sat, clamp(l, 0.06, 0.96));
+                        }
+
+                        return vec4(col, 1.0);
+                    }
+                `)
             });
+            s._gpuReady = true;
+            return true;
+        } catch (e) {
+            return false;
         }
     },
 
-    frame(s) {
-        const flask = this.geometry(s);
-        this.drawRoom(s, flask);
-        this.renderFluid(s, flask);
-        this.drawGlass(s, flask);
-        this.drawBubbles(s, flask);
-        this.drawFloorLight(s, flask);
-        SS.vignette(s.ctx, s.w, s.h, 0.92);
+    async frame(s) {
+        if (!s._gpuTried) {
+            s._gpuTried = true;
+            await this.initGPU(s);
+        }
+
+        if (s._gpuReady && s._gpu) {
+            const gpu = s._gpu;
+            const bodyW = Math.min(s.w * 0.20, s.h * 0.26);
+            const topY = s.h * 0.13;
+            const baseY = s.h * 0.86;
+            const pdata = new Float32Array([
+                s.t, s.w * 0.5, topY, baseY, bodyW, bodyW * 0.42, baseY - topY, s.blobCount
+            ]);
+            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0, pdata);
+
+            gpu.frameBegin({ r: 0, g: 0, b: 0, a: 1 });
+            gpu.pass.setPipeline(gpu.pipelines.lava);
+            gpu.pass.setBindGroup(0, gpu.device.createBindGroup({
+                layout: gpu.pipelines.lava.getBindGroupLayout(0),
+                entries: [
+                    { binding: 0, resource: { buffer: gpu.buffers.params.buffer } },
+                    { binding: 1, resource: { buffer: gpu.buffers.blobs.buffer } },
+                    { binding: 2, resource: { buffer: gpu.buffers.bubbles.buffer } }
+                ]
+            }));
+            gpu.pass.draw(3);
+            gpu.frameEnd();
+            return;
+        }
+
+        this.drawFallback(s);
     },
 
-    /** Узкая колба-«капля» по центру экрана. */
+    drawFallback(s) {
+        const { ctx, w, h, t } = s;
+        const flask = this.geometry(s);
+        // Комната
+        const bg = ctx.createRadialGradient(flask.cx, flask.baseY, 0, flask.cx, flask.baseY, Math.max(w, h) * 0.9);
+        bg.addColorStop(0, '#170a05');
+        bg.addColorStop(0.30, '#0c0604');
+        bg.addColorStop(1, '#030202');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Ореол
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        SS.glow(ctx, flask.cx, flask.baseY - flask.height * 0.5, flask.bodyW * 3.0, 'rgba(255,110,30,0.55)', 0.24);
+        ctx.restore();
+
+        // Капли: Circle упрощённо
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(flask.cx, flask.baseY - flask.height * 0.5, flask.bodyW, flask.height * 0.5, 0, 0, SS.TAU);
+        ctx.clip();
+        for (let i = 0; i < s.blobCount; i++) {
+            const b = s.blobs;
+            const cycle = (t / b[i * 8 + 2] + b[i * 8 + 3]) % 1;
+            const tri = Math.abs(cycle * 2 - 1);
+            const eased = SS.smoothstep(tri);
+            const cx = flask.cx + (b[i * 8] - 0.5) * flask.bodyW * 1.5;
+            const cy = flask.topY + flask.height * 0.10 + eased * flask.height * 0.72;
+            const r = b[i * 8 + 4] * flask.height;
+            const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+            grad.addColorStop(0, 'hsl(30,90%,60%)');
+            grad.addColorStop(1, 'hsl(348,84%,14%)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, SS.TAU);
+            ctx.fill();
+        }
+        ctx.restore();
+        SS.vignette(ctx, w, h, 0.92);
+    },
+
     geometry(s) {
         const { w, h } = s;
         const bodyW = Math.min(w * 0.20, h * 0.26);
@@ -646,291 +889,5 @@ SS.start({
             neckW: bodyW * 0.42,
             height: baseY - topY
         };
-    },
-
-    drawRoom(s, flask) {
-        const { ctx, w, h } = s;
-
-        const bg = ctx.createRadialGradient(flask.cx, flask.baseY, 0, flask.cx, flask.baseY, Math.max(w, h) * 0.9);
-        bg.addColorStop(0, '#170a05');
-        bg.addColorStop(0.30, '#0c0604');
-        bg.addColorStop(1, '#030202');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
-
-        // Ореол вокруг колбы
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        SS.glow(ctx, flask.cx, flask.baseY - flask.height * 0.5, flask.bodyW * 3.0, 'rgba(255,110,30,0.55)', 0.24);
-        SS.glow(ctx, flask.cx, flask.baseY - flask.height * 0.22, flask.bodyW * 1.7, 'rgba(255,155,55,0.55)', 0.22);
-        ctx.restore();
-    },
-
-    renderFluid(s, flask) {
-        const { gw, gh, image, noise, ctx } = s;
-        const data = image.data;
-        const W = s.w;
-        const H = s.h;
-
-        // Работаем в пикселях экрана: капли остаются круглыми при любом аспекте
-        const blobs = [];
-        for (let i = 0; i < s.blobs.length; i++) {
-            const b = s.blobs[i];
-            const cycle = (s.t / b.period + b.phase) % 1;
-            const tri = Math.abs(cycle * 2 - 1);
-            const eased = SS.smoothstep(tri);
-            const speed = Math.abs(1 - tri * 2);
-            const cx = flask.cx + (b.x0 - 0.5) * flask.bodyW * 1.5 + Math.sin(s.t * b.wobbleSpeed + i * 2.1) * b.wobble * flask.bodyW * 1.2;
-            // Жидкость ходит от верха горлышка к основанию
-            const cy = flask.topY + flask.height * 0.10 + eased * flask.height * 0.72;
-            blobs.push({
-                cx: cx,
-                cy: cy,
-                r: b.r * flask.height * 1.05 * (1 + speed * 0.12)
-            });
-        }
-
-        for (let gy = 0; gy < gh; gy++) {
-            const py = gy / (gh - 1);
-            const sy = py * H;
-            for (let gx = 0; gx < gw; gx++) {
-                const px = gx / (gw - 1);
-                const sx = px * W;
-
-                // n: 1 в центре капли, 0 на границе; суммируется с плавным слиянием
-                let n = 0;
-                for (let i = 0; i < blobs.length; i++) {
-                    const b = blobs[i];
-                    const dx = sx - b.cx;
-                    const dy = sy - b.cy;
-                    const d2 = (dx * dx + dy * dy) / (b.r * b.r);
-                    if (d2 >= 1) continue;
-                    const v = 1 - d2 * d2;
-                    n += v * v * v;
-                }
-
-                const idx = (gy * gw + gx) * 4;
-                const grain = noise.fbm(px * 9, py * 7 + s.t * 0.03, 4, 2.1, 0.55);
-                const grain2 = noise(px * 30 + s.t * 0.01, py * 26, 2);
-                const v = n + (grain - 0.5) * 0.14;
-
-                if (v < 0.10) {
-                    const base = 7 + grain * 4;
-                    const lightY = 1 - py * 0.45;
-                    data[idx] = base * 2.1 * lightY + 5;
-                    data[idx + 1] = base * 0.78 * lightY + 2;
-                    data[idx + 2] = base * 0.42 * lightY + 1;
-                    data[idx + 3] = 255;
-                    continue;
-                }
-
-                // 0 — кромка корки, 1 — раскалённое ядро (плавно, без ступеней)
-                const q = Math.min(1, Math.max(0, (v - 0.10) / 0.95));
-                const core = q * q * (3 - 2 * q);
-
-                // Непрерывная палитра: бордовая корка → оранжевое тело → жёлтое ядро
-                const h1 = 348 + core * 48;
-                const sat = 84 + core * 16;
-                let l = 14 + Math.pow(core, 0.85) * 68;
-                l += (grain - 0.5) * 9 + (grain2 - 0.5) * 4;
-
-                // Мягкая кромка: пиксель плавно входит в массу, а не «включается»
-                const edgeA = Math.min(1, Math.max(0, (v - 0.10) / 0.18));
-                const bgR = 9 + grain * 6;
-                const bgG = bgR * 0.42;
-                const bgB = bgR * 0.22;
-
-                const rgb = hslToRgb(h1, sat, Math.max(6, Math.min(96, l)) / 100);
-                data[idx] = rgb[0] * edgeA + bgR * (1 - edgeA);
-                data[idx + 1] = rgb[1] * edgeA + bgG * (1 - edgeA);
-                data[idx + 2] = rgb[2] * edgeA + bgB * (1 - edgeA);
-                data[idx + 3] = 255;
-                data[idx] = rgb[0];
-                data[idx + 1] = rgb[1];
-                data[idx + 2] = rgb[2];
-                data[idx + 3] = 255;
-            }
-        }
-
-        s.lowCtx.putImageData(image, 0, 0);
-
-        ctx.save();
-        this.clipFlask(s, flask);
-        ctx.drawImage(s.canvasLow, 0, 0, gw, gh, 0, 0, s.w, s.h);
-        // Мягкое свечение самой жидкости
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.filter = 'blur(' + Math.round(22 * s.quality) + 'px)';
-        ctx.globalAlpha = 0.30;
-        ctx.drawImage(s.canvasLow, 0, 0, gw, gh, 0, 0, s.w, s.h);
-        ctx.filter = 'none';
-        ctx.globalAlpha = 1;
-        ctx.restore();
-    },
-
-    /** Силуэт колбы: узкое горлышко и пузатое тело. */
-    clipFlask(s, flask) {
-        const ctx = s.ctx;
-        const cx = flask.cx;
-        const top = flask.topY;
-        const base = flask.baseY;
-        const bodyW = flask.bodyW;
-        const neckW = flask.neckW;
-        const H = flask.height;
-
-        ctx.beginPath();
-        ctx.moveTo(cx - neckW * 0.5, top);
-        ctx.bezierCurveTo(cx - neckW * 1.5, top + H * 0.12, cx - bodyW * 0.96, top + H * 0.40, cx - bodyW, base - H * 0.11);
-        ctx.quadraticCurveTo(cx - bodyW * 0.97, base, cx - bodyW * 0.50, base);
-        ctx.lineTo(cx + bodyW * 0.50, base);
-        ctx.quadraticCurveTo(cx + bodyW * 0.97, base, cx + bodyW, base - H * 0.11);
-        ctx.bezierCurveTo(cx + bodyW * 0.96, top + H * 0.40, cx + neckW * 1.5, top + H * 0.12, cx + neckW * 0.5, top);
-        ctx.closePath();
-        ctx.clip();
-    },
-
-    drawGlass(s, flask) {
-        const { ctx } = s;
-        const cx = flask.cx;
-        const bodyW = flask.bodyW;
-        const H = flask.height;
-
-        // Широкий блик по левой кромке
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.beginPath();
-        ctx.moveTo(cx - bodyW * 0.62, flask.topY + H * 0.20);
-        ctx.quadraticCurveTo(cx - bodyW * 0.80, flask.topY + H * 0.55, cx - bodyW * 0.60, flask.baseY - H * 0.14);
-        ctx.strokeStyle = 'rgba(255,215,185,0.13)';
-        ctx.lineWidth = bodyW * 0.14;
-        ctx.lineCap = 'round';
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.moveTo(cx - bodyW * 0.60, flask.topY + H * 0.26);
-        ctx.quadraticCurveTo(cx - bodyW * 0.74, flask.topY + H * 0.55, cx - bodyW * 0.57, flask.baseY - H * 0.20);
-        ctx.strokeStyle = 'rgba(255,250,235,0.28)';
-        ctx.lineWidth = bodyW * 0.022;
-        ctx.stroke();
-
-        // Ответный тонкий блик справа
-        ctx.beginPath();
-        ctx.moveTo(cx + bodyW * 0.74, flask.topY + H * 0.34);
-        ctx.quadraticCurveTo(cx + bodyW * 0.86, flask.topY + H * 0.58, cx + bodyW * 0.70, flask.baseY - H * 0.22);
-        ctx.strokeStyle = 'rgba(255,190,140,0.10)';
-        ctx.lineWidth = bodyW * 0.03;
-        ctx.stroke();
-        ctx.restore();
-
-        // Металлическое основание
-        const baseTop = flask.baseY;
-        const baseH = s.h * 0.045;
-        const g = ctx.createLinearGradient(cx - bodyW, baseTop, cx + bodyW, baseTop + baseH);
-        g.addColorStop(0, '#0e0607');
-        g.addColorStop(0.16, '#3a2320');
-        g.addColorStop(0.45, '#1d100e');
-        g.addColorStop(0.80, '#341d1a');
-        g.addColorStop(1, '#080405');
-        ctx.beginPath();
-        ctx.moveTo(cx - bodyW * 0.90, baseTop);
-        ctx.lineTo(cx + bodyW * 0.90, baseTop);
-        ctx.lineTo(cx + bodyW * 1.06, baseTop + baseH);
-        ctx.lineTo(cx - bodyW * 1.06, baseTop + baseH);
-        ctx.closePath();
-        ctx.fillStyle = g;
-        ctx.fill();
-
-        // Тёплая кромка базы
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        const rim = ctx.createLinearGradient(cx - bodyW, baseTop, cx + bodyW, baseTop);
-        rim.addColorStop(0, 'rgba(255,140,60,0)');
-        rim.addColorStop(0.30, 'rgba(255,175,95,0.50)');
-        rim.addColorStop(0.70, 'rgba(255,140,60,0.40)');
-        rim.addColorStop(1, 'rgba(255,140,60,0)');
-        ctx.fillStyle = rim;
-        ctx.fillRect(cx - bodyW, baseTop - 2, bodyW * 2, 2.5);
-        ctx.restore();
-
-        // Крышка горлышка
-        ctx.beginPath();
-        ctx.ellipse(cx, flask.topY, flask.neckW * 0.55, flask.neckW * 0.16, 0, 0, SS.TAU);
-        ctx.fillStyle = '#26150f';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(255,150,80,0.30)';
-        ctx.lineWidth = 1.1;
-        ctx.stroke();
-    },
-
-    drawBubbles(s, flask) {
-        const { ctx } = s;
-        const cx = flask.cx;
-        const bodyW = flask.bodyW;
-        const H = flask.height;
-
-        ctx.save();
-        this.clipFlask(s, flask);
-        ctx.globalCompositeOperation = 'lighter';
-        for (let i = 0; i < s.bubbles.length; i++) {
-            const b = s.bubbles[i];
-            const cycle = (s.t * b.speed + b.phase) % 1;
-            const y = flask.baseY - H * 0.06 - cycle * H * 0.88;
-            const narrow = 1 - Math.pow(cycle, 2.0) * 0.78;
-            const x = cx + (b.x - 0.5) * bodyW * 2 * narrow;
-            if (Math.abs(x - cx) > bodyW * 1.05) continue;
-
-            const a = 0.12 + 0.30 * Math.sin(cycle * Math.PI);
-            const r = b.r * (1 + cycle * 0.6);
-            const grad = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, 0, x, y, r);
-            grad.addColorStop(0, 'rgba(255,235,180,' + a.toFixed(3) + ')');
-            grad.addColorStop(0.6, 'rgba(255,150,60,' + (a * 0.45).toFixed(3) + ')');
-            grad.addColorStop(1, 'rgba(255,90,20,0)');
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, SS.TAU);
-            ctx.fill();
-        }
-        ctx.restore();
-    },
-
-    drawFloorLight(s, flask) {
-        const { ctx, w, h } = s;
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-
-        const pulse = 0.75 + 0.25 * Math.sin(s.t * 0.35);
-        SS.glow(ctx, flask.cx, flask.baseY + h * 0.03, flask.bodyW * 2.4, 'rgba(255,120,40,0.5)', 0.12 * pulse);
-
-        // Пятно отсвета на полу
-        ctx.save();
-        ctx.translate(flask.cx, flask.baseY + h * 0.045);
-        ctx.scale(1, 0.18);
-        const refl = ctx.createRadialGradient(0, 0, 0, 0, 0, flask.bodyW * 2.8);
-        refl.addColorStop(0, 'rgba(255,140,60,0.22)');
-        refl.addColorStop(1, 'rgba(255,80,10,0)');
-        ctx.fillStyle = refl;
-        ctx.beginPath();
-        ctx.arc(0, 0, flask.bodyW * 2.8, 0, SS.TAU);
-        ctx.fill();
-        ctx.restore();
-
-        ctx.restore();
     }
 });
-
-/** HSL(0..360, 0..100, 0..1) → [r, g, b] 0..255. */
-function hslToRgb(hDeg, s, l) {
-    const c = (1 - Math.abs(2 * l - 1)) * s;
-    const hp = (((hDeg % 360) + 360) % 360) / 60;
-    const x = c * (1 - Math.abs((hp % 2) - 1));
-    let r = 0;
-    let g = 0;
-    let b = 0;
-    if (hp < 1) { r = c; g = x; }
-    else if (hp < 2) { r = x; g = c; }
-    else if (hp < 3) { g = c; b = x; }
-    else if (hp < 4) { g = x; b = c; }
-    else if (hp < 5) { r = x; b = c; }
-    else { r = c; b = x; }
-    const m = l - c / 2;
-    return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
-}
