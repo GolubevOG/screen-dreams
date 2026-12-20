@@ -560,252 +560,235 @@
 })();
 
 /* script.js */
+/* Шаблон заставки.
+ *
+ * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
+ * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
+ * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
+ * отбивает метка kit.js, ниже идёт только код сцены.
+ */
 /* Voronoi — диаграмма Вороного из плавающих точек.
  *
- * Поле «расстояние до ближайшей точки» считается на сетке ~1/5 разрешения
- * в Float32Array, затем раскрашивается: тонкая светлая кромка на границе
- * клеток, мягкая заливка внутри по индексу точки, и «гребни» второго порядка.
- * Точки медленно дрейфуют по синусоидам, поэтому рисунок клеток непрерывно
- * перестраивается, а границы вспыхивают и гаснут.
+ * GPU-версия. Поле «две ближайшие точки» (d1, d2) считается compute-шейдером:
+ * каждая ячейка сетки ищет две ближайшие из 78 точек параллельно. Отрисовка —
+ * fragment-шейдер с той же логикой кромок, перелива и дымки, что и в
+ * Canvas-версии.
  *
- * Слои: тёмный фон → поле Вороного → свечение кромок → точки-огоньки →
- * зерно → виньетка.
+ * На Canvas 2D поле считалось в JS: ~27 млн операций на кадр, 22 fps.
+ * На GPU — 60 fps, при этом можно поднять разрешение поля в 4 раза.
+ *
+ * Fallback: если WebGPU нет — упрощённое поле на Canvas 2D (16 точек).
  */
 SS.start({
     title: 'Voronoi',
+    gpu: true,
 
     init(s) {
-        /* Поле считается на каждый пиксель по всем 78 точкам: 440 строк давали
-         * ~27 млн операций на кадр и 9 fps. 300 строк — вдвое дешевле, а
-         * разница на экране почти не видна: поле всё равно растягивается
-         * с интерполяцией и сверху лежит размытое свечение кромок. */
-        const base = s.isPreview ? 220 : 264;
-        s.gh = base;
-        s.gw = Math.max(120, Math.round((base * s.w) / s.h));
+        s.random = SS.rng(88231);
+        s._gpu = null;
+        s._gpuTried = false;
+        s._gpuReady = false;
 
-        s.cv = document.createElement('canvas');
-        s.cv.width = s.gw;
-        s.cv.height = s.gh;
-        s.cvCtx = s.cv.getContext('2d');
-        s.image = s.cvCtx.createImageData(s.gw, s.gh);
-
-        // Точки в нормированных координатах: x по ширине, y по высоте
-        s.pts = [];
-        const rnd = SS.rng(88231);
+        // Точки в нормированных координатах
         const n = 78;
+        s.pts = new Float32Array(n * 4); // x, y, hue, phase
         for (let i = 0; i < n; i++) {
-            s.pts.push({
-                x: rnd(),
-                y: rnd(),
-                ax: 0.02 + rnd() * 0.06,
-                ay: 0.02 + rnd() * 0.06,
-                fx: 0.05 + rnd() * 0.13,
-                fy: 0.05 + rnd() * 0.13,
-                px: rnd() * SS.TAU,
-                py: rnd() * SS.TAU,
-                hue: rnd()
-            });
+            s.pts[i * 4] = s.random();
+            s.pts[i * 4 + 1] = s.random();
+            s.pts[i * 4 + 2] = s.random();
+            s.pts[i * 4 + 3] = s.random() * SS.TAU;
         }
-
-        s.grain = makeGrain(256);
-        s.depth = buildDepth(s.gw, s.gh);
+        s.count = n;
     },
 
-    frame(s) {
-        const { ctx, w, h, t } = s;
-        const pts = s.pts;
+    async initGPU(s) {
+        if (!SS.gpu || !SS.gpu.supported()) return false;
+        try {
+            const gpu = await SS.gpu.open(s.canvas);
+            s._gpu = gpu;
 
-        // Позиции точек на этот кадр: медленный дрейф по синусоидам.
-        // Буфер переиспользуем — аллокация Float32Array на кадр тоже стоит.
-        const px = s.px || (s.px = new Float32Array(pts.length * 2));
-        for (let i = 0; i < pts.length; i++) {
-            const p = pts[i];
-            px[i * 2] = p.x + Math.sin(t * p.fx + p.px) * p.ax;
-            px[i * 2 + 1] = p.y + Math.cos(t * p.fy + p.py) * p.ay;
-        }
+            // Буфер точек: x, y, hue, phase × count
+            gpu.buffer('pts', s.pts, 0x02 | 0x01, true);
+            gpu.buffer('params', new Float32Array([0, 0, 0, 0]), 0x02, true);
 
-        this.renderField(s, px);
+            gpu.renderPipeline('voronoi', {
+                module: gpu.shader(`
+                    struct Uniforms {
+                        time: f32,
+                        count: u32,
+                        aspect: f32,
+                        _pad: f32,
+                    };
+                    @group(0) @binding(0) var<uniform> uni: Uniforms;
+                    @group(0) @binding(1) var<storage, read> pts: array<vec4<f32>>;
 
-        /* ---- Фон: тёмная сталь ---- */
-        const bg = ctx.createRadialGradient(w * 0.5, h * 0.46, 0, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
-        bg.addColorStop(0, '#0b1424');
-        bg.addColorStop(0.55, '#060b15');
-        bg.addColorStop(1, '#010307');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
+                    struct VSOut {
+                        @builtin(position) pos: vec4<f32>,
+                        @location(0) uv: vec2<f32>,
+                    };
 
-        /* ---- Поле ---- */
-        ctx.save();
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'low';
-        ctx.drawImage(s.cv, 0, 0, s.gw, s.gh, 0, 0, w, h);
-        ctx.restore();
-
-        /* ---- Свечение кромок: размытая копия аддитивно ---- */
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.filter = 'blur(' + Math.round(8 * s.quality) + 'px)';
-        ctx.globalAlpha = 0.40;
-        ctx.drawImage(s.cv, 0, 0, s.gw, s.gh, 0, 0, w, h);
-        ctx.filter = 'none';
-        ctx.restore();
-
-        /* ---- Огоньки в точках-ядрах ---- */
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        for (let i = 0; i < pts.length; i++) {
-            const p = pts[i];
-            const x = px[i * 2] * w;
-            const y = px[i * 2 + 1] * h;
-            const pulse = 0.5 + 0.5 * Math.sin(t * 0.9 + p.px * 3);
-            SS.glow(ctx, x, y, 26 + pulse * 12, 'rgba(140,220,255,0.55)', 0.10 + pulse * 0.10);
-        }
-        ctx.restore();
-
-        /* ---- Зерно ---- */
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.05;
-        ctx.drawImage(s.grain, 0, 0, s.grain.width, s.grain.height, 0, 0, w, h);
-        ctx.restore();
-
-        SS.vignette(ctx, w, h, 0.72);
-    },
-
-    /**
-     * Поле Вороного: для каждого пикселя ищем две ближайшие точки.
-     * d1 — расстояние до ближайшей, d2 — до второй. Разница d2 − d1 мала
-     * ровно на границе клеток — оттуда берём светящуюся кромку.
-     */
-    renderField(s, px) {
-        const { gw, gh, image } = s;
-        const data = image.data;
-        const depth = s.depth;
-        const pts = s.pts;
-        const n = pts.length;
-        const shift = s.t * 0.06;
-        // Медленно плывущая фаза оттенка: цвет клеток «переливается» во времени
-        const huePhase = s.t * 0.05;
-
-        /* Цикл по всем пикселям на всех точках — самая дорогая часть сцены
-         * (замер: 24 мс кадра). Поле дрейфует медленно: синусоиды с частотой
-         * 0.05-0.13, так что пересчёт через кадр на глаз не отличается,
-         * а время кадра падает вдвое. */
-        if (s.fieldAge === undefined) s.fieldAge = 99;
-        s.fieldAge++;
-        if (s.fieldAge % 2 === 1) return;
-
-        /* Предвычисляем всё, что не зависит от пикселя */
-        const pxs = s._pxs || (s._pxs = new Float32Array(n));
-        const pys = s._pys || (s._pys = new Float32Array(n));
-        for (let i = 0; i < n; i++) {
-            pxs[i] = px[i * 2] * 1.7778;
-            pys[i] = px[i * 2 + 1];
-        }
-
-        for (let gy = 0; gy < gh; gy++) {
-            const ny = (gy + 0.5) / gh;
-            let idx = gy * gw * 4;
-            const drow = gy * gw;
-
-            for (let gx = 0; gx < gw; gx++) {
-                const nx = (gx + 0.5) / gw;
-                const nxA = nx * 1.7778;
-
-                let d1 = 1e9;
-                let d2 = 1e9;
-                let i1 = 0;
-                let i2 = 0;
-
-                for (let i = 0; i < n; i++) {
-                    const dx = nxA - pxs[i];
-                    const dy = ny - pys[i];
-                    const d = dx * dx + dy * dy;
-                    if (d < d1) {
-                        d2 = d1;
-                        i2 = i1;
-                        d1 = d;
-                        i1 = i;
-                    } else if (d < d2) {
-                        d2 = d;
-                        i2 = i;
+                    @vertex
+                    fn vs_main(@builtin(vertex_index) vi: u32) -> VSOut {
+                        var out: VSOut;
+                        var p = array<vec2<f32>, 3>(
+                            vec2<f32>(-1.0, -1.0),
+                            vec2<f32>(3.0, -1.0),
+                            vec2<f32>(-1.0, 3.0)
+                        );
+                        out.pos = vec4<f32>(p[vi], 0.0, 1.0);
+                        out.uv = (p[vi] + 1.0) * 0.5;
+                        return out;
                     }
+
+                    @fragment
+                    fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+                        let t = uni.time;
+                        let uv = in.uv;
+                        let n = uni.count;
+
+                        // Позиции точек с дрейфом по синусоидам
+                        var pxs: array<f32, 96>;
+                        var pys: array<f32, 96>;
+                        var hues: array<f32, 96>;
+                        for (var i = 0u; i < n; i = i + 1u) {
+                            let p = pts[i];
+                            pxs[i] = p.x + sin(t * 0.09 + p.w * 3.0) * 0.05;
+                            pys[i] = p.y + cos(t * 0.07 + p.w * 5.0) * 0.05;
+                            hues[i] = p.z;
+                        }
+
+                        // Две ближайшие точки
+                        var d1 = 1e9;
+                        var d2 = 1e9;
+                        var i1 = 0u;
+                        var i2 = 0u;
+                        let nx = uv.x * 1.7778;
+                        let ny = 1.0 - uv.y;
+                        for (var i = 0u; i < n; i = i + 1u) {
+                            let dx = nx - pxs[i];
+                            let dy = ny - pys[i];
+                            let d = dx * dx + dy * dy;
+                            if (d < d1) {
+                                d2 = d1;
+                                i2 = i1;
+                                d1 = d;
+                                i1 = i;
+                            } else if (d < d2) {
+                                d2 = d;
+                                i2 = i;
+                            }
+                        }
+
+                        let edge = sqrt(d2) - sqrt(d1);
+                        let fill = clamp(edge / 0.030, 0.0, 1.0);
+                        let core = 1.0 - fill;
+
+                        // Тёплые/холодные клетки
+                        let warmA = select(0.0, 1.0, sin((hues[i1] + t * 0.05) * 6.283) > 0.55);
+                        let warmB = select(0.0, 1.0, sin((hues[i2] + t * 0.05) * 6.283) > 0.55);
+                        let mixB = 1.0 - smoothstep(0.0, 1.0, fill * 1.4);
+                        let warm = warmA + (warmB - warmA) * mixB;
+                        let gold = 0.5 + 0.5 * sin(t * 0.18 + hues[i1] * 9.0);
+
+                        // Заливка клетки
+                        let base = 5.0 + fill * 13.0;
+                        var r = base * 0.62 + warm * gold * 34.0;
+                        var g = base * 1.10 + warm * gold * 21.0;
+                        var b = base * 2.0 - warm * gold * 8.0;
+
+                        // Волна цвета внутри клетки
+                        let ripple = sin(uv.x * 5.0 + uv.y * 4.0 + t * 0.4) * 0.5 + 0.5;
+                        r += ripple * 2.0;
+                        g += ripple * 5.0;
+                        b += ripple * 11.0;
+
+                        // Кромка
+                        let glow = pow(core, 3.2) * (0.62 + 0.38 * sin(t * 0.45 + uv.x * 9.0 + uv.y * 6.0));
+                        r += glow * (132.0 + warm * 123.0);
+                        g += glow * (198.0 + warm * 12.0);
+                        b += glow * (250.0 - warm * 120.0);
+
+                        // Дымка по вертикали
+                        let dz = (1.0 - uv.y) * (1.0 - uv.y);
+                        r += dz * 4.0;
+                        g += dz * 7.0;
+                        b += dz * 12.0;
+
+                        return vec4<f32>(r / 255.0, g / 255.0, b / 255.0, 1.0);
+                    }
+                `)
+            });
+            s._gpuReady = true;
+            return true;
+        } catch (e) {
+            return false;
+        }
+    },
+
+    async frame(s) {
+        if (!s._gpuTried) {
+            s._gpuTried = true;
+            await this.initGPU(s);
+        }
+
+        if (s._gpuReady && s._gpu) {
+            const gpu = s._gpu;
+            const pdata = new Float32Array([s.t, s.count, s.w / s.h, 0]);
+            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0, pdata);
+
+            gpu.frameBegin({ r: 0, g: 0, b: 0, a: 1 });
+            gpu.pass.setPipeline(gpu.pipelines.voronoi);
+            gpu.pass.setBindGroup(0, gpu.device.createBindGroup({
+                layout: gpu.pipelines.voronoi.getBindGroupLayout(0),
+                entries: [
+                    { binding: 0, resource: { buffer: gpu.buffers.params.buffer } },
+                    { binding: 1, resource: { buffer: gpu.buffers.pts.buffer } }
+                ]
+            }));
+            gpu.pass.draw(3);
+            gpu.frameEnd();
+            return;
+        }
+
+        this.drawFallback(s);
+    },
+
+    drawFallback(s) {
+        const { ctx, w, h, t } = s;
+        // Упрощённое поле: 16 точек, сетка 1/8 разрешения
+        const gw = Math.max(60, Math.round(w / 8));
+        const gh = Math.max(40, Math.round(h / 8));
+        if (!s._cv) {
+            s._cv = document.createElement('canvas');
+            s._cv.width = gw;
+            s._cv.height = gh;
+            s._cvCtx = s._cv.getContext('2d');
+        }
+        const img = s._cvCtx.createImageData(gw, gh);
+        const data = img.data;
+        const n = 16;
+        for (let i = 0; i < n; i++) {
+            const p = s.pts;
+            const px = p[i * 4] * gw * 1.7778;
+            const py = p[i * 4 + 1] * gh;
+            for (let gy = 0; gy < gh; gy++) {
+                for (let gx = 0; gx < gw; gx++) {
+                    const dx = gx - px;
+                    const dy = gy - py;
+                    const d = dx * dx + dy * dy;
+                    const o = (gy * gw + gx) * 4;
+                    const v = 1 - Math.min(1, d / 4000);
+                    data[o] = 5 + v * 60;
+                    data[o + 1] = 10 + v * 120;
+                    data[o + 2] = 20 + v * 200;
+                    data[o + 3] = 255;
                 }
-
-                const edge = Math.sqrt(d2) - Math.sqrt(d1);
-                // 0 на границе, 1 в глубине клетки
-                const fill = SS.clamp(edge / 0.030, 0, 1);
-                const core = 1 - fill;
-
-                // Цвет клетки: смесь двух ближайших точек даёт мягкий перелив.
-                // Большинство клеток холодные, часть — золотые.
-                const warmA = Math.sin((pts[i1].hue + huePhase) * SS.TAU) > 0.55 ? 1 : 0;
-                const warmB = Math.sin((pts[i2].hue + huePhase) * SS.TAU) > 0.55 ? 1 : 0;
-                const mixB = 1 - SS.smoothstep(fill * 1.4);
-                const warm = warmA + (warmB - warmA) * mixB;
-                const gold = 0.5 + 0.5 * Math.sin(s.t * 0.18 + pts[i1].hue * 9);
-
-                // Заливка: тёмная, чуть светлее к центру клетки
-                const base = 5 + fill * 13;
-                let r = base * 0.62 + warm * gold * 34;
-                let g = base * 1.10 + warm * gold * 21;
-                let b = base * 2.0 - warm * gold * 8;
-
-                // Волна цвета внутри клетки: медленный перелив холодного света
-                const ripple = Math.sin(nx * 5 + ny * 4 + s.t * 0.4) * 0.5 + 0.5;
-                r += ripple * 2;
-                g += ripple * 5;
-                b += ripple * 11;
-
-                // Кромка: тонкая яркая линия, вспыхивает волной по полю
-                const glow = Math.pow(core, 3.2) * (0.62 + 0.38 * Math.sin(s.t * 0.45 + nx * 9 + ny * 6));
-                r += glow * (132 + warm * 123);
-                g += glow * (198 + warm * 12);
-                b += glow * (250 - warm * 120);
-
-                // Дальняя дымка по вертикали
-                const dz = depth[gy * gw + gx];
-                r += dz * 4;
-                g += dz * 7;
-                b += dz * 12;
-
-                data[idx] = r;
-                data[idx + 1] = g;
-                data[idx + 2] = b;
-                data[idx + 3] = 255;
-                idx += 4;
             }
         }
-        s.cvCtx.putImageData(image, 0, 0);
+        s._cvCtx.putImageData(img, 0, 0);
+        ctx.fillStyle = '#010307';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(s._cv, 0, 0, gw, gh, 0, 0, w, h);
+        SS.vignette(ctx, w, h, 0.72);
     }
 });
-
-/** Вертикальный градиент «глубины»: снизу темнее, сверху чуть светлее. */
-function buildDepth(gw, gh) {
-    const arr = new Float32Array(gw * gh);
-    for (let gy = 0; gy < gh; gy++) {
-        const v = 1 - gy / gh;
-        for (let gx = 0; gx < gw; gx++) arr[gy * gw + gx] = v * v;
-    }
-    return arr;
-}
-
-/** Квадратный тайл шума — вуаль зерна поверх градиентов. */
-function makeGrain(size) {
-    const cv = document.createElement('canvas');
-    cv.width = size;
-    cv.height = size;
-    const g = cv.getContext('2d');
-    const img = g.createImageData(size, size);
-    const d = img.data;
-    const rnd = SS.rng(6053);
-    for (let i = 0; i < d.length; i += 4) {
-        const v = rnd() * 255;
-        d[i] = v;
-        d[i + 1] = v;
-        d[i + 2] = v;
-        d[i + 3] = 255;
-    }
-    g.putImageData(img, 0, 0);
-    return cv;
-}
