@@ -19,7 +19,7 @@
       "name": "Analog 24",
       "description": "Стрелочные часы на 24 часа: полночь внизу, полдень сверху",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/analog24.png",
       "path": "screensavers/analog24/",
       "tags": [
         "clock",
@@ -221,7 +221,7 @@
       "name": "Beat Time",
       "description": "Интернет-время Swatch: 1000 битов в сутках, шкала и дробь",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/beatclock.png",
       "path": "screensavers/beatclock/",
       "tags": [
         "clock",
@@ -292,7 +292,7 @@
       "name": "Braun Clock",
       "description": "Часы в духе Дитера Рамса: строгая геометрия и один жёлтый акцент",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/braunclock.png",
       "path": "screensavers/braunclock/",
       "tags": [
         "clock",
@@ -423,7 +423,7 @@
       "name": "Cistercian Clock",
       "description": "Цистерцианские цифры: средневековые знаки на вертикальной оси, пергамент",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/cistercianclock.png",
       "path": "screensavers/cistercianclock/",
       "tags": [
         "clock",
@@ -571,7 +571,7 @@
       "name": "DOS Clock",
       "description": "Старый CRT-монитор под DOS: фосфор, скан-линии, меню и полоса помех",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/crtdosclock.png",
       "path": "screensavers/crtdosclock/",
       "tags": [
         "clock",
@@ -600,7 +600,7 @@
       "name": "Cuckoo Clock",
       "description": "Часы с кукушкой: резной корпус, маятник, гири, птичка куёт в начале часа",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/cuckooclock.png",
       "path": "screensavers/cuckooclock/",
       "tags": [
         "clock",
@@ -909,7 +909,7 @@
       "name": "Flap Clock",
       "description": "Аэропортовое сплит-флап табло: металлические лепестки переворачиваются",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/flapclock.png",
       "path": "screensavers/flapclock/",
       "tags": [
         "clock",
@@ -938,7 +938,7 @@
       "name": "Flip-dot Clock",
       "description": "Механическое табло из двойных дисков: точка поворачивается и меняет цвет",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/flipdotclock.png",
       "path": "screensavers/flipdotclock/",
       "tags": [
         "clock",
@@ -1288,7 +1288,7 @@
       "name": "Hex Clock",
       "description": "Время в шестнадцатеричном коде, и тем же кодом закрашена полоса",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/hexclock.png",
       "path": "screensavers/hexclock/",
       "tags": [
         "clock",
@@ -1538,7 +1538,7 @@
       "name": "LED Matrix",
       "description": "Светодиодное табло 5×7: горячие точки с линзовым ореолом и шлейфом",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/ledmatrixclock.png",
       "path": "screensavers/ledmatrixclock/",
       "tags": [
         "clock",
@@ -1641,7 +1641,7 @@
       "name": "Liquid Clock",
       "description": "Время из жидкого металла: ртутные сегменты дышат и капают",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/liquidclock.png",
       "path": "screensavers/liquidclock/",
       "tags": [
         "clock",
@@ -1740,7 +1740,7 @@
       "name": "Marquee Clock",
       "description": "Ночная вывеска с бегущей строкой, лампочками по контуру и отражением в луже",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/marqueeclock.png",
       "path": "screensavers/marqueeclock/",
       "tags": [
         "clock",
@@ -2000,7 +2000,7 @@
       "name": "Nixie Clock",
       "description": "Газоразрядные лампы ИН-14: оранжевое тление цифр на бронзовых цоколях",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/nixieclock.png",
       "path": "screensavers/nixieclock/",
       "tags": [
         "clock",
@@ -2085,7 +2085,7 @@
       "name": "Orloj",
       "description": "Средневековые астрономические часы: зодиак, римские цифры, фаза луны",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/orlojclock.png",
       "path": "screensavers/orlojclock/",
       "tags": [
         "clock",
@@ -2272,7 +2272,7 @@
       "name": "Polar Clock",
       "description": "Время кольцами: длина дуги вместо цифр, шесть радиусов",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/polarclock.png",
       "path": "screensavers/polarclock/",
       "tags": [
         "clock",
@@ -2490,7 +2490,7 @@
       "name": "Seven-segment Clock",
       "description": "Красный LED-будильник: погасшие сегменты тлеют розовым",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/seg7clock.png",
       "path": "screensavers/seg7clock/",
       "tags": [
         "clock",
@@ -2505,7 +2505,7 @@
       "name": "Shadow Clock",
       "description": "Время из теней: гвозди на бетонной стене, тени складываются в цифры",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/shadowclock.png",
       "path": "screensavers/shadowclock/",
       "tags": [
         "clock",
@@ -2731,6 +2731,21 @@
         "stars",
         "space",
         "night"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "starsim",
+      "name": "Starsim",
+      "description": "N-body симуляция 20 000 звёзд на compute shader",
+      "category": "Космос",
+      "preview": "",
+      "path": "screensavers/starsim/",
+      "tags": [
+        "webgpu",
+        "gpu",
+        "stars",
+        "space"
       ],
       "technology": "canvas2d"
     },
@@ -2981,7 +2996,7 @@
       "name": "VFD Clock",
       "description": "Вакуумно-люминесцентный дисплей: бирюзовые сегменты с фосфорным ореолом",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/vfdclock.png",
       "path": "screensavers/vfdclock/",
       "tags": [
         "clock",
@@ -3140,7 +3155,7 @@
       "name": "Wolf & Eggs",
       "description": "Электроника ИМ-02: волк ловит яйца на ЖК-экране, а сверху идёт время",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/wolfeggs.png",
       "path": "screensavers/wolfeggs/",
       "tags": [
         "clock",
@@ -3249,7 +3264,7 @@
       "name": "World Clocks",
       "description": "Двадцать четыре аналоговых циферблата: все часовые пояса от UTC-11 до UTC+12",
       "category": "Часы",
-      "preview": "",
+      "preview": "images/previews/worldclocks.png",
       "path": "screensavers/worldclocks/",
       "tags": [
         "clock",

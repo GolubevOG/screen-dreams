@@ -7,7 +7,9 @@
  *  1. Вшивает общий рантайм внутрь script.js: kit.js лежит в собственной
  *     IIFE, поэтому вставка как есть не даёт конфликтов имён.
  *     Признак проделанной работы — метка kit в первой строке.
- *  2. Копирует стили в <style> внутри index.html вместо ссылки на общий файл.
+ *  2. Вшивает webgpu.js сразу после kit.js — только если сцена объявляет
+ *     gpu: true (иначе GPU-модуль не нужен и раздувает файл впустую).
+ *  3. Копирует стили в <style> внутри index.html вместо ссылки на общий файл.
  *
  * Зачем: Jekyll на GitHub Pages выбрасывает файлы и папки, имя которых
  * начинается с подчёркивания. Ссылка на ../_shared/kit.js отдавала 404,
@@ -34,10 +36,13 @@ const ids = fs
     .sort();
 
 const MARK = '/* kit.js */';
+const GPU_MARK = '/* webgpu.js */';
+const gpuShared = fs.readFileSync(path.join(shared, 'webgpu.js'), 'utf8');
 const STYLE_OPEN = '    <style>\n';
 const STYLE_CLOSE = '\n    </style>\n';
 let done = 0;
 let skipped = 0;
+let gpuCount = 0;
 
 for (const id of ids) {
     const dir = path.join(ssDir, id);
@@ -52,6 +57,13 @@ for (const id of ids) {
         fs.writeFileSync(jsFile, js, 'utf8');
     } else {
         skipped++;
+    }
+
+    /* GPU-модуль: вшиваем только если сцена его использует (gpu: true в SS.start) */
+    const usesGPU = /gpu:\s*true/.test(js);
+    if (usesGPU && !js.includes(GPU_MARK)) {
+        js = js.replace(MARK, MARK + '\n' + gpuShared + '\n');
+        gpuCount++;
     }
 
     /* Стили: содержимое первого <style> заменяем целиком — так повторный
@@ -72,4 +84,4 @@ for (const id of ids) {
     done++;
 }
 
-console.log(`Заставок обработано: ${done}, рантайм уже был: ${skipped}`);
+console.log(`Заставок обработано: ${done}, рантайм уже был: ${skipped}, вшит GPU-модуль: ${gpuCount}`);

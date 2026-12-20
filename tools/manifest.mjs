@@ -253,13 +253,14 @@ const META = {
     "flipdotclock": ["Flip-dot Clock", "Механическое табло из двойных дисков: точка поворачивается и меняет цвет", ["clock","flipdot","mechanical","airport"]],
     "marqueeclock": ["Marquee Clock", "Ночная вывеска с бегущей строкой, лампочками по контуру и отражением в луже", ["clock","marquee","neon","night"]],
     "worldclocks": ["World Clocks", "Двадцать четыре аналоговых циферблата: все часовые пояса от UTC-11 до UTC+12", ["clock","world","zones","analog"]],
+    "starsim": ["Starsim", "N-body симуляция 20 000 звёзд на compute shader", ["webgpu","gpu","stars","space"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
  * а не по совпадению тегов, — иначе новые заставки выпадают из фильтров. */
 const CATEGORIES = {
     'Космос': ['matrix', 'starfield', 'galaxy', 'nebula', 'asteroid', 'meteor', 'wormhole', 'blackhole',
-        'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars', 'nebulacocoon', "comet", "lagrange", "spacejunk"],
+        'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars', 'nebulacocoon', "comet", "lagrange", "spacejunk", "starsim"],
     'Природа': ['snow', 'rain', 'fire', 'lava', 'ocean', 'aurora', 'lightning', 'waves', 'fireflies',
         'butterfly', 'forest', 'waterfall', 'sakura', 'volcano', 'jellyfish', 'aquarium', 'tornado',
         'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm', 'umbra', 'tidepool', 'bamboorain', 'gardenlanterns', 'bioluminescence', "auroraveil", "coralbloom", "tidelines", "glassrain", "mosswall", "clouds", "yulelog", "geyser"],
