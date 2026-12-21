@@ -1553,6 +1553,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "kaleido",
+      "name": "Kaleido",
+      "description": "Калейдоскоп: 8-лучевая симметрия отражений",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/kaleido/",
+      "tags": [
+        "kaleidoscope",
+        "symmetry",
+        "reflection",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "kaleidoscope",
       "name": "Kaleidoscope",
       "description": "Калейдоскоп из зеркальных секторов",
@@ -3367,7 +3382,7 @@
       "name": "Wavefield",
       "description": "Волновое поле: синусоидальные волны с интерференцией",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/wavefield.png",
       "path": "screensavers/wavefield/",
       "tags": [
         "waves",
