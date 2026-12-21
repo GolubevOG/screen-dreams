@@ -256,13 +256,14 @@ const META = {
     "starsim": ["Starsim", "N-body симуляция 20 000 звёзд на compute shader", ["webgpu","gpu","stars","space"]],
     "nebulacore": ["Nebulacore", "Ядро туманности: объёмный raymarching пыльно-газового облака на GPU", ["nebula","raymarching","space","gpu"]],
     "accretion": ["Accretion", "Аккреционный диск: 30 000 частиц по кеплеровским орбитам на compute shader", ["accretion","blackhole","orbits","gpu"]],
+    "cosmicweb": ["Cosmicweb", "Крупномасштабная структура вселенной: нити галактик на compute shader", ["cosmicweb","filaments","galaxy","gpu"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
  * а не по совпадению тегов, — иначе новые заставки выпадают из фильтров. */
 const CATEGORIES = {
     'Космос': ['matrix', 'starfield', 'galaxy', 'nebula', 'asteroid', 'meteor', 'wormhole', 'blackhole',
-        'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars', 'nebulacocoon', "comet", "lagrange", "spacejunk", "starsim", "nebulacore", "accretion"],
+        'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars', 'nebulacocoon', "comet", "lagrange", "spacejunk", "starsim", "nebulacore", "accretion", "cosmicweb"],
     'Природа': ['snow', 'rain', 'fire', 'lava', 'ocean', 'aurora', 'lightning', 'waves', 'fireflies',
         'butterfly', 'forest', 'waterfall', 'sakura', 'volcano', 'jellyfish', 'aquarium', 'tornado',
         'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm', 'umbra', 'tidepool', 'bamboorain', 'gardenlanterns', 'bioluminescence', "auroraveil", "coralbloom", "tidelines", "glassrain", "mosswall", "clouds", "yulelog", "geyser"],

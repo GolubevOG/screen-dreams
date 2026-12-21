@@ -19,7 +19,7 @@
       "name": "Accretion",
       "description": "Аккреционный диск: 30 000 частиц по кеплеровским орбитам на compute shader",
       "category": "Космос",
-      "preview": "",
+      "preview": "images/previews/accretion.png",
       "path": "screensavers/accretion/",
       "tags": [
         "accretion",
@@ -578,6 +578,21 @@
         "coral",
         "reef",
         "water"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "cosmicweb",
+      "name": "Cosmicweb",
+      "description": "Крупномасштабная структура вселенной: нити галактик на compute shader",
+      "category": "Космос",
+      "preview": "",
+      "path": "screensavers/cosmicweb/",
+      "tags": [
+        "cosmicweb",
+        "filaments",
+        "galaxy",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
