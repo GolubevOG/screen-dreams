@@ -38,6 +38,15 @@
     };
     const TAU = Math.PI * 2;
 
+    /* Ошибка кадра: один раз сообщаем и неspam-им консоль. Сцены с GPU
+     * могут падать в fallback по разным причинам — важно увидеть это. */
+    function reportFrameError(e) {
+        window.__sdFrameError = String(e && e.message ? e.message : e).slice(0, 300);
+        if (window.SS && window.SS.gpu && window.SS.gpu.onError) {
+            try { window.SS.gpu.onError(window.__sdFrameError); } catch (e2) { /* тихо */ }
+        }
+    }
+
     /** Генератор псевдослучайных чисел с сидом (mulberry32). */
     function rng(seed) {
         let a = seed >>> 0;
@@ -399,7 +408,14 @@
 
         const canvas = document.getElementById('canvas') || document.querySelector('canvas');
         if (!canvas) throw new Error('kit.js: не найден <canvas id="canvas">');
-        const ctx = canvas.getContext('2d', { alpha: false });
+
+        /* GPU-сценам 2D-контекст не нужен и вреден: canvas с 2D-контекстом
+         * нельзя перевести в webgpu-контекст (getContext вернёт null), и
+         * сцена молча упадёт в fallback. Таким сценам kit.js даёт объект
+         * с пустым ctx: сцены сами создают webgpu-контекст и 2D-контекст
+         * только для fallback-пути. */
+        const wantsGPU = config.gpu === true;
+        const ctx = wantsGPU ? null : canvas.getContext('2d', { alpha: false });
 
         const s = {
             canvas: canvas,
@@ -425,7 +441,7 @@
             canvas.height = Math.round(cssH * dpr);
             canvas.style.width = cssW + 'px';
             canvas.style.height = cssH + 'px';
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             s.w = cssW;
             s.h = cssH;
             s.dpr = dpr;
@@ -468,7 +484,18 @@
             s.t += isPreview ? dt * 0.6 : dt;
             s.frameCount++;
 
-            if (config.frame) config.frame.call(config, s);
+            if (config.frame) {
+                try {
+                    config.frame.call(config, s);
+                } catch (e) {
+                    /* Ошибка кадра не должна убивать цикл: один раз
+                     * сообщаем и продолжаем — сцена сама решит, что делать. */
+                    if (!s._frameErrShown) {
+                        s._frameErrShown = true;
+                        reportFrameError(e);
+                    }
+                }
+            }
 
             // Адаптивное качество: если стабильно тормозит — снижаем DPR
             if (raw > 1 / 28) {

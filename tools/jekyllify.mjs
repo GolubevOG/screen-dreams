@@ -59,11 +59,23 @@ for (const id of ids) {
         skipped++;
     }
 
-    /* GPU-модуль: вшиваем только если сцена его использует (gpu: true в SS.start) */
+    /* GPU-модуль: вшиваем только если сцена его использует (gpu: true в SS.start).
+     * Порядок важен: webgpu.js присоединяет себя к window.SS при загрузке,
+     * поэтому он обязан идти ПОСЛЕ kit.js и ДО кода сцены. Пересобираем
+     * файл целиком: kit + [gpu] + код сцены — так чинится и старый баг,
+     * когда gpu-модуль вшивался до рантайма и сцены молча падали в fallback. */
+    const SCENE_MARK = '/* script.js */';
     const usesGPU = /gpu:\s*true/.test(js);
-    if (usesGPU && !js.includes(GPU_MARK)) {
-        js = js.replace(MARK, MARK + '\n' + gpuShared + '\n');
-        gpuCount++;
+    const si = js.indexOf(SCENE_MARK);
+    if (si !== -1) {
+        const scene = js.slice(si);
+        let rebuilt = MARK + '\n' + kit + '\n';
+        if (usesGPU) rebuilt += gpuShared + '\n';
+        rebuilt += scene;
+        if (rebuilt !== js) {
+            fs.writeFileSync(jsFile, rebuilt, 'utf8');
+            if (usesGPU) gpuCount++;
+        }
     }
 
     /* Стили: содержимое первого <style> заменяем целиком — так повторный

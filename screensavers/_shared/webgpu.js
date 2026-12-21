@@ -30,18 +30,20 @@
     /* WGSL-чанты: общие для сцен функции                                  */
     /* ------------------------------------------------------------------ */
 
-    /* Хеш-функции и шум. Вставляются в compute/fragment шейдеры. */
+    /* Хеш-функции и шум. Вставляются в compute/fragment шейдеры.
+     * ВНИМАНИЕ: имена локальных переменных внутри функций не должны
+     * совпадать с именами параметров — WGSL считает это redeclaration. */
     const WGSL_NOISE = `
-fn hash21(p: vec2<f32>) -> f32 {
-    var p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+fn hash21(p0: vec2<f32>) -> f32 {
+    var q = fract(p0 * vec2(123.34, 456.21));
+    q += dot(q, q + 45.32);
+    return fract(q.x * q.y);
 }
 
-fn hash31(p: vec3<f32>) -> f32 {
-    var p = fract(p * vec3(123.34, 456.21, 789.92));
-    p += dot(p, p + 45.32);
-    return fract((p.x + p.y) * p.z);
+fn hash31(p0: vec3<f32>) -> f32 {
+    var q = fract(p0 * vec3(123.34, 456.21, 789.92));
+    q += dot(q, q + 45.32);
+    return fract((q.x + q.y) * q.z);
 }
 
 fn noise2(p: vec2<f32>) -> f32 {
@@ -105,6 +107,7 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
             });
             if (!adapter) throw new Error('GPU-адаптер не найден');
             this.device = await adapter.requestDevice();
+            installDeviceHooks(this.device);
             this.context = this.canvas.getContext('webgpu');
             if (!this.context) throw new Error('webgpu-context не получен');
             const format = navigator.gpu.getPreferredCanvasFormat();
@@ -138,11 +141,20 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
         renderPipeline(name, opts) {
             if (this.pipelines[name]) return this.pipelines[name];
             const module = typeof opts.module === 'string' ? this.shader(opts.module) : opts.module;
+            /* Аддитивный блендинг по умолчанию. ВАЖНО: Chromium требует
+             * явные alpha-факторы — без них createRenderPipeline падает
+             * с «blend.alpha: Required member is undefined», и вся сцена
+             * молча уходит в fallback. Поэтому alpha задаётся явно. */
             const blend = opts.blend === false
                 ? undefined
                 : {
                     color: {
                         srcFactor: 'src-alpha',
+                        dstFactor: 'one',
+                        operation: 'add'
+                    },
+                    alpha: {
+                        srcFactor: 'one',
                         dstFactor: 'one',
                         operation: 'add'
                     }
@@ -211,7 +223,31 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     GPU.STORAGE = 0x00000080; // 0x80
     GPU.COPY_DST = 0x00000002; // 0x02
     GPU.COPY_SRC = 0x00000001; // 0x01
-    GPU.VERTEX = 0x00000008; // 0x08
+    GPU.MAP_READ = 0x00000004; // 0x04
+    GPU.MAP_WRITE = 0x00000008; // 0x08
+    GPU.VERTEX = 0x00000020; // 0x20
+
+    /* Глобальный флаг ошибок шейдеров: сцены могут проверить, что их
+     * GPU-пайплайн действительно скомпилировался и рисует, а не молча
+     * упал в fallback. Сцена может повесить обработчик: gpu.onError = fn. */
+    window.__sdShaderError = null;
+
+    function reportShaderError(msg) {
+        window.__sdShaderError = msg;
+        if (api.onError) {
+            try { api.onError(msg); } catch (e) { /* ошибки обработчика игнорируем */ }
+        }
+    }
+
+    /* Ловим ошибки компиляции шейдеров и ошибки устройства: по умолчанию
+     * WebGPU молчит, и сцена думает, что она на GPU, хотя рисует fallback. */
+    function installDeviceHooks(device) {
+        const origUncx = device.uncapturedError;
+        device.uncapturedError = function (error) {
+            reportShaderError((error && error.message) || 'неизвестная ошибка устройства');
+            if (origUncx) origUncx.call(this, error);
+        };
+    }
 
     /* ------------------------------------------------------------------ */
     /* Регистрация в SS                                                    */
@@ -232,7 +268,12 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
         /** Есть ли WebGPU в этом браузере. */
         supported() {
             return typeof navigator !== 'undefined' && !!navigator.gpu;
-        }
+        },
+        /** Была ли ошибка компиляции/устройства с момента запуска. */
+        error() {
+            return window.__sdShaderError;
+        },
+        onError: null
     };
 
     if (window.SS) {
