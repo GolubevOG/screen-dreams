@@ -15,6 +15,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "accretion",
+      "name": "Accretion",
+      "description": "Аккреционный диск: 30 000 частиц по кеплеровским орбитам на compute shader",
+      "category": "Космос",
+      "preview": "",
+      "path": "screensavers/accretion/",
+      "tags": [
+        "accretion",
+        "blackhole",
+        "orbits",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "analog24",
       "name": "Analog 24",
       "description": "Стрелочные часы на 24 часа: полночь внизу, полдень сверху",
