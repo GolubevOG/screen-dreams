@@ -130,6 +130,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "auroraborealis",
+      "name": "Auroraborealis",
+      "description": "Северное сияние: извивающиеся ленты на fragment-шейдере с fbm-шумом",
+      "category": "Природа",
+      "preview": "",
+      "path": "screensavers/auroraborealis/",
+      "tags": [
+        "aurora",
+        "nebula",
+        "sky",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "auroraveil",
       "name": "Aurora Veil",
       "description": "Полярное сияние завесой над заснеженным берегом",
@@ -2480,7 +2495,7 @@
       "name": "Rainstorm",
       "description": "100 000 капель дождя с ветром и тучами на compute shader",
       "category": "Природа",
-      "preview": "",
+      "preview": "images/previews/rainstorm.png",
       "path": "screensavers/rainstorm/",
       "tags": [
         "rain",
