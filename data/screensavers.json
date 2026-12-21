@@ -849,6 +849,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "eventhorizon",
+      "name": "Eventhorizon",
+      "description": "Гравитационное линзирование чёрной дыры в fragment-шейдере",
+      "category": "Космос",
+      "preview": "",
+      "path": "screensavers/eventhorizon/",
+      "tags": [
+        "blackhole",
+        "lensing",
+        "relativity",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "featherfall",
       "name": "Feather Fall",
       "description": "Одно большое перо медленно падает на тёмном фоне",
@@ -2375,7 +2390,7 @@
       "name": "Pulsarwind",
       "description": "Импульсы нейтронной звезды: расходящиеся волны частиц на compute shader",
       "category": "Космос",
-      "preview": "",
+      "preview": "images/previews/pulsarwind.png",
       "path": "screensavers/pulsarwind/",
       "tags": [
         "pulsar",
