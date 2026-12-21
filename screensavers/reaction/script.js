@@ -1,0 +1,1123 @@
+/* kit.js */
+/* Screen Dreams — общий рантайм заставок.
+ *
+ * Любая заставка подключается так:
+ *   <canvas id="canvas"></canvas>
+ *   <script src="../_shared/kit.js"></script>
+ *   <script src="script.js"></script>
+ *
+ * В script.js:
+ *   SS.start({
+ *     init(s) { ... },   // вызывается при старте и при каждом resize
+ *     frame(s) { ... }   // вызывается каждый кадр, s.t — секунды, s.dt — шаг
+ *   });
+ *
+ * Что даёт kit:
+ *  - canvas с учётом devicePixelRatio (не мыло на retina/4K)
+ *  - время в секундах вместо счётчика кадров (одинаковая скорость на любом FPS)
+ *  - авто-пауза, когда вкладка скрыта
+ *  - режим ?preview=1 → без контролов, ограничение кадров
+ *  - адаптивное понижение качества, если не тянет
+ *  - общие утилиты: случайные числа с сидом, шум, палитры, свечение, виньетка
+ *  - контролы «Назад» / «Полный экран», Escape, watermark — вставляются сами
+ */
+(function () {
+    'use strict';
+
+    const DPR_CAP = 2;
+    const PREVIEW_FPS = 30;
+
+    /* ------------------------------------------------------------------ */
+    /* Утилиты                                                             */
+    /* ------------------------------------------------------------------ */
+
+    const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const smoothstep = (t) => {
+        const x = clamp(t, 0, 1);
+        return x * x * (3 - 2 * x);
+    };
+    const TAU = Math.PI * 2;
+
+    /* Ошибка кадра: один раз сообщаем и неspam-им консоль. Сцены с GPU
+     * могут падать в fallback по разным причинам — важно увидеть это. */
+    function reportFrameError(e) {
+        window.__sdFrameError = String(e && e.message ? e.message : e).slice(0, 300);
+        if (window.SS && window.SS.gpu && window.SS.gpu.onError) {
+            try { window.SS.gpu.onError(window.__sdFrameError); } catch (e2) { /* тихо */ }
+        }
+    }
+
+    /** Генератор псевдослучайных чисел с сидом (mulberry32). */
+    function rng(seed) {
+        let a = seed >>> 0;
+        return function () {
+            a = (a + 0x6d2b79f5) >>> 0;
+            let t = a;
+            t = Math.imul(t ^ (t >>> 15), t | 1);
+            t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+    }
+
+    /** Двумерный value-noise с плавной интерполяцией. Возвращает 0..1. */
+    function makeNoise(seed) {
+        const random = rng(seed);
+        const size = 256;
+        const table = new Float32Array(size * size);
+        for (let i = 0; i < table.length; i++) table[i] = random();
+
+        const at = (x, y) => table[((y & 255) << 8) + (x & 255)];
+
+        function noise2(x, y) {
+            const xi = Math.floor(x);
+            const yi = Math.floor(y);
+            const xf = smoothstep(x - xi);
+            const yf = smoothstep(y - yi);
+            const a = at(xi, yi);
+            const b = at(xi + 1, yi);
+            const c = at(xi, yi + 1);
+            const d = at(xi + 1, yi + 1);
+            return lerp(lerp(a, b, xf), lerp(c, d, xf), yf);
+        }
+
+        /** Фрактальный шум из нескольких октав. */
+        noise2.fbm = function (x, y, octaves, lacunarity, gain) {
+            let amp = 1;
+            let freq = 1;
+            let sum = 0;
+            let norm = 0;
+            const oct = octaves || 4;
+            for (let i = 0; i < oct; i++) {
+                sum += noise2(x * freq, y * freq) * amp;
+                norm += amp;
+                amp *= gain === undefined ? 0.5 : gain;
+                freq *= lacunarity === undefined ? 2 : lacunarity;
+            }
+            return sum / norm;
+        };
+
+        return noise2;
+    }
+
+    const hsl = (h, s, l, a) =>
+        a === undefined
+            ? 'hsl(' + h + ',' + s + '%,' + l + '%)'
+            : 'hsla(' + h + ',' + s + '%,' + l + '%,' + a + ')';
+
+    /** Мягкое радиальное свечение. Аддитивное — само переключает режим. */
+    function glow(ctx, x, y, radius, color, alpha) {
+        if (radius <= 0) return;
+        const prev = ctx.globalCompositeOperation;
+        ctx.globalCompositeOperation = 'lighter';
+        const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
+        grad.addColorStop(0, color);
+        grad.addColorStop(1, 'transparent');
+        ctx.globalAlpha = alpha === undefined ? 1 : alpha;
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = prev;
+    }
+
+    /** Затемнение по краям экрана — добавляет глубину плоским сценам. */
+    function vignette(ctx, w, h, strength, color) {
+        const s = strength === undefined ? 0.75 : strength;
+        const grad = ctx.createRadialGradient(
+            w * 0.5, h * 0.5, Math.min(w, h) * 0.25,
+            w * 0.5, h * 0.5, Math.hypot(w, h) * 0.75
+        );
+        grad.addColorStop(0, 'transparent');
+        grad.addColorStop(1, color || 'rgba(0,0,0,' + s + ')');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Дешёвый блюр вместо ctx.filter                                      */
+    /* ------------------------------------------------------------------ */
+
+    /* ctx.filter = 'blur(Npx)' заставляет движок каждый кадр прогонять фильтр
+     * по всему полотну. На полноэкранном слое это стоит десятки миллисекунд:
+     * замеры давали 1-7 fps там, где без фильтра 50-60.
+     *
+     * Тот же результат дешевле: уменьшить картинку в несколько раз и
+     * растянуть обратно с билинейной интерполяцией. Мягкость та же, цена —
+     * копирование маленького буфера. Мелкие объекты (туманность-спрайт,
+     * щупальце) по-прежнему идут через настоящий filter: там он дёшев.
+     */
+    const SOFT = new WeakMap();
+
+    function installSoftBlur() {
+        if (typeof CanvasRenderingContext2D === 'undefined') return;
+        const proto = CanvasRenderingContext2D.prototype;
+        const desc = Object.getOwnPropertyDescriptor(proto, 'filter');
+        if (!desc || !desc.set) return;
+
+        /* Режим: по умолчанию дешёвая подмена; ?blur=raw — честный filter,
+         * ?blur=off — без размытия совсем (для замеров). */
+        const Q = new URLSearchParams(location.search);
+        const MODE = Q.get('blur') || 'soft';
+
+        const BLUR_RE = /^blur\(\s*([\d.]+)px\s*\)$/;
+        /* Перехватываем любой радиус. Мелкий blur(1px) на крупной фигуре тоже
+         * дорог: замер aquarium давал 3 fps против 60 без фильтров. */
+        const MIN_RADIUS = 0;
+        Object.defineProperty(proto, 'filter', {
+            configurable: true,
+            get() {
+                return desc.get.call(this);
+            },
+            set(value) {
+                const m = typeof value === 'string' ? BLUR_RE.exec(value.trim()) : null;
+                const radius = m ? parseFloat(m[1]) : 0;
+                const st = SOFT.get(this) || { radius: 0, tmp: null, proj: null };
+                if (MODE === 'raw') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, value);
+                    return;
+                }
+                if (MODE === 'off') {
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (MODE === 'skip') {
+                    /* Совсем без размытия: крупное пятно рисуется резко */
+                    st.radius = 0;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                if (radius >= MIN_RADIUS) {
+                    st.radius = radius;
+                    SOFT.set(this, st);
+                    desc.set.call(this, 'none');
+                    return;
+                }
+                st.radius = 0;
+                SOFT.set(this, st);
+                desc.set.call(this, value);
+            }
+        });
+
+        /* save/restore восстанавливают настоящий filter, но не наш архив
+         * радиуса. Без этого сохранённый blur «протекал» на следующие
+         * drawImage даже после restore — и полноэкранный слой попадал в
+         * дорогую ветку. Держим стек сами. */
+        const origSave = proto.save;
+        const origRestore = proto.restore;
+        const STACK = new WeakMap();
+        proto.save = function softSave(...args) {
+            const st = SOFT.get(this);
+            const stack = STACK.get(this) || [];
+            stack.push(st ? st.radius : 0);
+            STACK.set(this, stack);
+            return origSave.apply(this, args);
+        };
+        proto.restore = function softRestore(...args) {
+            const r = origRestore.apply(this, args);
+            const stack = STACK.get(this);
+            const st = SOFT.get(this);
+            if (stack && st) st.radius = stack.length ? stack.pop() : 0;
+            return r;
+        };
+
+        const draw = proto.drawImage;
+
+        /* Заливка и обводка с blur: настоящий фильтр на крупной фигуре стоит
+         * как полноэкранный блюр (замер: 6 fps вместо 60). Рисуем резко —
+         * полупрозрачные слои всё равно дают мягкий край. */
+        for (const name of ['fill', 'stroke']) {
+            const orig = proto[name];
+            if (!orig) continue;
+            proto[name] = function softPaint(...args) {
+                const st = SOFT.get(this);
+                if (!st || !st.radius) return orig.apply(this, args);
+                return orig.apply(this, args);
+            };
+        }
+        proto.drawImage = function softDrawImage(img, ...rest) {
+            const st = SOFT.get(this);
+            if (!st || !st.radius) return draw.apply(this, [img, ...rest]);
+
+            /* Разбираем аргументы: 3, 5 или 9 штук */
+            let sx = 0;
+            let sy = 0;
+            let sw = img.width;
+            let sh = img.height;
+            let dx;
+            let dy;
+            let dw;
+            let dh;
+            if (rest.length === 2) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = sw;
+                dh = sh;
+            } else if (rest.length === 4) {
+                dx = rest[0];
+                dy = rest[1];
+                dw = rest[2];
+                dh = rest[3];
+            } else if (rest.length === 8) {
+                sx = rest[0];
+                sy = rest[1];
+                sw = rest[2];
+                sh = rest[3];
+                dx = rest[4];
+                dy = rest[5];
+                dw = rest[6];
+                dh = rest[7];
+            } else {
+                return draw.apply(this, [img, ...rest]);
+            }
+            if (!(dw > 0 && dh > 0) || !(sw > 0 && sh > 0)) return draw.apply(this, [img, ...rest]);
+
+            /* Заметно ли это на кадре: пятно должно быть крупным */
+            const cw = this.canvas.width;
+            const ch = this.canvas.height;
+            const big = Math.abs(dw) >= cw * 0.30 || Math.abs(dh) >= ch * 0.25;
+            if (!big) {
+                desc.set.call(this, 'blur(' + st.radius + 'px)');
+                try {
+                    return draw.apply(this, [img, ...rest]);
+                } finally {
+                    desc.set.call(this, 'none');
+                }
+            }
+
+            /* Крупное пятно размывать незачем, если источник уже мелкий
+             * (низкодетальный слой, растянутый на экран): интерполяция при
+             * растяжении даёт ту же мягкость бесплатно. Настоящий блюр нужен
+             * только когда источник детальный. */
+            const srcDetail = Math.max(sw, sh) / Math.max(64, Math.abs(dw));
+            if (srcDetail <= 0.5) {
+                return draw.apply(this, [img, ...rest]);
+            }
+
+            /* Уменьшенная копия: во столько раз мельче, насколько крупный блюр */
+            const factor = Math.min(8, Math.max(2, Math.round(st.radius / 2.5)));
+            const tw = Math.max(1, Math.round(sw / factor));
+            const th = Math.max(1, Math.round(sh / factor));
+            let tmp = st.tmp;
+            if (!tmp) {
+                tmp = document.createElement('canvas');
+                st.tmp = tmp;
+            }
+            if (tmp.width !== tw || tmp.height !== th) {
+                tmp.width = tw;
+                tmp.height = th;
+            }
+            const tctx = tmp.getContext('2d');
+            tctx.globalCompositeOperation = 'copy';
+            tctx.imageSmoothingEnabled = true;
+            tctx.imageSmoothingQuality = 'low';
+            tctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+            tctx.globalCompositeOperation = 'source-over';
+
+            const prevSmooth = this.imageSmoothingEnabled;
+            this.imageSmoothingEnabled = true;
+            /* 'high' в software-растре стоит как настоящий блюр: на полный
+             * экран разница в разы, а на глаз её не видно */
+            this.imageSmoothingQuality = 'low';
+            draw.call(this, tmp, 0, 0, tw, th, dx, dy, dw, dh);
+            this.imageSmoothingEnabled = prevSmooth;
+        };
+    }
+
+    /** Готовые гармоничные палитры: массив [h, s, l]. */
+    const PALETTES = {
+        aurora: [[160, 90, 60], [190, 95, 62], [285, 70, 66], [140, 85, 55]],
+        fire: [[8, 95, 60], [28, 100, 60], [45, 100, 65], [350, 90, 55]],
+        ocean: [[200, 85, 55], [215, 80, 45], [185, 90, 62], [240, 60, 60]],
+        neon: [[300, 100, 65], [195, 100, 60], [120, 100, 60], [55, 100, 62]],
+        gold: [[42, 95, 62], [30, 90, 55], [52, 100, 70], [20, 80, 50]],
+        mono: [[210, 25, 70], [210, 20, 55], [210, 15, 40], [210, 30, 80]],
+        candy: [[330, 95, 68], [280, 85, 70], [200, 95, 68], [45, 100, 70]]
+    };
+
+    /** Палитра → массив CSS-цветов с сидом для выбора. */
+    function paletteToColors(name, alpha) {
+        const p = PALETTES[name] || PALETTES.aurora;
+        return p.map((c) => hsl(c[0], c[1], c[2], alpha));
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Разметка контролов                                                  */
+    /* ------------------------------------------------------------------ */
+
+    function injectChrome(isPreview, title) {
+        if (isPreview) {
+            document.body.classList.add('ss-preview');
+            return;
+        }
+        const style = document.createElement('style');
+        style.textContent =
+            '.sd-controls{position:fixed;top:18px;left:18px;right:18px;display:flex;' +
+            'justify-content:space-between;align-items:center;z-index:100;opacity:0;' +
+            'transition:opacity .35s ease;pointer-events:none;font-family:system-ui,sans-serif}' +
+            'body:hover .sd-controls{opacity:1;pointer-events:auto}' +
+            '.sd-btn{background:rgba(255,255,255,.08);color:#fff;padding:10px 18px;border:1px solid rgba(255,255,255,.14);' +
+            'border-radius:9px;cursor:pointer;font-size:13px;letter-spacing:.02em;text-decoration:none;' +
+            'backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:background .2s,border-color .2s}' +
+            '.sd-btn:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.35)}' +
+            '.sd-title{color:rgba(255,255,255,.35);font-size:12px;letter-spacing:.18em;text-transform:uppercase}' +
+            '.sd-mark{position:fixed;bottom:16px;right:20px;color:rgba(255,255,255,.18);font-size:12px;' +
+            'font-family:ui-monospace,monospace;z-index:100;pointer-events:none;letter-spacing:.08em}';
+        document.head.appendChild(style);
+
+        const box = document.createElement('div');
+        box.className = 'sd-controls';
+        box.innerHTML =
+            '<a class="sd-btn" href="../../index.html">&#8592; К галерее</a>' +
+            '<span class="sd-title">' + (title || '') + '</span>' +
+            '<button class="sd-btn" id="sdFullscreen">&#9974; Полный экран</button>';
+        document.body.appendChild(box);
+
+        const mark = document.createElement('div');
+        mark.className = 'sd-mark';
+        mark.textContent = 'GolubevOG';
+        document.body.appendChild(mark);
+
+        const btn = box.querySelector('#sdFullscreen');
+        btn.addEventListener('click', () => SS.toggleFullscreen());
+    }
+
+    function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+            const el = document.documentElement;
+            const req = el.requestFullscreen || el.webkitRequestFullscreen;
+            if (req) req.call(el);
+        } else {
+            const exit = document.exitFullscreen || document.webkitExitFullscreen;
+            if (exit) exit.call(document);
+        }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Рантайм                                                             */
+    /* ------------------------------------------------------------------ */
+
+    function start(config) {
+        const params = new URLSearchParams(location.search);
+        const isPreview = params.get('preview') === '1';
+
+        const canvas = document.getElementById('canvas') || document.querySelector('canvas');
+        if (!canvas) throw new Error('kit.js: не найден <canvas id="canvas">');
+
+        /* GPU-сценам 2D-контекст не нужен и вреден: canvas с 2D-контекстом
+         * нельзя перевести в webgpu-контекст (getContext вернёт null), и
+         * сцена молча упадёт в fallback. Таким сценам kit.js даёт объект
+         * с пустым ctx: сцены сами создают webgpu-контекст и 2D-контекст
+         * только для fallback-пути. */
+        const wantsGPU = config.gpu === true;
+        const ctx = wantsGPU ? null : canvas.getContext('2d', { alpha: false });
+
+        const s = {
+            canvas: canvas,
+            ctx: ctx,
+            w: 0,
+            h: 0,
+            dpr: 1,
+            t: 0,
+            dt: 0,
+            frameCount: 0,
+            isPreview: isPreview,
+            quality: 1,
+            random: rng(Date.now() & 0xffffffff)
+        };
+
+        /* Размеры и DPR */
+        let firstResize = true;
+        function resize() {
+            const cssW = window.innerWidth;
+            const cssH = window.innerHeight;
+            const dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP) * s.quality;
+            canvas.width = Math.round(cssW * dpr);
+            canvas.height = Math.round(cssH * dpr);
+            canvas.style.width = cssW + 'px';
+            canvas.style.height = cssH + 'px';
+            if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            s.w = cssW;
+            s.h = cssH;
+            s.dpr = dpr;
+            if (config.init) config.init.call(config, s, firstResize);
+            firstResize = false;
+        }
+
+        let resizeTimer = 0;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(resize, 120);
+        });
+
+        /* Цикл */
+        const minDt = 1 / 240;
+        const maxDt = 1 / 20;
+        const frameGate = isPreview ? 1000 / PREVIEW_FPS : 0;
+        let lastTime = 0;
+        let gateAcc = 0;
+        let rafId = 0;
+        let running = false;
+        let slowFrames = 0;
+
+        function loop(now) {
+            if (!running) return;
+            const raw = lastTime ? (now - lastTime) / 1000 : 1 / 60;
+            lastTime = now;
+
+            if (frameGate) {
+                gateAcc += raw * 1000;
+                if (gateAcc < frameGate) {
+                    rafId = requestAnimationFrame(loop);
+                    return;
+                }
+                gateAcc = 0;
+            }
+
+            const dt = clamp(raw, minDt, maxDt);
+            s.dt = dt;
+            s.t += isPreview ? dt * 0.6 : dt;
+            s.frameCount++;
+
+            if (config.frame) {
+                try {
+                    config.frame.call(config, s);
+                } catch (e) {
+                    /* Ошибка кадра не должна убивать цикл: один раз
+                     * сообщаем и продолжаем — сцена сама решит, что делать. */
+                    if (!s._frameErrShown) {
+                        s._frameErrShown = true;
+                        reportFrameError(e);
+                    }
+                }
+            }
+
+            // Адаптивное качество: если стабильно тормозит — снижаем DPR
+            if (raw > 1 / 28) {
+                slowFrames++;
+                if (slowFrames > 90 && s.quality > 0.55) {
+                    s.quality = Math.max(0.55, s.quality - 0.25);
+                    slowFrames = 0;
+                    resize();
+                }
+            } else if (slowFrames > 0) {
+                slowFrames--;
+            }
+
+            rafId = requestAnimationFrame(loop);
+        }
+
+        function play() {
+            if (running) return;
+            running = true;
+            lastTime = 0;
+            rafId = requestAnimationFrame(loop);
+        }
+
+        function pause() {
+            running = false;
+            cancelAnimationFrame(rafId);
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) pause();
+            else play();
+        });
+
+        /* Escape: сначала выход из фуллскрина, потом назад в галерею */
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                if (document.fullscreenElement) {
+                    const exit = document.exitFullscreen || document.webkitExitFullscreen;
+                    if (exit) exit.call(document);
+                } else {
+                    window.location.href = '../../index.html';
+                }
+            }
+            if (config.onKey) config.onKey(e, s);
+        });
+
+        if (config.onPointer !== false) {
+            const send = (type) => (e) => {
+                if (!config[type]) return;
+                const rect = canvas.getBoundingClientRect();
+                config[type].call(config, {
+                    x: e.clientX - rect.left,
+                    y: e.clientY - rect.top,
+                    nx: (e.clientX - rect.left) / s.w,
+                    ny: (e.clientY - rect.top) / s.h
+                }, s);
+            };
+            canvas.addEventListener('pointermove', send('onPointerMove'));
+            canvas.addEventListener('pointerdown', send('onPointerDown'));
+            canvas.addEventListener('pointerup', send('onPointerUp'));
+        }
+
+        injectChrome(isPreview, config.title || document.title);
+        document.title = config.title || document.title;
+
+        resize();
+        play();
+        return s;
+    }
+
+    installSoftBlur();
+
+    window.SS = {
+        start: start,
+        toggleFullscreen: toggleFullscreen,
+        clamp: clamp,
+        lerp: lerp,
+        smoothstep: smoothstep,
+        TAU: TAU,
+        rng: rng,
+        makeNoise: makeNoise,
+        hsl: hsl,
+        glow: glow,
+        vignette: vignette,
+        PALETTES: PALETTES,
+        paletteToColors: paletteToColors
+    };
+})();
+
+/* Screen Dreams — GPU-модуль для WebGPU-сцен.
+ *
+ * Чистый нативный API, ноль зависимостей. Подключается в index.html
+ * после script.js (вшивается tools/jekyllify.mjs):
+ *   <script src="script.js"></script>
+ *   <script src="webgpu.js"></script>
+ *
+ * Контракт сцены:
+ *   SS.start({
+ *     gpu: true,                       // объявление: вшить webgpu.js
+ *     init(s) { ... },                 // CPU-путь (fallback или данные сцены)
+ *     frame(s) { ... }                 // вызывается каждый кадр
+ *   });
+ *
+ * Сцена может работать и на GPU, и на Canvas 2D: если WebGPU нет,
+ * kit.js вызывает тот же frame(s), и сцена обязана уметь рисовать
+ * через 2D-контекст (проверка: window.SS.gpu && window.SS.gpu.supported()).
+ *
+ * Что даёт модуль:
+ *  - инициализация adapter/device/context с DPR как у kit.js;
+ *  - палитра WGSL-чанков (шум, палитры, хеши) для вставки в шейдеры;
+ *  - буфер частиц (position/velocity/color) с упаковкой во float32;
+ *  - fullscreen-треугольник и helper для render/compute pipeline;
+ *  - кадры через requestAnimationFrame — цикл общий с kit.js.
+ */
+(function () {
+    'use strict';
+
+    /* ------------------------------------------------------------------ */
+    /* WGSL-чанты: общие для сцен функции                                  */
+    /* ------------------------------------------------------------------ */
+
+    /* Хеш-функции и шум. Вставляются в compute/fragment шейдеры.
+     * ВНИМАНИЕ: имена локальных переменных внутри функций не должны
+     * совпадать с именами параметров — WGSL считает это redeclaration. */
+    const WGSL_NOISE = `
+fn hash21(p0: vec2<f32>) -> f32 {
+    var q = fract(p0 * vec2(123.34, 456.21));
+    q += dot(q, q + 45.32);
+    return fract(q.x * q.y);
+}
+
+fn hash31(p0: vec3<f32>) -> f32 {
+    var q = fract(p0 * vec3(123.34, 456.21, 789.92));
+    q += dot(q, q + 45.32);
+    return fract((q.x + q.y) * q.z);
+}
+
+fn noise2(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(hash21(i), hash21(i + vec2(1, 0)), u.x),
+        mix(hash21(i + vec2(0, 1)), hash21(i + vec2(1, 1)), u.x),
+        u.y
+    );
+}
+
+fn fbm2(p: vec2<f32>) -> f32 {
+    var sum = 0.0;
+    var amp = 0.5;
+    var q = p;
+    for (var i = 0; i < 5; i = i + 1) {
+        sum = sum + amp * noise2(q);
+        q = q * 2.03;
+        amp = amp * 0.5;
+    }
+    return sum;
+}
+
+fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
+    let i = floor(h * 6.0);
+    let f = fract(h * 6.0);
+    let p = vec3(v, v * (1.0 - s), v * (1.0 - s * f));
+    let q = vec3(v * (1.0 - s * (1.0 - f)), v * (1.0 - s), v);
+    let r = i % 6.0;
+    if (r < 1.0) { return vec3(p.x, q.z, p.y); }
+    if (r < 2.0) { return vec3(p.y, p.x, q.y); }
+    if (r < 3.0) { return vec3(q.y, p.y, p.x); }
+    if (r < 4.0) { return vec3(p.z, q.x, p.y); }
+    if (r < 5.0) { return vec3(p.y, p.z, q.x); }
+    return vec3(q.y, p.y, p.z);
+}
+`;
+
+    /* ------------------------------------------------------------------ */
+    /* GPU-объект сцены                                                    */
+    /* ------------------------------------------------------------------ */
+
+    class GPU {
+        constructor(canvas, s) {
+            this.canvas = canvas;
+            this.s = s;
+            this.device = null;
+            this.context = null;
+            this.pipelines = {};
+            this.buffers = {};
+            this.ready = false;
+        }
+
+        /** Инициализация устройства и контекста. Бросает, если WebGPU нет. */
+        async open() {
+            if (!navigator.gpu) throw new Error('WebGPU не поддерживается');
+            const adapter = await navigator.gpu.requestAdapter({
+                powerPreference: 'high-performance'
+            });
+            if (!adapter) throw new Error('GPU-адаптер не найден');
+            this.device = await adapter.requestDevice();
+            installDeviceHooks(this.device);
+            this.context = this.canvas.getContext('webgpu');
+            if (!this.context) throw new Error('webgpu-context не получен');
+            const format = navigator.gpu.getPreferredCanvasFormat();
+            this.format = format;
+            this.context.configure({
+                device: this.device,
+                format: format,
+                alphaMode: 'premultiplied'
+            });
+            this.ready = true;
+            return this;
+        }
+
+        /** Вызывается сценой при resize: перенастраивает контекст под новый размер. */
+        resize() {
+            if (this.context) {
+                this.context.configure({
+                    device: this.device,
+                    format: this.format,
+                    alphaMode: 'premultiplied'
+                });
+            }
+        }
+
+        /** Компиляция шейдера с общими чанками. */
+        shader(code) {
+            return this.device.createShaderModule({ code: WGSL_NOISE + code });
+        }
+
+        /** Render pipeline: fullscreen-треугольник, аддитивный блендинг по умолчанию. */
+        renderPipeline(name, opts) {
+            if (this.pipelines[name]) return this.pipelines[name];
+            const module = typeof opts.module === 'string' ? this.shader(opts.module) : opts.module;
+            /* Аддитивный блендинг по умолчанию. ВАЖНО: Chromium требует
+             * явные alpha-факторы — без них createRenderPipeline падает
+             * с «blend.alpha: Required member is undefined», и вся сцена
+             * молча уходит в fallback. Поэтому alpha задаётся явно. */
+            const blend = opts.blend === false
+                ? undefined
+                : {
+                    color: {
+                        srcFactor: 'src-alpha',
+                        dstFactor: 'one',
+                        operation: 'add'
+                    },
+                    alpha: {
+                        srcFactor: 'one',
+                        dstFactor: 'one',
+                        operation: 'add'
+                    }
+                };
+            const pipe = this.device.createRenderPipeline({
+                layout: 'auto',
+                vertex: { module, entryPoint: opts.vertex || 'vs_main' },
+                fragment: {
+                    module,
+                    entryPoint: opts.fragment || 'fs_main',
+                    targets: [{ format: this.format, blend }]
+                },
+                primitive: { topology: 'triangle-list' },
+                ...(opts.depth ? { depthStencil: opts.depth } : {})
+            });
+            this.pipelines[name] = pipe;
+            return pipe;
+        }
+
+        /** Compute pipeline. */
+        computePipeline(name, code, entry) {
+            if (this.pipelines[name]) return this.pipelines[name];
+            const module = typeof code === 'string' ? this.shader(code) : code;
+            const pipe = this.device.createComputePipeline({
+                layout: 'auto',
+                compute: { module, entryPoint: entry || 'main' }
+            });
+            this.pipelines[name] = pipe;
+            return pipe;
+        }
+
+        /** Буфер с флагами; при sizeChanged пересоздаётся. */
+        buffer(name, data, usage, sizeChanged) {
+            let b = this.buffers[name];
+            if (b && !sizeChanged && b.data === data) return b;
+            if (b) b.buffer.destroy();
+            const size = data.byteLength;
+            const buffer = this.device.createBuffer({
+                size: Math.max(4, size),
+                usage: usage | GPU.STORAGE | GPU.COPY_DST
+            });
+            this.device.queue.writeBuffer(buffer, 0, data);
+            b = this.buffers[name] = { buffer, data, size };
+            return b;
+        }
+
+        /** Кадрирование: begin render pass с очисткой цветом. */
+        frameBegin(color) {
+            this.encoder = this.device.createCommandEncoder();
+            this.pass = this.encoder.beginRenderPass({
+                colorAttachments: [{
+                    view: this.context.getCurrentTexture().createView(),
+                    clearValue: color || { r: 0, g: 0, b: 0, a: 1 },
+                    loadOp: 'clear',
+                    storeOp: 'store'
+                }]
+            });
+        }
+
+        frameEnd() {
+            this.pass.end();
+            this.device.queue.submit([this.encoder.finish()]);
+        }
+    }
+
+    GPU.STORAGE = 0x00000080; // 0x80
+    GPU.COPY_DST = 0x00000002; // 0x02
+    GPU.COPY_SRC = 0x00000001; // 0x01
+    GPU.MAP_READ = 0x00000004; // 0x04
+    GPU.MAP_WRITE = 0x00000008; // 0x08
+    GPU.VERTEX = 0x00000020; // 0x20
+
+    /* Глобальный флаг ошибок шейдеров: сцены могут проверить, что их
+     * GPU-пайплайн действительно скомпилировался и рисует, а не молча
+     * упал в fallback. Сцена может повесить обработчик: gpu.onError = fn. */
+    window.__sdShaderError = null;
+
+    function reportShaderError(msg) {
+        window.__sdShaderError = msg;
+        if (api.onError) {
+            try { api.onError(msg); } catch (e) { /* ошибки обработчика игнорируем */ }
+        }
+    }
+
+    /* Ловим ошибки компиляции шейдеров и ошибки устройства: по умолчанию
+     * WebGPU молчит, и сцена думает, что она на GPU, хотя рисует fallback. */
+    function installDeviceHooks(device) {
+        const origUncx = device.uncapturedError;
+        device.uncapturedError = function (error) {
+            reportShaderError((error && error.message) || 'неизвестная ошибка устройства');
+            if (origUncx) origUncx.call(this, error);
+        };
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Регистрация в SS                                                    */
+    /* ------------------------------------------------------------------ */
+
+    /* Инициализация GPU из сцены: SS.gpu.open(canvas) → GPU-объект.
+     * Сцена обязана сама проверить SS.gpu.supported() и иметь fallback. */
+    async function open(canvas) {
+        const gpu = new GPU(canvas);
+        await gpu.open();
+        return gpu;
+    }
+
+    const api = {
+        GPU: GPU,
+        WGSL_NOISE: WGSL_NOISE,
+        open: open,
+        /** Есть ли WebGPU в этом браузере. */
+        supported() {
+            return typeof navigator !== 'undefined' && !!navigator.gpu;
+        },
+        /** Была ли ошибка компиляции/устройства с момента запуска. */
+        error() {
+            return window.__sdShaderError;
+        },
+        onError: null
+    };
+
+    if (window.SS) {
+        window.SS.gpu = api;
+        window.SS.hasGPU = api.supported;
+    } else {
+        window.SSGPU = api;
+    }
+})();
+/* script.js */
+/* Шаблон заставки.
+ *
+ * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
+ * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
+ * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
+ * отбивает метка kit.js, ниже идёт только код сцены.
+ */
+/* Reaction — реакция-диффузия (серый-скоринг) на compute shader.
+ *
+ * Модель Gray-Scott: два «химиката» U и V диффундируют и реагируют,
+ * порождая узоры: пятна, полосы, кораллы,mitosis. Параметры (F, k)
+ * медленно дрейфуют во времени, узоры перерождаются.
+ *
+ * Симуляция на compute shader: сетка 512×512, каждый пиксель —
+ * ячейка. Отрисовка — fragment-шейдер, раскрашивающий концентрацию
+ * V в красивый градиент.
+ *
+ * Fallback: упрощённые пятна на Canvas 2D.
+ */
+SS.start({
+    title: 'Reaction',
+    gpu: true,
+
+    init(s) {
+        s.random = SS.rng(787878);
+        this.initGrid(s);
+    },
+
+    initGrid(s) {
+        const n = 512;
+        s.gridSize = n;
+        s.U = new Float32Array(n * n);
+        s.V = new Float32Array(n * n);
+        // Инициализация: U=1, V=0, плюс случайные пятна V
+        for (let i = 0; i < n * n; i++) {
+            s.U[i] = 1;
+            s.V[i] = 0;
+        }
+        for (let k = 0; k < 20; k++) {
+            const cx = Math.floor(s.random() * n);
+            const cy = Math.floor(s.random() * n);
+            const r = 3 + Math.floor(s.random() * 6);
+            for (let dy = -r; dy <= r; dy++) {
+                for (let dx = -r; dx <= r; dx++) {
+                    const x = cx + dx;
+                    const y = cy + dy;
+                    if (x >= 0 && x < n && y >= 0 && y < n) {
+                        s.V[y * n + x] = 1;
+                    }
+                }
+            }
+        }
+        s._gpu = null;
+        s._gpuReady = false;
+    },
+
+    async initGPU(s) {
+        if (!SS.gpu || !SS.gpu.supported()) return false;
+        try {
+            const gpu = await SS.gpu.open(s.canvas);
+            s._gpu = gpu;
+            const n = s.gridSize;
+
+            gpu.computePipeline('grayscott', `
+                struct Params {
+                    dt: f32,
+                    size: u32,
+                    F: f32,
+                    k: f32,
+                };
+                @group(0) @binding(0) var<storage, read> Uin: array<f32>;
+                @group(0) @binding(1) var<storage, read> Vin: array<f32>;
+                @group(0) @binding(2) var<storage, read_write> Uout: array<f32>;
+                @group(0) @binding(3) var<storage, read_write> Vout: array<f32>;
+                @group(0) @binding(4) var<uniform> params: Params;
+
+                @compute @workgroup_size(16, 16)
+                fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+                    let n = params.size;
+                    let x = gid.x;
+                    let y = gid.y;
+                    if (x >= n || y >= n) { return; }
+                    let i = y * n + x;
+
+                    // Лапласиан 3×3
+                    var lu = 0.0;
+                    var lv = 0.0;
+                    for (var dy = -1; dy <= 1; dy = dy + 1) {
+                        for (var dx = -1; dx <= 1; dx = dx + 1) {
+                            let nx = (x + dx + n) % n;
+                            let ny = (y + dy + n) % n;
+                            let j = ny * n + nx;
+                            let w = select(1.0, 0.05, dx == 0 && dy == 0);
+                            lu += Uin[j] * w;
+                            lv += Vin[j] * w;
+                        }
+                    }
+                    // Нормируем (сумма весов = 5*1 + 4*0.05 = 5.2)
+                    lu /= 5.2;
+                    lv /= 5.2;
+
+                    let u = Uin[i];
+                    let v = Vin[i];
+                    let uvv = u * v * v;
+                    let du = 0.20 * (lu - u) + uvv - params.F * u;
+                    let dv = 0.10 * (lv - v) - uvv + (params.F + params.k) * v;
+
+                    Uout[i] = clamp(u + du * params.dt, 0.0, 1.0);
+                    Vout[i] = clamp(v + dv * params.dt, 0.0, 1.0);
+                }
+            `);
+
+            gpu.renderPipeline('render', {
+                module: gpu.shader(`
+                    struct VSOut {
+                        @builtin(position) pos: vec4<f32>,
+                        @location(0) uv: vec2<f32>,
+                    };
+                    struct Params {
+                        size: f32,
+                        _pad: vec3<f32>,
+                    };
+                    @group(0) @binding(0) var<storage, read> V: array<f32>;
+                    @group(0) @binding(1) var<uniform> params: Params;
+
+                    @vertex
+                    fn vs_main(@builtin(vertex_index) vi: u32) -> VSOut {
+                        var out: VSOut;
+                        var p = array<vec2<f32>, 3>(
+                            vec2<f32>(-1.0, -1.0),
+                            vec2<f32>(3.0, -1.0),
+                            vec2<f32>(-1.0, 3.0)
+                        );
+                        out.pos = vec4<f32>(p[vi], 0.0, 1.0);
+                        out.uv = (p[vi] + 1.0) * 0.5;
+                        return out;
+                    }
+
+                    @fragment
+                    fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
+                        let n = u32(params.size);
+                        let x = u32(in.uv.x * params.size);
+                        let y = u32((1.0 - in.uv.y) * params.size);
+                        let v = V[y * n + x];
+                        // Красивый градиент: тёмно-синий → бирюзовый → жёлтый
+                        let t = clamp(v * 2.5, 0.0, 1.0);
+                        var col = hsv2rgb(mix(0.55, 0.15, t), 0.8, t * 1.2);
+                        col += vec3<f32>(0.02, 0.03, 0.06);
+                        return vec4<f32>(col, 1.0);
+                    }
+                `),
+                blend: false
+            });
+
+            // Двойная буферизация: ping-pong
+            gpu.buffer('Uin', s.U, SS.gpu.GPU.STORAGE | 0x01 | 0x02);
+            gpu.buffer('Vin', s.V, SS.gpu.GPU.STORAGE | 0x01 | 0x02);
+            gpu.buffer('Uout', new Float32Array(n * n), SS.gpu.GPU.STORAGE | 0x01 | 0x02);
+            gpu.buffer('Vout', new Float32Array(n * n), SS.gpu.GPU.STORAGE | 0x01 | 0x02);
+            gpu.buffer('params', new Float32Array([0.5, n, 0.037, 0.06]), 0x02, true);
+            s._pingPong = false;
+            s._gpuReady = true;
+            return true;
+        } catch (e) {
+            return false;
+        }
+    },
+
+    async frame(s) {
+        if (s._gpu === null && !s._gpuTried) {
+            s._gpuTried = true;
+            await this.initGPU(s);
+        }
+
+        if (s._gpuReady && s._gpu) {
+            const gpu = s._gpu;
+            const n = s.gridSize;
+
+            // Дрейф параметров F и k
+            const F = 0.037 + Math.sin(s.t * 0.05) * 0.004;
+            const k = 0.06 + Math.cos(s.t * 0.03) * 0.005;
+            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0,
+                new Float32Array([0.5, n, F, k]));
+
+            const cencode = gpu.device.createCommandEncoder();
+            const cpass = cencode.beginComputePass();
+            cpass.setPipeline(gpu.pipelines.grayscott);
+
+            const ping = s._pingPong;
+            const inU = ping ? gpu.buffers.Uout : gpu.buffers.Uin;
+            const inV = ping ? gpu.buffers.Vout : gpu.buffers.Vin;
+            const outU = ping ? gpu.buffers.Uin : gpu.buffers.Uout;
+            const outV = ping ? gpu.buffers.Vin : gpu.buffers.Vout;
+
+            cpass.setBindGroup(0, gpu.device.createBindGroup({
+                layout: gpu.pipelines.grayscott.getBindGroupLayout(0),
+                entries: [
+                    { binding: 0, resource: { buffer: inU.buffer } },
+                    { binding: 1, resource: { buffer: inV.buffer } },
+                    { binding: 2, resource: { buffer: outU.buffer } },
+                    { binding: 3, resource: { buffer: outV.buffer } },
+                    { binding: 4, resource: { buffer: gpu.buffers.params.buffer } }
+                ]
+            }));
+            cpass.dispatchWorkgroups(Math.ceil(n / 16), Math.ceil(n / 16));
+            cpass.end();
+            gpu.device.queue.submit([cencode.finish()]);
+            s._pingPong = !ping;
+
+            // Отрисовка: берём актуальный V
+            const viewV = s._pingPong ? gpu.buffers.Vin : gpu.buffers.Vout;
+            gpu.frameBegin({ r: 0, g: 0, b: 0, a: 1 });
+            gpu.pass.setPipeline(gpu.pipelines.render);
+            gpu.pass.setBindGroup(0, gpu.device.createBindGroup({
+                layout: gpu.pipelines.render.getBindGroupLayout(0),
+                entries: [
+                    { binding: 0, resource: { buffer: viewV.buffer } },
+                    { binding: 1, resource: { buffer: gpu.buffers.params.buffer } }
+                ]
+            }));
+            gpu.pass.draw(3);
+            gpu.frameEnd();
+            return;
+        }
+
+        this.drawFallback(s);
+    },
+
+    drawFallback(s) {
+        const { ctx, w, h, t } = s;
+        if (!ctx) return;
+        ctx.fillStyle = '#02030a';
+        ctx.fillRect(0, 0, w, h);
+        // Упрощённые пятна
+        for (let i = 0; i < 30; i++) {
+            const x = ((i * 7919) % 100) / 100 * w;
+            const y = ((i * 104729) % 100) / 100 * h;
+            const r = 20 + (i % 5) * 15;
+            const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
+            grad.addColorStop(0, 'rgba(80,200,220,0.4)');
+            grad.addColorStop(1, 'rgba(20,40,80,0)');
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, SS.TAU);
+            ctx.fill();
+        }
+        SS.vignette(ctx, w, h, 0.85);
+    }
+});

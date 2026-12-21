@@ -2506,6 +2506,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "reaction",
+      "name": "Reaction",
+      "description": "Реакция-диффузия Gray-Scott: узоры на compute shader, сетка 512x512",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/reaction/",
+      "tags": [
+        "reaction",
+        "diffusion",
+        "gray-scott",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "retro",
       "name": "Retro",
       "description": "Пиксельная аркада с бегущей полосой земли",
@@ -3146,7 +3161,7 @@
       "name": "Undercurrent",
       "description": "Подводные течения: 20 000 частиц в curl-noise поле",
       "category": "Природа",
-      "preview": "",
+      "preview": "images/previews/undercurrent.png",
       "path": "screensavers/undercurrent/",
       "tags": [
         "ocean",
