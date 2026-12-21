@@ -1944,7 +1944,7 @@
       "name": "Murmuration",
       "description": "Скворединое стадо: 5 000 птиц, полный boids на compute shader",
       "category": "Природа",
-      "preview": "",
+      "preview": "images/previews/murmuration.png",
       "path": "screensavers/murmuration/",
       "tags": [
         "birds",
@@ -2572,6 +2572,21 @@
         "space",
         "planet",
         "saturn"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "schooloffish",
+      "name": "Schooloffish",
+      "description": "Стадо рыб: 3 000 особей, boids + каустика на compute shader",
+      "category": "Природа",
+      "preview": "",
+      "path": "screensavers/schooloffish/",
+      "tags": [
+        "fish",
+        "boids",
+        "underwater",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
