@@ -63,35 +63,51 @@ export async function settle(page, ms = 2500) {
     );
 }
 
-/** Средняя яркость, дисперсия и число цветов — для проверки «не пустой ли кадр». */
+/** Средняя яркость, дисперсия и число цветов — для проверки «не пустой ли кадр».
+ *  ВАЖНО: для GPU-сцен drawImage(canvas) в headless возвращает пустой кадр
+ *  (composited canvas не читается через 2D). Читаем через toDataURL + Image:
+ *  этот путь отдаёт реальные пиксели WebGPU-рендера. */
 export async function frameStats(page) {
     return page.evaluate(() => {
         const canvas = document.querySelector('canvas');
         if (!canvas) return { error: 'нет canvas' };
-        const w = Math.min(canvas.width, 640);
-        const h = Math.min(canvas.height, 360);
-        const scratch = document.createElement('canvas');
-        scratch.width = w;
-        scratch.height = h;
-        const g = scratch.getContext('2d');
-        g.drawImage(canvas, 0, 0, w, h);
-        const d = g.getImageData(0, 0, w, h).data;
-        let sum = 0;
-        let sumSq = 0;
-        const seen = new Set();
-        const n = w * h;
-        for (let i = 0; i < d.length; i += 4) {
-            const lum = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-            sum += lum;
-            sumSq += lum * lum;
-            if (i % 64 === 0) seen.add((d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | (d[i + 2] >> 3));
+        let url;
+        try {
+            url = canvas.toDataURL();
+        } catch (e) {
+            return { error: 'toDataURL: ' + e.message };
         }
-        const mean = sum / n;
-        return {
-            mean: +mean.toFixed(2),
-            variance: +(sumSq / n - mean * mean).toFixed(2),
-            colors: seen.size
-        };
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+                const w = Math.min(img.width, 640);
+                const h = Math.min(img.height, 360);
+                const scratch = document.createElement('canvas');
+                scratch.width = w;
+                scratch.height = h;
+                const g = scratch.getContext('2d');
+                g.drawImage(img, 0, 0, w, h);
+                const d = g.getImageData(0, 0, w, h).data;
+                let sum = 0;
+                let sumSq = 0;
+                const seen = new Set();
+                const n = w * h;
+                for (let i = 0; i < d.length; i += 4) {
+                    const lum = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+                    sum += lum;
+                    sumSq += lum * lum;
+                    if (i % 64 === 0) seen.add((d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | (d[i + 2] >> 3));
+                }
+                const mean = sum / n;
+                resolve({
+                    mean: +mean.toFixed(2),
+                    variance: +(sumSq / n - mean * mean).toFixed(2),
+                    colors: seen.size
+                });
+            };
+            img.onerror = () => resolve({ error: 'img onerror' });
+            img.src = url;
+        });
     });
 }
 
