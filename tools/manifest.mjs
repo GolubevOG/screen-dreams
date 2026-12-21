@@ -269,6 +269,7 @@ const META = {
     "clustering": ["Clustering", "Кластеризация частиц с фазовыми переходами на compute shader", ["clustering","particles","phase","gpu"]],
     "strangeattr": ["Strangeattr", "Странный аттрактор Лоренца: 10 000 точек на compute shader", ["lorenz","attractor","chaos","gpu"]],
     "phasing": ["Phasing", "Волновые интерференции: 5 источников, стоячие волны и биения", ["waves","interference","phases","gpu"]],
+    "phasediff": ["Phasediff", "Фазовые поля и домены: сетка осцилляторов Куромото", ["kuramoto","domains","phase","gpu"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
@@ -282,7 +283,7 @@ const CATEGORIES = {
     'Абстракция': ['particles', 'gradient', 'plasma', 'confetti', 'pulse', 'dna', 'bubbles', 'circle',
         'ripple', 'spiral', 'crystal', 'geometric', 'neon', 'flowfield', 'mystify', 'pipes', 'donut',
         'fractaltree', 'mandelbrot', 'julia', 'moire', 'voronoi', 'kaleidoscope', 'metaballs', 'truchet',
-        'harmonograph', 'magnetic', 'fractalterrain', 'ferrofluid', 'chladni', 'lissajous', 'temari', 'fluidink', 'marble', 'lightningsphere', 'sobel', 'stainedglass', 'kintsugi', 'obsidian', 'papercut', "cathedrallight", "neonalley", "origamibirds", "inkwash", "liquidchrome", "emberfield", "glassharmonica", "featherfall", "kilnglaze", "loom", "marblerun", "tenprint", "spotlight", "truisms", "quasicrystal", "pointillize", "holzer", "phyllotaxis", "glitch", "hilbert", "spirograph", "reaction", "clustering", "strangeattr", "phasing"],
+        'harmonograph', 'magnetic', 'fractalterrain', 'ferrofluid', 'chladni', 'lissajous', 'temari', 'fluidink', 'marble', 'lightningsphere', 'sobel', 'stainedglass', 'kintsugi', 'obsidian', 'papercut', "cathedrallight", "neonalley", "origamibirds", "inkwash", "liquidchrome", "emberfield", "glassharmonica", "featherfall", "kilnglaze", "loom", "marblerun", "tenprint", "spotlight", "truisms", "quasicrystal", "pointillize", "holzer", "phyllotaxis", "glitch", "hilbert", "spirograph", "reaction", "clustering", "strangeattr", "phasing", "phasediff"],
     'Часы': ['clock', 'flipclock', 'moonclock', 'pixelclock', 'gravityclock', 'orbitclock', 'starclock',
         'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial', 'clockworkheart', "clockworksun", "bambooclock", "tidalclock", "sliderule", "abacus", "origamicraneclock", "colorclock", "multiclock", "hudclock", "epochclock", "fractalclock", "barcodeclock", "wordclock24", "wordclockpaper", "wordclockneon", "wordclockterminal", "wordclockblueprint", "nixieclock", "vfdclock", "seg7clock", "flapclock", "polarclock", "analog24", "orlojclock", "wolfeggs", "ledmatrixclock", "cuckooclock", "braunclock", "beatclock", "cistercianclock", "liquidclock", "shadowclock", "hexclock", "crtdosclock", "flipdotclock", "marqueeclock", "worldclocks"],
     'Интерактив': ['maze', 'disco', 'firework', 'pendulum', 'sand', 'pong', 'dvd', 'breakout', 'snake',

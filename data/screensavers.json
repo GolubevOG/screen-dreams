@@ -2271,11 +2271,26 @@
       "technology": "canvas2d"
     },
     {
+      "id": "phasediff",
+      "name": "Phasediff",
+      "description": "Фазовые поля и домены: сетка осцилляторов Куромото",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/phasediff/",
+      "tags": [
+        "kuramoto",
+        "domains",
+        "phase",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "phasing",
       "name": "Phasing",
       "description": "Волновые интерференции: 5 источников, стоячие волны и биения",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/phasing.png",
       "path": "screensavers/phasing/",
       "tags": [
         "waves",
