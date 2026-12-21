@@ -631,7 +631,7 @@
       "name": "Crt",
       "description": "ЭЛТ-монитор: скан-линии, фосфорное свечение, глитч",
       "category": "Ретро",
-      "preview": "",
+      "preview": "images/previews/crt.png",
       "path": "screensavers/crt/",
       "tags": [
         "crt",
@@ -713,6 +713,21 @@
         "red",
         "sci-fi",
         "panel"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "datamosh",
+      "name": "Datamosh",
+      "description": "Глитч-артефакты цифрового сжатия: motion vectors и DCT-блоки",
+      "category": "Ретро",
+      "preview": "",
+      "path": "screensavers/datamosh/",
+      "tags": [
+        "datamosh",
+        "glitch",
+        "compression",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
