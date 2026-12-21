@@ -730,7 +730,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
                     const text = info.messages
                         .map((m) => (m.type || 'error') + ':' + m.lineNum + ': ' + m.message)
                         .join('\n');
-                    console.log('[webgpu] компиляция шейдера:\n' + text);
                     reportShaderError(text);
                 }
             }).catch(() => { /* getCompilationInfo не поддержан — молчим */ });

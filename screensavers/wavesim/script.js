@@ -730,7 +730,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
                     const text = info.messages
                         .map((m) => (m.type || 'error') + ':' + m.lineNum + ': ' + m.message)
                         .join('\n');
-                    console.log('[webgpu] компиляция шейдера:\n' + text);
                     reportShaderError(text);
                 }
             }).catch(() => { /* getCompilationInfo не поддержан — молчим */ });
@@ -1128,10 +1127,12 @@ SS.start({
             cpass.setPipeline(gpu.pipelines.wave);
 
             // Волновое уравнение: field ← out, prev ← field
+            // Ping-pong через 3 буфера: выход никогда не пересекается с входами
+            // (иначе один буфер на read + read_write → конфликт sync scope).
             const ping = s._pingPong;
             const inF = ping ? gpu.buffers.out : gpu.buffers.field;
             const inP = ping ? gpu.buffers.field : gpu.buffers.prev;
-            const outF = ping ? gpu.buffers.field : gpu.buffers.out;
+            const outF = ping ? gpu.buffers.prev : gpu.buffers.out;
 
             cpass.setBindGroup(0, gpu.device.createBindGroup({
                 layout: s._waveLayout.layout,
@@ -1147,7 +1148,8 @@ SS.start({
             gpu.device.queue.submit([cencode.finish()]);
             s._pingPong = !ping;
 
-            const viewF = s._pingPong ? gpu.buffers.out : gpu.buffers.field;
+            // Новый field лежит в outF (куда писали compute).
+            const viewF = outF;
             gpu.frameBegin({ r: 0, g: 0, b: 0, a: 1 });
             gpu.pass.setPipeline(gpu.pipelines.render);
             gpu.pass.setBindGroup(0, gpu.device.createBindGroup({

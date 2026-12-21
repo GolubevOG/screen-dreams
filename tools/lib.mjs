@@ -114,3 +114,23 @@ export async function frameStats(page) {
 export function ensureDir(dir) {
     fs.mkdirSync(dir, { recursive: true });
 }
+
+/** Сохраняет canvas как PNG через toDataURL — работает для WebGPU-сцен,
+ *  где page.screenshot в headless отдаёт чёрный кадр (composited canvas
+ *  не читается через 2D). Возвращает true, если записали непустой файл. */
+export async function captureCanvas(page, filePath) {
+    const dataUrl = await page.evaluate(() => {
+        const canvas = document.querySelector('canvas');
+        if (!canvas) return null;
+        try {
+            return canvas.toDataURL('image/png');
+        } catch (e) {
+            return null;
+        }
+    });
+    if (!dataUrl) return false;
+    const b64 = dataUrl.split(',')[1];
+    if (!b64) return false;
+    fs.writeFileSync(filePath, Buffer.from(b64, 'base64'));
+    return true;
+}

@@ -6,7 +6,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, urlFor, settle, ensureDir, SHOTS, POSTERS, listDirs } from './lib.mjs';
+import { launch, urlFor, settle, ensureDir, captureCanvas, SHOTS, POSTERS, listDirs } from './lib.mjs';
 
 const args = process.argv.slice(2);
 const withPosters = args.includes('--posters');
@@ -35,11 +35,16 @@ for (const id of ids) {
     try {
         await page.goto(urlFor(id), { waitUntil: 'load', timeout: 15000 });
         await settle(page, 2500);
-        await page.screenshot({ path: file });
+        // GPU-сцены: page.screenshot в headless даёт чёрный кадр (composited
+        // canvas). Пробуем toDataURL — он отдаёт реальные пиксели WebGPU.
+        // Canvas 2D сцены тоже работают через toDataURL, так что единый путь.
+        const shotOk = await captureCanvas(page, file);
+        if (!shotOk) await page.screenshot({ path: file });
         if (withPosters) {
             await page.setViewport({ width: 640, height: 360, deviceScaleFactor: 1 });
             await settle(page, 700);
-            await page.screenshot({ path: path.join(POSTERS, id + '.png') });
+            const posterOk = await captureCanvas(page, path.join(POSTERS, id + '.png'));
+            if (!posterOk) await page.screenshot({ path: path.join(POSTERS, id + '.png') });
             await page.setViewport({ width: 1280, height: 720, deviceScaleFactor: 1 });
         }
         console.log(`${id.padEnd(18)} ok${msg.length ? '  ⚠ ' + msg[0].slice(0, 120) : ''}`);
