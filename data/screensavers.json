@@ -134,7 +134,7 @@
       "name": "Auroraborealis",
       "description": "Северное сияние: извивающиеся ленты на fragment-шейдере с fbm-шумом",
       "category": "Природа",
-      "preview": "",
+      "preview": "images/previews/auroraborealis.png",
       "path": "screensavers/auroraborealis/",
       "tags": [
         "aurora",
@@ -3138,6 +3138,21 @@
         "shadows",
         "leaves",
         "light"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "undercurrent",
+      "name": "Undercurrent",
+      "description": "Подводные течения: 20 000 частиц в curl-noise поле",
+      "category": "Природа",
+      "preview": "",
+      "path": "screensavers/undercurrent/",
+      "tags": [
+        "ocean",
+        "currents",
+        "particles",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
