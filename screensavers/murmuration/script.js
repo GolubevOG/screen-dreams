@@ -690,9 +690,7 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
         /** Инициализация устройства и контекста. Бросает, если WebGPU нет. */
         async open() {
             if (!navigator.gpu) throw new Error('WebGPU не поддерживается');
-            const adapter = await navigator.gpu.requestAdapter({
-                powerPreference: 'high-performance'
-            });
+            const adapter = await navigator.gpu.requestAdapter();
             if (!adapter) throw new Error('GPU-адаптер не найден');
             this.device = await adapter.requestDevice();
             installDeviceHooks(this.device);
@@ -722,7 +720,21 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
 
         /** Компиляция шейдера с общими чанками. */
         shader(code) {
-            return this.device.createShaderModule({ code: WGSL_NOISE + code });
+            const module = this.device.createShaderModule({ code: WGSL_NOISE + code });
+            /* Проверяем компиляцию модуля: createShaderModule не бросает
+             * ошибки парсинга — модуль становится невалидным, layout
+             * пайплайна пустым, и сцена рисует чёрный кадр. Показываем
+             * сообщения компилятора в консоль. */
+            module.getCompilationInfo().then((info) => {
+                if (info.messages.length) {
+                    const text = info.messages
+                        .map((m) => (m.type || 'error') + ':' + m.lineNum + ': ' + m.message)
+                        .join('\n');
+                    console.log('[webgpu] компиляция шейдера:\n' + text);
+                    reportShaderError(text);
+                }
+            }).catch(() => { /* getCompilationInfo не поддержан — молчим */ });
+            return module;
         }
 
         /** Render pipeline: fullscreen-треугольник, аддитивный блендинг по умолчанию. */
@@ -748,7 +760,7 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
                     }
                 };
             const pipe = this.device.createRenderPipeline({
-                layout: 'auto',
+                layout: opts.layout || 'auto',
                 vertex: { module, entryPoint: opts.vertex || 'vs_main' },
                 fragment: {
                     module,
@@ -762,31 +774,82 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
             return pipe;
         }
 
-        /** Compute pipeline. */
-        computePipeline(name, code, entry) {
+        /** Явный BindGroupLayout для uniform-полей сцены.
+         *  В Chromium 159 layout: 'auto' НЕ извлекает uniform-struct'ы:
+         *  getBindGroupLayout(0) возвращает пустой layout, createBindGroup
+         *  падает («binding index 0 not present»), и сцена рисует чёрный
+         *  кадр. Решение: описать binding'и явно и передать pipelineLayout.
+         *  usage:
+         *    const layout = gpu.uniformLayout([{ binding: 0, type: 'uniform', stages: 'all' }]);
+         *    gpu.renderPipeline('name', { layout: layout.pipeline, ... })
+         *    gpu.pass.setBindGroup(0, device.createBindGroup({ layout: layout.layout, ... }))
+         *  type: 'uniform' | 'storage-read' | 'storage-write' (для compute). */
+        uniformLayout(entries) {
+            const list = entries.map((e) => ({
+                binding: e.binding,
+                visibility: e.stages === 'compute'
+                    ? GPUShaderStage.COMPUTE
+                    : (GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT),
+                buffer: { type: e.type === 'storage-write' ? 'storage' : (e.type === 'storage-read' ? 'read-only-storage' : 'uniform') }
+            }));
+            const layout = this.device.createBindGroupLayout({ entries: list });
+            const pipeline = this.device.createPipelineLayout({ bindGroupLayouts: [layout] });
+            return { layout, pipeline };
+        }
+
+        /** Compute pipeline. opts.layout — явный pipelineLayout (см. uniformLayout).
+         *  В Chromium 159 auto-layout не извлекает uniform-struct'ы и в compute. */
+        computePipeline(name, code, entry, opts) {
             if (this.pipelines[name]) return this.pipelines[name];
             const module = typeof code === 'string' ? this.shader(code) : code;
             const pipe = this.device.createComputePipeline({
-                layout: 'auto',
+                layout: (opts && opts.layout) || 'auto',
                 compute: { module, entryPoint: entry || 'main' }
             });
             this.pipelines[name] = pipe;
             return pipe;
         }
 
-        /** Буфер с флагами; при sizeChanged пересоздаётся. */
+        /** Буфер с флагами; при sizeChanged пересоздаётся.
+         *  usage от сцены — базовый (UNIFORM 0x40, STORAGE 0x80 и т.п.).
+         *  COPY_DST добавляем всегда (writeBuffer при создании и обновлении).
+         *  ВАЖНО: нельзя форсировать STORAGE — uniform-буфтер с STORAGE-битом
+         *  Chromium отбраковывает (usage invalid), и вся сцена падает. */
         buffer(name, data, usage, sizeChanged) {
             let b = this.buffers[name];
             if (b && !sizeChanged && b.data === data) return b;
             if (b) b.buffer.destroy();
             const size = data.byteLength;
+            /* Сцены передают базовый usage числом: 0x02 (COPY_DST в старой
+             * нумерации) для uniform-буферов, STORAGE|COPY_SRC|COPY_DST для
+             * storage. В Chromium 159 нумерация GPUBufferUsage ИЗМЕНИЛАСЬ:
+             * COPY_DST=8, MAP_WRITE=2, COPY_SRC=4, MAP_READ=1. Поэтому наши
+             * старые константы 0x02/0x08 означают обратное. Приводим старые
+             * числовые usage к новым GPUBufferUsage-флагам. */
+            let finalUsage = this._toUsage(usage) | GPUBufferUsage.COPY_DST;
+            if (usage === 0x02) finalUsage |= GPUBufferUsage.UNIFORM;
             const buffer = this.device.createBuffer({
                 size: Math.max(4, size),
-                usage: usage | GPU.STORAGE | GPU.COPY_DST
+                usage: finalUsage
             });
             this.device.queue.writeBuffer(buffer, 0, data);
             b = this.buffers[name] = { buffer, data, size };
             return b;
+        }
+
+        /** Старая числовая нумерация (0x01=COPY_SRC, 0x02=COPY_DST, 0x04=MAP_READ,
+         *  0x08=MAP_WRITE, 0x20=VERTEX, 0x40=UNIFORM, 0x80=STORAGE) → новая
+         *  нумерация Chromium 159 (COPY_SRC=4, COPY_DST=8, MAP_READ=1, MAP_WRITE=2). */
+        _toUsage(oldUsage) {
+            let out = 0;
+            if (oldUsage & 0x01) out |= GPUBufferUsage.COPY_SRC; // 0x01 → COPY_SRC
+            if (oldUsage & 0x02) out |= GPUBufferUsage.COPY_DST; // 0x02 → COPY_DST
+            if (oldUsage & 0x04) out |= GPUBufferUsage.MAP_READ; // 0x04 → MAP_READ
+            if (oldUsage & 0x08) out |= GPUBufferUsage.MAP_WRITE; // 0x08 → MAP_WRITE
+            if (oldUsage & 0x20) out |= GPUBufferUsage.VERTEX; // 0x20 → VERTEX
+            if (oldUsage & 0x40) out |= GPUBufferUsage.UNIFORM; // 0x40 → UNIFORM
+            if (oldUsage & 0x80) out |= GPUBufferUsage.STORAGE; // 0x80 → STORAGE
+            return out;
         }
 
         /** Кадрирование: begin render pass с очисткой цветом. */
@@ -814,6 +877,7 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     GPU.MAP_READ = 0x00000004; // 0x04
     GPU.MAP_WRITE = 0x00000008; // 0x08
     GPU.VERTEX = 0x00000020; // 0x20
+    GPU.UNIFORM = 0x00000040; // 0x40
 
     /* Глобальный флаг ошибок шейдеров: сцены могут проверить, что их
      * GPU-пайплайн действительно скомпилировался и рисует, а не молча
@@ -828,13 +892,16 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 
     /* Ловим ошибки компиляции шейдеров и ошибки устройства: по умолчанию
-     * WebGPU молчит, и сцена думает, что она на GPU, хотя рисует fallback. */
+     * WebGPU молчит, и сцена думает, что она на GPU, хотя рисует fallback.
+     * ВАЖНО: у GPUDevice НЕТ свойства uncapturedError (старый код писал туда
+     * и ошибки глохли). Реальный API — событие 'uncapturederror' / свойство
+     * onuncapturederror. Без этого хука ошибки WGSL невидимы: сцена получает
+     * пустой bind group layout и чёрный кадр без единого сообщения. */
     function installDeviceHooks(device) {
-        const origUncx = device.uncapturedError;
-        device.uncapturedError = function (error) {
-            reportShaderError((error && error.message) || 'неизвестная ошибка устройства');
-            if (origUncx) origUncx.call(this, error);
-        };
+        device.addEventListener('uncapturederror', function (event) {
+            var err = event && event.error;
+            reportShaderError((err && err.message) || 'неизвестная ошибка устройства');
+        });
     }
 
     /* ------------------------------------------------------------------ */
@@ -922,10 +989,24 @@ SS.start({
             const gpu = await SS.gpu.open(s.canvas);
             s._gpu = gpu;
 
+            /* Chromium 159: layout 'auto' не извлекает uniform-struct'ы. */
+            const _boidsLayout = gpu.uniformLayout([
+                { binding: 0, type: 'storage-write', stages: 'compute' },
+                { binding: 1, type: 'storage-write', stages: 'compute' },
+                { binding: 2, type: 'uniform', stages: 'compute' }
+            ]);
+            s._boidsLayout = _boidsLayout;
+            const _birdsLayout = gpu.uniformLayout([
+                { binding: 0, type: 'storage-read', stages: 'all' },
+                { binding: 1, type: 'storage-read', stages: 'all' },
+                { binding: 2, type: 'uniform', stages: 'all' }
+            ]);
+            s._birdsLayout = _birdsLayout;
+
             gpu.computePipeline('boids', `
                 struct Params {
                     dt: f32,
-                    count: u32,
+                    count: f32,
                     _pad: vec2<f32>,
                 };
                 @group(0) @binding(0) var<storage, read_write> pos: array<vec2<f32>>;
@@ -936,7 +1017,7 @@ SS.start({
                 fn main(@builtin(global_invocation_id) gid: vec3<u32>,
                         @builtin(local_invocation_id) lid: vec3<u32>) {
                     let i = gid.x;
-                    if (i >= params.count) { return; }
+                    if (i >= u32(params.count)) { return; }
                     let p = pos[i];
                     let v = vel[i];
 
@@ -947,7 +1028,7 @@ SS.start({
                     var nAli = 0.0;
 
                     // Проверяем соседей (упрощённо: через всех, но с early exit)
-                    for (var j = 0u; j < params.count; j = j + 1u) {
+                    for (var j = 0u; j < u32(params.count); j = j + 1u) {
                         if (j == i) { continue; }
                         let d = pos[j] - p;
                         let dist2 = dot(d, d);
@@ -972,7 +1053,7 @@ SS.start({
                     // Ограничение скорости
                     let newV = v + acc * params.dt;
                     let spd = length(newV);
-                    vel[i] = newV * (spd > 0.6 ? 0.6 / spd : 1.0);
+                    vel[i] = newV * select(1.0, 0.6 / spd, spd > 0.6);
                     pos[i] = p + vel[i] * params.dt;
 
                     // Периодические границы
@@ -981,21 +1062,18 @@ SS.start({
                     if (pos[i].y > 1.2) { pos[i].y = -1.2; }
                     if (pos[i].y < -1.2) { pos[i].y = 1.2; }
                 }
-            `);
+            `, 'main', { layout: s._boidsLayout.pipeline });
 
             gpu.renderPipeline('birds', {
+                layout: s._birdsLayout.pipeline,
                 module: gpu.shader(`
                     struct VertexOut {
                         @builtin(position) pos: vec4<f32>,
                         @location(0) color: vec4<f32>,
                     };
-                    struct Params {
-                        scale: f32,
-                        _pad: vec3<f32>,
-                    };
                     @group(0) @binding(0) var<storage, read> pos: array<vec2<f32>>;
                     @group(0) @binding(1) var<storage, read> vel: array<vec2<f32>>;
-                    @group(0) @binding(2) var<uniform> params: Params;
+                    @group(0) @binding(2) var<uniform> params: vec4<f32>;
 
                     @vertex
                     fn vs_main(@builtin(vertex_index) vi: u32,
@@ -1012,7 +1090,7 @@ SS.start({
                             -dir * 0.008 + perp * 0.006,
                             -dir * 0.008 - perp * 0.006
                         );
-                        let clip = p * params.scale + shape[vi];
+                        let clip = p + shape[vi];
                         out.pos = vec4<f32>(clip.x, clip.y, 0.0, 1.0);
                         out.color = vec4<f32>(0.7, 0.75, 0.9, 0.85);
                         return out;
@@ -1028,6 +1106,9 @@ SS.start({
             gpu.buffer('pos', s.pos, SS.gpu.GPU.STORAGE | 0x01 | 0x02);
             gpu.buffer('vel', s.vel, SS.gpu.GPU.STORAGE | 0x01 | 0x02);
             gpu.buffer('params', new Float32Array([0.016, 5000, 0, 0]), 0x02, true);
+            // Render-пайплайн 'birds' требует свой uniform (scale): отдельный
+            // буфер scaleBuf, т.к. params (dt, count) — для compute.
+            gpu.buffer('scaleBuf', new Float32Array([1.0, 0, 0, 0]), 0x02, true);
             s._gpuReady = true;
             return true;
         } catch (e) {
@@ -1051,7 +1132,7 @@ SS.start({
             const cpass = cencode.beginComputePass();
             cpass.setPipeline(gpu.pipelines.boids);
             cpass.setBindGroup(0, gpu.device.createBindGroup({
-                layout: gpu.pipelines.boids.getBindGroupLayout(0),
+                layout: s._boidsLayout.layout,
                 entries: [
                     { binding: 0, resource: { buffer: gpu.buffers.pos.buffer } },
                     { binding: 1, resource: { buffer: gpu.buffers.vel.buffer } },
@@ -1065,14 +1146,14 @@ SS.start({
             gpu.frameBegin({ r: 0.02, g: 0.02, b: 0.05, a: 1 });
             gpu.pass.setPipeline(gpu.pipelines.birds);
             gpu.pass.setBindGroup(0, gpu.device.createBindGroup({
-                layout: gpu.pipelines.birds.getBindGroupLayout(0),
+                layout: s._birdsLayout.layout,
                 entries: [
                     { binding: 0, resource: { buffer: gpu.buffers.pos.buffer } },
                     { binding: 1, resource: { buffer: gpu.buffers.vel.buffer } },
-                    { binding: 2, resource: { buffer: params.buffer } }
+                    { binding: 2, resource: { buffer: gpu.buffers.scaleBuf.buffer } }
                 ]
             }));
-            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0,
+            gpu.device.queue.writeBuffer(gpu.buffers.scaleBuf.buffer, 0,
                 new Float32Array([Math.min(s.w, s.h) * 0.5, 0, 0, 0]));
             gpu.pass.draw(3, s.total);
             gpu.frameEnd();
