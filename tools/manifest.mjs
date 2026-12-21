@@ -282,6 +282,7 @@ const META = {
     "particleswarm": ["Particleswarm", "Оптимизация роем (PSO): 10 000 частиц ищут цели", ["pso","swarm","optimization","gpu"]],
     "hypnospace": ["Hypnospace", "Туннель из инстансированных колец: гипнотический полёт", ["tunnel","rings","hypnosis","gpu"]],
     "matrixrain": ["Matrixrain", "Цифровой дождь: 50 000 символов на compute shader", ["matrix","rain","digital","gpu"]],
+    "fireworks": ["Fireworks", "Фейерверк: 10 000 искр с гравитацией и затуханием", ["fireworks","sparks","celebration","gpu"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
@@ -302,7 +303,7 @@ const CATEGORIES = {
         'tetris', 'gravitywells', 'piano', 'paintsplat', "juggling", "dominoes"],
     'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow', "pixelgarden", "vinylspin", "defrag", "cylon", "camera", "attractmode", "beachball", "mowingman", "fish", "synthwave", "crt", "datamosh", "matrixrain"],
     'Код': ["hackertyper", "netwatch", "hexdump", "shellops", "portsweep", "levelbars", "vibeagent", "waveform", "gitgraph"],
-    'Атмосфера': ["raccoonwalk", "desertride", "coasttrain", "riverside", "nightmarket", "dinotrail", "flipscreen", "castaway", "lighthouse", "skilift", "harbor"]
+    'Атмосфера': ["raccoonwalk", "desertride", "coasttrain", "riverside", "nightmarket", "dinotrail", "flipscreen", "castaway", "lighthouse", "skilift", "harbor", "fireworks"]
 };
 
 const CATEGORY_OF = {};

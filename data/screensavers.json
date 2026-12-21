@@ -1024,6 +1024,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "fireworks",
+      "name": "Fireworks",
+      "description": "Фейерверк: 10 000 искр с гравитацией и затуханием",
+      "category": "Атмосфера",
+      "preview": "",
+      "path": "screensavers/fireworks/",
+      "tags": [
+        "fireworks",
+        "sparks",
+        "celebration",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "fish",
       "name": "Fish",
       "description": "Аквариум, в стекле которого отражается ночной город",
@@ -1949,7 +1964,7 @@
       "name": "Matrixrain",
       "description": "Цифровой дождь: 50 000 символов на compute shader",
       "category": "Ретро",
-      "preview": "",
+      "preview": "images/previews/matrixrain.png",
       "path": "screensavers/matrixrain/",
       "tags": [
         "matrix",
