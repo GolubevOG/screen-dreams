@@ -2476,6 +2476,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "rainstorm",
+      "name": "Rainstorm",
+      "description": "100 000 капель дождя с ветром и тучами на compute shader",
+      "category": "Природа",
+      "preview": "",
+      "path": "screensavers/rainstorm/",
+      "tags": [
+        "rain",
+        "storm",
+        "weather",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "retro",
       "name": "Retro",
       "description": "Пиксельная аркада с бегущей полосой земли",
@@ -2901,7 +2916,7 @@
       "name": "Swarm",
       "description": "Рой светляков с фазовой синхронизацией Куромото на compute shader",
       "category": "Природа",
-      "preview": "",
+      "preview": "images/previews/swarm.png",
       "path": "screensavers/swarm/",
       "tags": [
         "fireflies",
