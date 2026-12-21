@@ -1557,7 +1557,7 @@
       "name": "Kaleido",
       "description": "Калейдоскоп: 8-лучевая симметрия отражений",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/kaleido.png",
       "path": "screensavers/kaleido/",
       "tags": [
         "kaleidoscope",
@@ -3057,6 +3057,21 @@
         "fireflies",
         "kuramoto",
         "sync",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "synthwave",
+      "name": "Synthwave",
+      "description": "Ретровейв: неоновая сетка и закат 80-х",
+      "category": "Ретро",
+      "preview": "",
+      "path": "screensavers/synthwave/",
+      "tags": [
+        "synthwave",
+        "retro",
+        "neon",
         "gpu"
       ],
       "technology": "canvas2d"
