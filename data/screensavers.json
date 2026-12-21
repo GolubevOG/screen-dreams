@@ -1937,6 +1937,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "nebulacore",
+      "name": "Nebulacore",
+      "description": "Ядро туманности: объёмный raymarching пыльно-газового облака на GPU",
+      "category": "Космос",
+      "preview": "images/previews/nebulacore.png",
+      "path": "screensavers/nebulacore/",
+      "tags": [
+        "nebula",
+        "raymarching",
+        "space",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "neon",
       "name": "Neon",
       "description": "Неоновая вывеска на мокрой стене в ночном городе",
@@ -2739,7 +2754,7 @@
       "name": "Starsim",
       "description": "N-body симуляция 20 000 звёзд на compute shader",
       "category": "Космос",
-      "preview": "",
+      "preview": "images/previews/starsim.png",
       "path": "screensavers/starsim/",
       "tags": [
         "webgpu",
