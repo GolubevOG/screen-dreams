@@ -1272,6 +1272,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "glowworms",
+      "name": "Glowworms",
+      "description": "Светящиеся черви: 5 000 личинок с пульсацией на compute shader",
+      "category": "Природа",
+      "preview": "",
+      "path": "screensavers/glowworms/",
+      "tags": [
+        "fireflies",
+        "glowworms",
+        "dark",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "gradient",
       "name": "Gradient",
       "description": "Живой цветовой туман из плавающих светящихся сфер",
@@ -2275,7 +2290,7 @@
       "name": "Phasediff",
       "description": "Фазовые поля и домены: сетка осцилляторов Куромото",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/phasediff.png",
       "path": "screensavers/phasediff/",
       "tags": [
         "kuramoto",

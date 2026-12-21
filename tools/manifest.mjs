@@ -270,6 +270,7 @@ const META = {
     "strangeattr": ["Strangeattr", "Странный аттрактор Лоренца: 10 000 точек на compute shader", ["lorenz","attractor","chaos","gpu"]],
     "phasing": ["Phasing", "Волновые интерференции: 5 источников, стоячие волны и биения", ["waves","interference","phases","gpu"]],
     "phasediff": ["Phasediff", "Фазовые поля и домены: сетка осцилляторов Куромото", ["kuramoto","domains","phase","gpu"]],
+    "glowworms": ["Glowworms", "Светящиеся черви: 5 000 личинок с пульсацией на compute shader", ["fireflies","glowworms","dark","gpu"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
@@ -279,7 +280,7 @@ const CATEGORIES = {
         'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars', 'nebulacocoon', "comet", "lagrange", "spacejunk", "starsim", "nebulacore", "accretion", "cosmicweb", "pulsarwind", "eventhorizon"],
     'Природа': ['snow', 'rain', 'fire', 'lava', 'ocean', 'aurora', 'lightning', 'waves', 'fireflies',
         'butterfly', 'forest', 'waterfall', 'sakura', 'volcano', 'jellyfish', 'aquarium', 'tornado',
-        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm', 'umbra', 'tidepool', 'bamboorain', 'gardenlanterns', 'bioluminescence', "auroraveil", "coralbloom", "tidelines", "glassrain", "mosswall", "clouds", "yulelog", "geyser", "murmuration", "schooloffish", "swarm", "rainstorm", "auroraborealis", "undercurrent"],
+        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm', 'umbra', 'tidepool', 'bamboorain', 'gardenlanterns', 'bioluminescence', "auroraveil", "coralbloom", "tidelines", "glassrain", "mosswall", "clouds", "yulelog", "geyser", "murmuration", "schooloffish", "swarm", "rainstorm", "auroraborealis", "undercurrent", "glowworms"],
     'Абстракция': ['particles', 'gradient', 'plasma', 'confetti', 'pulse', 'dna', 'bubbles', 'circle',
         'ripple', 'spiral', 'crystal', 'geometric', 'neon', 'flowfield', 'mystify', 'pipes', 'donut',
         'fractaltree', 'mandelbrot', 'julia', 'moire', 'voronoi', 'kaleidoscope', 'metaballs', 'truchet',
