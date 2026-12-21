@@ -2347,6 +2347,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "particleswarm",
+      "name": "Particleswarm",
+      "description": "Оптимизация роем (PSO): 10 000 частиц ищут цели",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/particleswarm/",
+      "tags": [
+        "pso",
+        "swarm",
+        "optimization",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "pendulum",
       "name": "Pendulum Wave",
       "description": "Волновая машина из 24 маятников",
@@ -3487,7 +3502,7 @@
       "name": "Wavesim",
       "description": "Волновой симулятор: интерференция на сетке 256x256",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/wavesim.png",
       "path": "screensavers/wavesim/",
       "tags": [
         "waves",
