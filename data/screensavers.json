@@ -853,7 +853,7 @@
       "name": "Eventhorizon",
       "description": "Гравитационное линзирование чёрной дыры в fragment-шейдере",
       "category": "Космос",
-      "preview": "",
+      "preview": "images/previews/eventhorizon.png",
       "path": "screensavers/eventhorizon/",
       "tags": [
         "blackhole",
@@ -1936,6 +1936,21 @@
         "analog",
         "wave",
         "pattern"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "murmuration",
+      "name": "Murmuration",
+      "description": "Скворединое стадо: 5 000 птиц, полный boids на compute shader",
+      "category": "Природа",
+      "preview": "",
+      "path": "screensavers/murmuration/",
+      "tags": [
+        "birds",
+        "boids",
+        "flock",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
