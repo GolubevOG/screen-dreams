@@ -656,6 +656,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "crystalgrowth",
+      "name": "Crystalgrowth",
+      "description": "Рост кристаллов: ветвящиеся структуры на compute shader",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/crystalgrowth/",
+      "tags": [
+        "crystal",
+        "growth",
+        "branches",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "cuckooclock",
       "name": "Cuckoo Clock",
       "description": "Часы с кукушкой: резной корпус, маятник, гири, птичка куёт в начале часа",
@@ -1276,7 +1291,7 @@
       "name": "Glowworms",
       "description": "Светящиеся черви: 5 000 личинок с пульсацией на compute shader",
       "category": "Природа",
-      "preview": "",
+      "preview": "images/previews/glowworms.png",
       "path": "screensavers/glowworms/",
       "tags": [
         "fireflies",
