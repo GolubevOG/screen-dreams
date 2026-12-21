@@ -796,7 +796,7 @@
       "name": "Diffusion",
       "description": "Агрегация, ограниченная диффузией: фрактальные структуры",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/diffusion.png",
       "path": "screensavers/diffusion/",
       "tags": [
         "dla",
@@ -3479,6 +3479,21 @@
         "waves",
         "water",
         "abstract"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "wavesim",
+      "name": "Wavesim",
+      "description": "Волновой симулятор: интерференция на сетке 256x256",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/wavesim/",
+      "tags": [
+        "waves",
+        "simulation",
+        "interference",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
