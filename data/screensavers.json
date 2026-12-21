@@ -660,7 +660,7 @@
       "name": "Crystalgrowth",
       "description": "Рост кристаллов: ветвящиеся структуры на compute shader",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/crystalgrowth.png",
       "path": "screensavers/crystalgrowth/",
       "tags": [
         "crystal",
@@ -3359,6 +3359,21 @@
         "waterfall",
         "water",
         "nature"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "wavefield",
+      "name": "Wavefield",
+      "description": "Волновое поле: синусоидальные волны с интерференцией",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/wavefield/",
+      "tags": [
+        "waves",
+        "field",
+        "interference",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
