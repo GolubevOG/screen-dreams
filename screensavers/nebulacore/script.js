@@ -964,7 +964,7 @@ SS.start({
                         var ro = vec3<f32>(0.0, 0.0, -2.5);
 
                         for (var i = 0; i < 48; i = i + 1) {
-                            let p = ro + rd * (float(i) * 0.09);
+                            let p = ro + rd * (f32(i) * 0.09);
 
                             // Плотность: fbm-шум, сгущается к ядру
                             let dist = length(p);
