@@ -627,6 +627,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "crt",
+      "name": "Crt",
+      "description": "ЭЛТ-монитор: скан-линии, фосфорное свечение, глитч",
+      "category": "Ретро",
+      "preview": "",
+      "path": "screensavers/crt/",
+      "tags": [
+        "crt",
+        "retro",
+        "phosphor",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "crtdosclock",
       "name": "DOS Clock",
       "description": "Старый CRT-монитор под DOS: фосфор, скан-линии, меню и полоса помех",
@@ -3066,7 +3081,7 @@
       "name": "Synthwave",
       "description": "Ретровейв: неоновая сетка и закат 80-х",
       "category": "Ретро",
-      "preview": "",
+      "preview": "images/previews/synthwave.png",
       "path": "screensavers/synthwave/",
       "tags": [
         "synthwave",
