@@ -525,7 +525,7 @@
       "name": "Clustering",
       "description": "Кластеризация частиц с фазовыми переходами на compute shader",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/clustering.png",
       "path": "screensavers/clustering/",
       "tags": [
         "clustering",
@@ -2925,6 +2925,21 @@
         "starwars",
         "text",
         "retro"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "strangeattr",
+      "name": "Strangeattr",
+      "description": "Странный аттрактор Лоренца: 10 000 точек на compute shader",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/strangeattr/",
+      "tags": [
+        "lorenz",
+        "attractor",
+        "chaos",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
