@@ -2271,6 +2271,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "phasing",
+      "name": "Phasing",
+      "description": "Волновые интерференции: 5 источников, стоячие волны и биения",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/phasing/",
+      "tags": [
+        "waves",
+        "interference",
+        "phases",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "phyllotaxis",
       "name": "Phyllotaxis",
       "description": "Цветок из точек, разложенных по золотому углу",
@@ -2933,7 +2948,7 @@
       "name": "Strangeattr",
       "description": "Странный аттрактор Лоренца: 10 000 точек на compute shader",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/strangeattr.png",
       "path": "screensavers/strangeattr/",
       "tags": [
         "lorenz",
