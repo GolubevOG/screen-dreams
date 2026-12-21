@@ -1066,9 +1066,10 @@ SS.start({
                             vec2<f32>(0.0, 2.0), vec2<f32>(2.0, 2.0)
                         );
                         let c = corner[vi];
+                        // pos в радиусе ~[0,1] (NDC); частица мала в NDC.
                         let clip = vec2<f32>(
-                            p.x * params.scale + c.x - 1.0,
-                            y * params.scale + c.y - 1.0
+                            p.x + (c.x - 1.0) * 0.01,
+                            y + (c.y - 1.0) * 0.01
                         );
                         out.pos = vec4<f32>(clip, 0.0, 1.0);
                         // Температура: внутреннее — белое-голубое, внешнее — красное

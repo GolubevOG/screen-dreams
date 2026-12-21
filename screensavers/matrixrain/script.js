@@ -1079,9 +1079,10 @@ SS.start({
                         );
                         let c = corner[vi];
                         let size = 0.012;
+                        // p уже в NDC-диапазоне (~[-1,1]); size мал в NDC.
                         let clip = vec2<f32>(
-                            p.x * params.scale + (c.x - 0.5) * size,
-                            p.y * params.scale + (c.y - 0.5) * size
+                            p.x + (c.x - 0.5) * size,
+                            p.y + (c.y - 0.5) * size
                         );
                         out.pos = vec4<f32>(clip, 0.0, 1.0);
                         out.uv = c;

@@ -1086,9 +1086,10 @@ SS.start({
                             vec2<f32>(0.0, 2.0), vec2<f32>(2.0, 2.0)
                         );
                         let c = corner[vi];
+                        // pos уже в NDC-единицах (cx до ~0.6); частица мала.
                         let clip = vec2<f32>(
-                            p.x * params.scale + c.x - 1.0,
-                            p.y * params.scale + c.y - 1.0
+                            p.x + (c.x - 1.0) * 0.01,
+                            p.y + (c.y - 1.0) * 0.01
                         );
                         out.pos = vec4<f32>(clip, 0.0, 1.0);
                         // Яркость по остатку жизни
@@ -1109,6 +1110,8 @@ SS.start({
             gpu.buffer('life', s.life, SS.gpu.GPU.STORAGE | 0x01 | 0x02);
             gpu.buffer('hue', s.hue, SS.gpu.GPU.STORAGE | 0x01 | 0x02);
             gpu.buffer('params', new Float32Array([0.016, 0, 10000, 0, 0, 0, 0, 0]), 0x02, true);
+            // Отдельный uniform для render (params занят compute: dt/time/count/burst).
+            gpu.buffer('runi', new Float32Array([0, 0, 0, 0]), 0x02, true);
             s._gpuReady = true;
             return true;
         } catch (e) {
@@ -1155,11 +1158,9 @@ SS.start({
                     { binding: 0, resource: { buffer: gpu.buffers.pos.buffer } },
                     { binding: 1, resource: { buffer: gpu.buffers.life.buffer } },
                     { binding: 2, resource: { buffer: gpu.buffers.hue.buffer } },
-                    { binding: 3, resource: { buffer: params.buffer } }
+                    { binding: 3, resource: { buffer: gpu.buffers.runi.buffer } }
                 ]
             }));
-            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0,
-                new Float32Array([Math.min(s.w, s.h) * 0.5, 0, 0, 0]));
             gpu.pass.draw(4, s.total);
             gpu.frameEnd();
             return;

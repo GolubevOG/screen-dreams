@@ -1100,9 +1100,10 @@ SS.start({
                             vec2<f32>(0.0, 2.0), vec2<f32>(2.0, 2.0)
                         );
                         let c = corner[vi];
+                        // p уже в NDC-диапазоне; частица мала в NDC.
                         let clip = vec2<f32>(
-                            p.x * params.scale + c.x - 1.0,
-                            p.y * params.scale + c.y - 1.0
+                            p.x + (c.x - 1.0) * 0.01,
+                            p.y + (c.y - 1.0) * 0.01
                         );
                         out.pos = vec4<f32>(clip, 0.0, 1.0);
                         // Цвет по близости к pbest (нашёл «еду» — ярче)
