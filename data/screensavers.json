@@ -521,6 +521,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "clustering",
+      "name": "Clustering",
+      "description": "Кластеризация частиц с фазовыми переходами на compute shader",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/clustering/",
+      "tags": [
+        "clustering",
+        "particles",
+        "phase",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "coasttrain",
       "name": "Coasttrain",
       "description": "Вид из окна поезда: море, скалы и закат за стеклом",
@@ -2510,7 +2525,7 @@
       "name": "Reaction",
       "description": "Реакция-диффузия Gray-Scott: узоры на compute shader, сетка 512x512",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/reaction.png",
       "path": "screensavers/reaction/",
       "tags": [
         "reaction",
