@@ -3,7 +3,7 @@
 Коллекция из 256 скринсейверов для браузера: космос, природа, абстракция, часы,
 игры, ретро, терминал и медленные прогулки.
 Всё без CDN и внешних картинок — работает офлайн. Лёгкие сцены на Canvas 2D,
-22 тяжёлые — на WebGPU (compute-симуляции, инстансинг, полноэкранные шейдеры).
+36 тяжёлые — на WebGPU (compute-симуляции, инстансинг, полноэкранные шейдеры).
 
 🔗 **Сайт:** [https://golubevog.github.io/screen-dreams/](https://golubevog.github.io/screen-dreams/)
 
@@ -48,7 +48,7 @@
 читаться и через десять минут: медленный темп, ясный сюжет, ни одного
 кадра-пустышки.
 
-**22 WebGPU-сцены** (этап 3, [`WEBGPU_REPORT.md`](WEBGPU_REPORT.md)) — тяжёлые
+**36 WebGPU-сцен** ([`WEBGPU_REPORT_v2.md`](WEBGPU_REPORT_v2.md)) — тяжёлые
 симуляции, которые Canvas 2D не вытянул бы:
 
 - 🌌 **Космос** — `nebulacore` (объёмный raymarching туманности), `accretion`
@@ -222,8 +222,10 @@ SS.start({
 
 ### Производительность
 
-Все 256 заставок держат не ниже 40 fps, новые GPU-сцены — 61 fps. Что для этого
-пришлось сделать:
+Все 256 заставок держат не ниже 40 fps в headless-замерах; 31 из 36 GPU-сцен —
+61 fps. Остальные (nebulacore, blackhole, strangeattr, pulsarwind, starsim) ниже
+в headless из-за software-rasterization (SwiftShader); на реальном GPU время
+кадра JS-side ~0.1 мс, бутылочное горлышко не в JS. Что пришлось сделать:
 
 - полный экран под `ctx.filter = blur()` убивает кадр — вместо него дешёвый
   блюр через уменьшенную копию и растягивание;
@@ -239,9 +241,10 @@ SS.start({
 
 ## ⚡ WebGPU
 
-22 тяжёлые сцены рендерятся на WebGPU — это compute-симуляции на десятки тысяч
+36 тяжёлых сцен рендерятся на WebGPU — это compute-симуляции на десятки тысяч
 частиц, инстансинг, полноэкранные шейдеры и аддитивный блендинг. Всё на нативном
-WebGPU API, без единой внешней зависимости.
+WebGPU API, без единой внешней зависимости. Отладка под Chromium 159 (явный bind
+group layout, выравнивание WGSL-struct, clip space) — в [`WEBGPU_REPORT_v2.md`](WEBGPU_REPORT_v2.md).
 
 ### Контракт GPU-сцены
 
@@ -299,11 +302,14 @@ SS.start({
 
 ```bash
 node tools/gpu-check.mjs <id>   # GPU-путь: 0 вызовов Canvas 2D
-node tools/fps.mjs <id>         # 61 fps без ошибок
+node tools/debug.mjs <id>       # кадр: mean/variance/colors (не пустой ли)
+node tools/fps.mjs <id>         # FPS и топ дорогих операций
 ```
 
 `gpu-check.mjs` подменяет счётчики `CanvasRenderingContext2D.prototype`:
 если все нули — сцена рисуется на реальном GPU, а не в fallback.
+`debug.mjs` читает GPU-кадр через `toDataURL()` (headless screenshot для
+WebGPU даёт чёрный кадр) и печатает mean/variance/colors.
 
 ---
 
