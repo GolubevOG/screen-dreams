@@ -261,6 +261,7 @@ const META = {
     "eventhorizon": ["Eventhorizon", "Гравитационное линзирование чёрной дыры в fragment-шейдере", ["blackhole","lensing","relativity","gpu"]],
     "murmuration": ["Murmuration", "Скворединое стадо: 5 000 птиц, полный boids на compute shader", ["birds","boids","flock","gpu"]],
     "schooloffish": ["Schooloffish", "Стадо рыб: 3 000 особей, boids + каустика на compute shader", ["fish","boids","underwater","gpu"]],
+    "swarm": ["Swarm", "Рой светляков с фазовой синхронизацией Куромото на compute shader", ["fireflies","kuramoto","sync","gpu"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
@@ -270,7 +271,7 @@ const CATEGORIES = {
         'solarsystem', 'pulsar', 'eclipse', 'deepfield', 'saturn', 'andromeda', 'stars', 'nebulacocoon', "comet", "lagrange", "spacejunk", "starsim", "nebulacore", "accretion", "cosmicweb", "pulsarwind", "eventhorizon"],
     'Природа': ['snow', 'rain', 'fire', 'lava', 'ocean', 'aurora', 'lightning', 'waves', 'fireflies',
         'butterfly', 'forest', 'waterfall', 'sakura', 'volcano', 'jellyfish', 'aquarium', 'tornado',
-        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm', 'umbra', 'tidepool', 'bamboorain', 'gardenlanterns', 'bioluminescence', "auroraveil", "coralbloom", "tidelines", "glassrain", "mosswall", "clouds", "yulelog", "geyser", "murmuration", "schooloffish"],
+        'bamboo', 'koi', 'autumn', 'desert', 'boids', 'thunder', 'hexisle', 'wingbeat', 'glacier', 'toucan', 'sandstorm', 'umbra', 'tidepool', 'bamboorain', 'gardenlanterns', 'bioluminescence', "auroraveil", "coralbloom", "tidelines", "glassrain", "mosswall", "clouds", "yulelog", "geyser", "murmuration", "schooloffish", "swarm"],
     'Абстракция': ['particles', 'gradient', 'plasma', 'confetti', 'pulse', 'dna', 'bubbles', 'circle',
         'ripple', 'spiral', 'crystal', 'geometric', 'neon', 'flowfield', 'mystify', 'pipes', 'donut',
         'fractaltree', 'mandelbrot', 'julia', 'moire', 'voronoi', 'kaleidoscope', 'metaballs', 'truchet',

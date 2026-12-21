@@ -2580,7 +2580,7 @@
       "name": "Schooloffish",
       "description": "Стадо рыб: 3 000 особей, boids + каустика на compute shader",
       "category": "Природа",
-      "preview": "",
+      "preview": "images/previews/schooloffish.png",
       "path": "screensavers/schooloffish/",
       "tags": [
         "fish",
@@ -2893,6 +2893,21 @@
         "clock",
         "sun",
         "time"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "swarm",
+      "name": "Swarm",
+      "description": "Рой светляков с фазовой синхронизацией Куромото на compute shader",
+      "category": "Природа",
+      "preview": "",
+      "path": "screensavers/swarm/",
+      "tags": [
+        "fireflies",
+        "kuramoto",
+        "sync",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
