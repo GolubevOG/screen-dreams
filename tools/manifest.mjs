@@ -281,6 +281,7 @@ const META = {
     "wavesim": ["Wavesim", "Волновой симулятор: интерференция на сетке 256x256", ["waves","simulation","interference","gpu"]],
     "particleswarm": ["Particleswarm", "Оптимизация роем (PSO): 10 000 частиц ищут цели", ["pso","swarm","optimization","gpu"]],
     "hypnospace": ["Hypnospace", "Туннель из инстансированных колец: гипнотический полёт", ["tunnel","rings","hypnosis","gpu"]],
+    "matrixrain": ["Matrixrain", "Цифровой дождь: 50 000 символов на compute shader", ["matrix","rain","digital","gpu"]],
 };
 
 /* Категории: id → раздел. Галерея фильтрует по этому полю,
@@ -299,7 +300,7 @@ const CATEGORIES = {
         'analogclock', 'binaryclock', 'wordclock', 'hourglass', 'sunriseclock', 'minimalclock', 'sundial', 'clockworkheart', "clockworksun", "bambooclock", "tidalclock", "sliderule", "abacus", "origamicraneclock", "colorclock", "multiclock", "hudclock", "epochclock", "fractalclock", "barcodeclock", "wordclock24", "wordclockpaper", "wordclockneon", "wordclockterminal", "wordclockblueprint", "nixieclock", "vfdclock", "seg7clock", "flapclock", "polarclock", "analog24", "orlojclock", "wolfeggs", "ledmatrixclock", "cuckooclock", "braunclock", "beatclock", "cistercianclock", "liquidclock", "shadowclock", "hexclock", "crtdosclock", "flipdotclock", "marqueeclock", "worldclocks"],
     'Интерактив': ['maze', 'disco', 'firework', 'pendulum', 'sand', 'pong', 'dvd', 'breakout', 'snake',
         'tetris', 'gravitywells', 'piano', 'paintsplat', "juggling", "dominoes"],
-    'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow', "pixelgarden", "vinylspin", "defrag", "cylon", "camera", "attractmode", "beachball", "mowingman", "fish", "synthwave", "crt", "datamosh"],
+    'Ретро': ['life', 'retro', 'starwars', 'toasters', 'flyingwindows', 'pacman', 'wireframe', 'terminal', 'vhssnow', "pixelgarden", "vinylspin", "defrag", "cylon", "camera", "attractmode", "beachball", "mowingman", "fish", "synthwave", "crt", "datamosh", "matrixrain"],
     'Код': ["hackertyper", "netwatch", "hexdump", "shellops", "portsweep", "levelbars", "vibeagent", "waveform", "gitgraph"],
     'Атмосфера': ["raccoonwalk", "desertride", "coasttrain", "riverside", "nightmarket", "dinotrail", "flipscreen", "castaway", "lighthouse", "skilift", "harbor"]
 };

@@ -1544,7 +1544,7 @@
       "name": "Hypnospace",
       "description": "Туннель из инстансированных колец: гипнотический полёт",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/hypnospace.png",
       "path": "screensavers/hypnospace/",
       "tags": [
         "tunnel",
@@ -1941,6 +1941,21 @@
         "matrix",
         "green",
         "text"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "matrixrain",
+      "name": "Matrixrain",
+      "description": "Цифровой дождь: 50 000 символов на compute shader",
+      "category": "Ретро",
+      "preview": "",
+      "path": "screensavers/matrixrain/",
+      "tags": [
+        "matrix",
+        "rain",
+        "digital",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
