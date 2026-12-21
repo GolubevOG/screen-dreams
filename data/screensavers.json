@@ -1540,6 +1540,21 @@
       "technology": "canvas2d"
     },
     {
+      "id": "hypnospace",
+      "name": "Hypnospace",
+      "description": "Туннель из инстансированных колец: гипнотический полёт",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/hypnospace/",
+      "tags": [
+        "tunnel",
+        "rings",
+        "hypnosis",
+        "gpu"
+      ],
+      "technology": "canvas2d"
+    },
+    {
       "id": "inkwash",
       "name": "Ink Wash",
       "description": "Тушь в воде: кляксы растекаются разводами, падает капля",
@@ -2351,7 +2366,7 @@
       "name": "Particleswarm",
       "description": "Оптимизация роем (PSO): 10 000 частиц ищут цели",
       "category": "Абстракция",
-      "preview": "",
+      "preview": "images/previews/particleswarm.png",
       "path": "screensavers/particleswarm/",
       "tags": [
         "pso",
