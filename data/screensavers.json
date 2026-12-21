@@ -586,7 +586,7 @@
       "name": "Cosmicweb",
       "description": "Крупномасштабная структура вселенной: нити галактик на compute shader",
       "category": "Космос",
-      "preview": "",
+      "preview": "images/previews/cosmicweb.png",
       "path": "screensavers/cosmicweb/",
       "tags": [
         "cosmicweb",
@@ -2367,6 +2367,21 @@
         "space",
         "pulsar",
         "cosmos"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "pulsarwind",
+      "name": "Pulsarwind",
+      "description": "Импульсы нейтронной звезды: расходящиеся волны частиц на compute shader",
+      "category": "Космос",
+      "preview": "",
+      "path": "screensavers/pulsarwind/",
+      "tags": [
+        "pulsar",
+        "neutronstar",
+        "waves",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
