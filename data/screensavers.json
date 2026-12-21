@@ -721,7 +721,7 @@
       "name": "Datamosh",
       "description": "Глитч-артефакты цифрового сжатия: motion vectors и DCT-блоки",
       "category": "Ретро",
-      "preview": "",
+      "preview": "images/previews/datamosh.png",
       "path": "screensavers/datamosh/",
       "tags": [
         "datamosh",
@@ -788,6 +788,21 @@
         "bike",
         "road",
         "journey"
+      ],
+      "technology": "canvas2d"
+    },
+    {
+      "id": "diffusion",
+      "name": "Diffusion",
+      "description": "Агрегация, ограниченная диффузией: фрактальные структуры",
+      "category": "Абстракция",
+      "preview": "",
+      "path": "screensavers/diffusion/",
+      "tags": [
+        "dla",
+        "diffusion",
+        "fractal",
+        "gpu"
       ],
       "technology": "canvas2d"
     },
