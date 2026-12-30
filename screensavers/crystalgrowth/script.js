@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Crystal — рост кристаллов: ветвящиеся структуры на compute shader.
  *
  * Кристаллы растут из затравок: каждая ветка движется вперёд,
@@ -973,14 +966,15 @@ SS.start({
         s.dir = new Float32Array(n * 2);
         s.age = new Float32Array(n);
         for (let i = 0; i < n; i++) {
-            // Затравки: 6 кристаллов
+            // Затравки: 6 кристаллов, каждый луч разбросан по своему сектору
             const c = i % 6;
-            const a = (c / 6) * SS.TAU;
-            s.pos[i * 2] = Math.cos(a) * 0.1;
-            s.pos[i * 2 + 1] = Math.sin(a) * 0.1;
-            s.dir[i * 2] = Math.cos(a + (s.random() - 0.5) * 0.5);
-            s.dir[i * 2 + 1] = Math.sin(a + (s.random() - 0.5) * 0.5);
-            s.age[i] = s.random() * 5;
+            const a = (c / 6) * SS.TAU + (s.random() - 0.5) * 0.9;
+            const r0 = s.random() * 0.18;
+            s.pos[i * 2] = Math.cos(a) * r0;
+            s.pos[i * 2 + 1] = Math.sin(a) * r0;
+            s.dir[i * 2] = Math.cos(a + (s.random() - 0.5) * 0.35);
+            s.dir[i * 2 + 1] = Math.sin(a + (s.random() - 0.5) * 0.35);
+            s.age[i] = s.random() * 10;
         }
         s._gpu = null;
         s._gpuReady = false;
@@ -1028,20 +1022,21 @@ SS.start({
                     age[i] = age[i] + params.dt;
 
                     // Рост: движение по направлению
-                    pos[i] = pos[i] + dir[i] * params.dt * 0.08;
+                    pos[i] = pos[i] + dir[i] * params.dt * 0.16;
 
-                    // Медленный поворот ветки
-                    let turn = (hash11(f32(i) * 0.37 + params.time * 0.1) - 0.5) * 0.05;
+                    // Поворот ветки: медленный дрейф + редкие развилки
+                    let turn = (hash11(f32(i) * 0.37 + floor(age[i] * 2.0)) - 0.5) * 0.12;
                     let d = dir[i];
                     dir[i] = vec2<f32>(d.x * cos(turn) - d.y * sin(turn),
                                        d.x * sin(turn) + d.y * cos(turn));
 
-                    // Перезапуск: если ветка ушла далеко или выросла
+                    // Перезапуск: ветка выросла — начинаем новый кристалл из центра
                     let r = length(pos[i]);
-                    if (r > 1.2 || age[i] > 12.0) {
+                    if (r > 0.95 || age[i] > 9.0) {
                         let c = i % 6u;
-                        let a = f32(c) / 6.0 * 6.28318 + hash11(f32(i)) * 0.3;
-                        pos[i] = vec2<f32>(cos(a), sin(a)) * 0.1;
+                        let a = f32(c) / 6.0 * 6.28318 + (hash11(f32(i) + floor(params.time)) - 0.5) * 1.2;
+                        let r0 = 0.02 + hash11(f32(i) * 3.1 + params.time) * 0.15;
+                        pos[i] = vec2<f32>(cos(a), sin(a)) * r0;
                         dir[i] = vec2<f32>(cos(a), sin(a));
                         age[i] = 0.0;
                     }
@@ -1062,10 +1057,13 @@ SS.start({
                     struct VertexOut {
                         @builtin(position) pos: vec4<f32>,
                         @location(0) color: vec4<f32>,
+                        @location(1) uv: vec2<f32>,
                     };
                     struct Params {
-                        scale: f32,
-                        _p0: f32, _p1: f32, _p2: f32,
+                        dt: f32,
+                        time: f32,
+                        count: f32,
+                        aspect: f32,
                     };
                     @group(0) @binding(0) var<storage, read> pos: array<vec2<f32>>;
                     @group(0) @binding(1) var<storage, read> age: array<f32>;
@@ -1081,22 +1079,30 @@ SS.start({
                             vec2<f32>(0.0, 2.0), vec2<f32>(2.0, 2.0)
                         );
                         let c = corner[vi];
-                        // pos в NDC-единицах (растёт от центра); частица мала.
+                        // pos в NDC; размер частицы делим на aspect, чтобы кружок был круглым.
+                        let aspect = max(params.aspect, 0.5);
+                        let size = 0.011;
                         let clip = vec2<f32>(
-                            p.x + (c.x - 1.0) * 0.008,
-                            p.y + (c.y - 1.0) * 0.008
+                            p.x + (c.x - 1.0) * size / aspect,
+                            p.y + (c.y - 1.0) * size
                         );
                         out.pos = vec4<f32>(clip, 0.0, 1.0);
-                        // Цвет по возрасту: голубой → фиолетовый
-                        let t = clamp(age[ii] / 12.0, 0.0, 1.0);
-                        let hue = mix(0.52, 0.78, t);
-                        out.color = vec4<f32>(hsv2rgb(hue, 0.8, 0.9), 0.5);
+                        out.uv = c;
+                        // Цвет по возрасту: голубой → бирюзовый → фиолетовый с переливом.
+                        let t = clamp(age[ii] / 9.0, 0.0, 1.0);
+                        let shimmer = 0.5 + 0.5 * sin(params.time * 1.7 + f32(ii) * 0.13);
+                        let hue = mix(0.50, 0.80, t) + shimmer * 0.03;
+                        let bright = 0.75 + 0.35 * shimmer;
+                        out.color = vec4<f32>(hsv2rgb(hue, 0.78, bright), 0.55);
                         return out;
                     }
 
                     @fragment
                     fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-                        return in.color;
+                        // Круглая частица с мягким краем.
+                        let d = length(in.uv - vec2<f32>(1.0, 1.0));
+                        let a = smoothstep(1.0, 0.15, d);
+                        return vec4<f32>(in.color.rgb, in.color.a * a);
                     }
                 `)
             });
@@ -1122,7 +1128,7 @@ SS.start({
             const gpu = s._gpu;
             const params = gpu.buffers.params;
             gpu.device.queue.writeBuffer(params.buffer, 0,
-                new Float32Array([s.dt, s.t, s.total, 0]));
+                new Float32Array([s.dt, s.t, s.total, s.w / Math.max(s.h, 1)]));
 
             const cencode = gpu.device.createCommandEncoder();
             const cpass = cencode.beginComputePass();
@@ -1149,9 +1155,7 @@ SS.start({
                     { binding: 1, resource: { buffer: gpu.buffers.age.buffer } },
                     { binding: 2, resource: { buffer: params.buffer } }
                 ]
-            }));
-            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0,
-                new Float32Array([Math.min(s.w, s.h) * 0.5, 0, 0, 0]));
+            }));
             gpu.pass.draw(4, s.total);
             gpu.frameEnd();
             return;

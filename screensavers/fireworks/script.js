@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Fireworks — фейерверк: 10 000 искр с гравитацией и затуханием.
  *
  * Фейерверк: ракеты взлетают, взрываются на вершине, разлетаясь
@@ -984,6 +977,7 @@ SS.start({
         s._gpuReady = false;
         s._nextBurst = 1;
         s._burstIdx = 0;
+        s._lastBurst = -1;
     },
 
     async initGPU(s) {
@@ -1067,8 +1061,7 @@ SS.start({
                         @location(0) color: vec4<f32>,
                     };
                     struct Params {
-                        scale: f32,
-                        _p0: f32, _p1: f32, _p2: f32,
+                        _pad: vec4<f32>,
                     };
                     @group(0) @binding(0) var<storage, read> pos: array<vec2<f32>>;
                     @group(0) @binding(1) var<storage, read> life: array<f32>;
@@ -1127,8 +1120,12 @@ SS.start({
         if (s._gpuReady && s._gpu) {
             const gpu = s._gpu;
             const params = gpu.buffers.params;
-            // Взрыв каждые 2.5 секунды
-            const burst = (s.t % 2.5) < 0.1 ? 1 : 0;
+            // Взрыв каждые 2.5 секунды. Флаг держим на границе интервала:
+            // окно по времени (s.t % 2.5 < 0.1) можно перескочить при
+            // подтормаживании кадра, и тогда искры не зажгутся вообще.
+            const burstIdx = Math.floor(s.t / 2.5);
+            const burst = burstIdx !== s._lastBurst ? 1 : 0;
+            s._lastBurst = burstIdx;
             gpu.device.queue.writeBuffer(params.buffer, 0,
                 new Float32Array([s.dt, s.t, s.total, burst]));
 

@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Nebulacore — ядро туманности: объёмный raymarching на WebGPU.
  *
  * Пыльно-газовое облако вокруг яркого ядра. Каждый пиксель — луч,
@@ -1002,64 +995,84 @@ SS.start({
                         return out;
                     }
 
+                    // Лёгкий fbm из 3 октав для raymarching (fbm2 общий — 5 октав).
+                    fn fbm3(p: vec2<f32>) -> f32 {
+                        return noise2(p) * 0.5
+                             + noise2(p * 2.03) * 0.28
+                             + noise2(p * 4.1) * 0.16;
+                    }
+
                     @fragment
                     fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
                         let t = uni.time;
                         let uv = in.uv;
+                        let aspect = max(uni.aspect, 0.5);
 
-                        // Камера: луч из (0,0,0) в direction
-                        var dir = vec3<f32>(
-                            (uv.x - 0.5) * 2.0 * uni.aspect,
-                            (uv.y - 0.5) * 2.0,
-                            1.5
-                        );
-                        dir = normalize(dir);
+                        // Камера медленно облетает облако по орбите и смотрит в центр.
+                        let yaw = t * 0.055;
+                        let pitch = 0.22 + 0.10 * sin(t * 0.13);
+                        let cy = cos(yaw);
+                        let sy = sin(yaw);
+                        let cp = cos(pitch);
+                        let sp = sin(pitch);
 
-                        // Медленный облёт вокруг ядра
-                        let ca = cos(t * 0.05);
-                        let sa = sin(t * 0.05);
-                        let rd = vec3<f32>(
-                            dir.x * ca - dir.z * sa,
-                            dir.y,
-                            dir.x * sa + dir.z * ca
-                        );
+                        let fwd = vec3<f32>(-sy * cp, -sp, cy * cp);
+                        let right = normalize(cross(fwd, vec3<f32>(0.0, 1.0, 0.0)));
+                        let up = cross(right, fwd);
+                        let ro = -fwd * 3.3;
 
-                        // Raymarching: 48 шагов по лучу
+                        let ndc = vec2<f32>((uv.x - 0.5) * 2.0, (uv.y - 0.5) * 2.0);
+                        let rd = normalize(fwd * 1.45 + right * ndc.x * aspect + up * ndc.y);
+
+                        // Raymarching: 24 шага, аддитивное накопление с поглощением.
                         var accum = vec3<f32>(0.0);
                         var transmittance = 1.0;
-                        var ro = vec3<f32>(0.0, 0.0, -2.5);
 
-                        for (var i = 0; i < 48; i = i + 1) {
-                            let p = ro + rd * (f32(i) * 0.09);
+                        for (var i = 0; i < 24; i = i + 1) {
+                            let p = ro + rd * (1.5 + f32(i) * 0.14);
 
-                            // Плотность: fbm-шум, сгущается к ядру
-                            let dist = length(p);
-                            let core = exp(-dist * dist * 2.2);
-                            let n = fbm2(p.xz * 1.6 + vec2<f32>(t * 0.03, 0.0))
-                                  + fbm2(p.xy * 2.3 - vec2<f32>(0.0, t * 0.02)) * 0.5;
-                            let density = max(0.0, n - 0.35) * (0.3 + core * 1.4);
+                            // Сферическая оболочка облака: к краю плотность гаснет.
+                            let r2 = dot(p, p);
+                            let env = exp(-r2 * 0.55);
+                            let core = exp(-r2 * 3.6);
 
-                            if (density > 0.001) {
-                                // Цвет: от ядра (ярко) к периферии (туман)
-                                let hue = 0.58 + core * 0.12 + n * 0.08;
-                                let col = hsv2rgb(hue, 0.75 - core * 0.3, 0.35 + core * 0.9);
-                                // Ядро — горячее белое
-                                let hot = hsv2rgb(0.12, 0.25, core * core * 1.2);
-                                let c = col + hot;
-                                let a = density * 0.16;
+                            // Объёмный шум: fbm в движущихся плоскостях.
+                            let n = fbm3(p.xz * 1.25 + vec2<f32>(t * 0.05, t * 0.03)) * 0.70
+                                  + fbm3(p.yx * 2.20 - vec2<f32>(t * 0.02, 0.07 * t)) * 0.30;
+
+                            // Плотность: клочья там, где шум выше порога и близко к ядру.
+                            let wisp = max(n - 0.30, 0.0);
+                            let density = wisp * wisp * (0.45 + env * 2.2 + core * 3.0);
+
+                            if (density > 0.0004) {
+                                let warm = clamp(core * 2.2 + (n - 0.6) * 0.9, 0.0, 1.0);
+                                // Холодная бирюзово-синяя периферия → тёплое янтарное ядро.
+                                let hue = mix(0.56 + 0.06 * sin(n * 11.0), 0.08, warm);
+                                let sat = mix(0.72, 0.35, warm);
+                                let val = mix(0.65 + 0.85 * n, 2.1, warm);
+                                var c = hsv2rgb(hue, sat, val);
+                                // Магентовые прожилки по краю плотных сгустков
+                                let filament = smoothstep(0.56, 0.78, n) * (1.0 - warm);
+                                c += hsv2rgb(0.90, 0.70, 1.2) * filament * 0.9;
+
+                                let a = 1.0 - exp(-density * 0.55);
                                 accum += c * a * transmittance;
                                 transmittance *= (1.0 - a);
-                                if (transmittance < 0.02) { break; }
+                                if (transmittance < 0.03) { break; }
                             }
                         }
 
-                        // Фон: глубокий космос с лёгкой дымкой
-                        let bg = hsv2rgb(0.62, 0.5, 0.03 + uv.y * 0.02);
-                        let col = bg * transmittance + accum;
+                        // Фон: глубокий космос + редкие звёзды.
+                        let bg = vec3<f32>(0.006, 0.008, 0.020) + hsv2rgb(0.62, 0.5, uv.y * 0.018);
+                        let grid = floor(vec2<f32>(uv.x * 260.0 * aspect, uv.y * 260.0));
+                        let sh = hash21(grid);
+                        let star = smoothstep(0.9975, 1.0, sh);
+                        let col = accum + bg * transmittance + vec3<f32>(0.7, 0.8, 1.0) * star * transmittance;
 
-                        // Виньетка
-                        let v = 1.0 - dot(uv - 0.5, uv - 0.5) * 1.1;
-                        return vec4<f32>(col * clamp(v, 0.0, 1.0), 1.0);
+                        // Мягкое тонирование + виньетка.
+                        let tone = col / (vec3<f32>(1.0) + col * 0.22);
+                        let v = 1.0 - dot(uv - 0.5, uv - 0.5) * 1.0;
+                        return vec4<f32>(tone * clamp(v, 0.0, 1.0), 1.0);
                     }
                 `)
             });

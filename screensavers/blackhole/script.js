@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Black Hole — чёрная дыра с аккреционным диском на WebGPU.
  *
  * Диск рисуется в полярных координатах во fragment-шейдере: спиральные
@@ -1018,84 +1011,117 @@ SS.start({
                         return out;
                     }
 
+                    // Шум для волокон диска
+                    fn hash11(x: f32) -> f32 {
+                        return fract(sin(x * 127.1) * 43758.5453);
+                    }
+                    fn vnoise(x: f32) -> f32 {
+                        let i = floor(x);
+                        let f = fract(x);
+                        let u = f * f * (3.0 - 2.0 * f);
+                        return mix(hash11(i), hash11(i + 1.0), u);
+                    }
+
                     @fragment
                     fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
                         let t = uni.time;
+                        let aspect = 16.0 / 9.0;
                         let px = in.uv.x;
                         let py = 1.0 - in.uv.y;
 
-                        // Координаты относительно центра (в долях min(w,h))
-                        let aspect = 16.0 / 9.0;
+                        // Координаты относительно центра (в долях высоты экрана)
                         var dx = (px - 0.5) * aspect;
-                        var dy = (py - 0.5);
-                        // Дыхание сцены
-                        let zoom = 1.0 + 0.045 * sin(t * 0.21);
+                        var dy = py - 0.5;
+                        let zoom = 1.0 + 0.035 * sin(t * 0.21);
                         dx = dx / zoom;
                         dy = dy / zoom;
 
-                        let r = length(vec2(dx, dy));
+                        let r2d = length(vec2<f32>(dx, dy));
                         let ang = atan2(dy, dx);
 
-                        // Тень горизонта: внутри R — чёрное
-                        if (r < uni.R) {
-                            return vec4(0.0, 0.0, 0.0, 1.0);
+                        // Наклон диска: сжимаем вертикаль (взгляд под углом ~17° к плоскости).
+                        let tilt = max(sin(uni.tilt), 0.08);
+                        let p = vec2<f32>(dx, dy / tilt);
+                        let r = length(p);
+                        let a = atan2(p.y, p.x);
+
+                        // Тень горизонта: круглая на экране.
+                        if (r2d < uni.R) {
+                            return vec4<f32>(0.0, 0.0, 0.0, 1.0);
                         }
 
-                        var col = vec3(0.0);
+                        var col = vec3<f32>(0.0);
 
-                        // Фон: холодная туманность
-                        let neb = smoothstep(0.8, 0.0, r) * 0.06;
-                        col += vec3(0.04, 0.03, 0.08) * neb;
+                        // Фон: холодная туманность + редкие звёзды
+                        let neb = smoothstep(1.0, 0.0, r2d) * 0.05;
+                        col += vec3<f32>(0.03, 0.025, 0.07) * neb;
+                        let cell = floor(vec2<f32>(px * 300.0 * aspect, py * 300.0));
+                        let sh = hash11(cell.x * 12.9898 + cell.y * 78.233);
+                        let star = smoothstep(0.997, 1.0, sh);
+                        let tw = 0.65 + 0.35 * sin(t * 2.0 + sh * 90.0);
+                        col += vec3<f32>(0.75, 0.85, 1.0) * star * tw * 0.9;
+                        // Тёплые и голубые звёзды
+                        let hueStar = hash11(cell.x * 3.1 + cell.y * 7.7);
+                        col += vec3<f32>(1.0, 0.75, 0.45) * step(0.5, hueStar) * star * tw * 0.5;
 
-                        // Диск: полярные волокна
-                        // Угловая координата с закруткой (keplerian shear)
+                        // Полярная закрутка (keplerian shear): внутренние кольца быстрее.
                         let omega = 1.0 / pow(r / uni.diskIn + 0.25, 1.4);
-                        let spiral = ang + t * 0.15 * omega;
+                        let spiral = a + t * 0.30 * omega;
 
-                        // Волокна: 420 штук, суммируем вклад
-                        var disk = 0.0;
-                        for (var i = 0u; i < 420u; i = i + 1u) {
-                            // Детерминированные параметры волокна из индекса
-                            let fi = f32(i);
-                            let u = fract(sin(fi * 12.9898) * 43758.5453);
-                            let r0 = uni.diskIn + (uni.diskOut - uni.diskIn) * pow(u, 0.55);
-                            let span = 0.8 + fract(sin(fi * 78.233) * 12345.678) * 3.6;
-                            let thick = 0.6 + fract(sin(fi * 39.425) * 96321.123) * 2.6;
-                            let bright = 0.35 + fract(sin(fi * 63.726) * 65432.987) * 0.85;
-                            let phase = fract(sin(fi * 11.135) * 54321.987) * 6.283;
+                        // Радиальный профиль: яркое внутреннее кольцо, тонкие кольца и зазоры.
+                        let q = clamp((r - uni.diskIn) / (uni.diskOut - uni.diskIn), 0.0, 1.0);
+                        var radial = exp(-q * 2.4) * (0.55 + 0.45 * cos(q * 28.0 + sin(q * 9.0) * 2.0));
+                        // Тонкое внешнее кольцо
+                        radial += exp(-pow((q - 0.62) / 0.035, 2.0)) * 0.55;
 
-                            // Расстояние от волокна до пикселя (в угловом и радиальном)
-                            let dr = r - r0;
-                            let da = spiral - phase;
-                            let d = sqrt(dr * dr * 400.0 + da * da * 2.0);
-                            if (d < span) {
-                                let v = (1.0 - d / span) * bright;
-                                disk += v * v;
-                            }
-                        }
+                        // Спиральные волокна: две закрутки по углу, бегущие вперёд.
+                        let s1 = vnoise(r * 38.0 - t * 1.6 + spiral * 2.2);
+                        let s2 = vnoise(r * 21.0 + t * 0.9 - spiral * 3.1);
+                        let streak = pow(s1 * 0.6 + s2 * 0.4, 2.2);
 
-                        // Доплеровское усиление: левая сторона ярче
-                        let doppler = 1.0 + 0.6 * cos(spiral);
-                        disk *= doppler;
+                        // Внутренняя часть диска быстрее и жарче.
+                        let beaming = pow(uni.diskIn / max(r, uni.diskIn), 1.6);
 
-                        // Цвет диска: от красного края к белому ядру
-                        let heat = clamp((r - uni.diskIn) / (uni.diskOut - uni.diskIn), 0.0, 1.0);
-                        let diskCol = mix(
-                            vec3(1.0, 0.55, 0.20),
-                            vec3(0.85, 0.90, 1.0),
-                            heat
+                        // Доплеровское усиление: набегающая сторона ярче.
+                        let doppler = 1.0 + 0.45 * cos(a - 1.57);
+
+                        let inten = radial * (0.35 + 1.05 * streak) * beaming * doppler;
+
+                        // Палитра в духе Interstellar: тёплый янтарь → белый у края тени.
+                        let hot = smoothstep(0.75, 1.0, beaming * (0.6 + 0.5 * streak));
+                        var diskCol = mix(
+                            vec3<f32>(1.0, 0.42, 0.10),
+                            vec3<f32>(1.0, 0.88, 0.62),
+                            hot
                         );
-                        col += diskCol * disk * 0.35;
+                        // Голубоватый внешний край
+                        let outer = smoothstep(0.55, 1.0, q);
+                        diskCol = mix(diskCol, vec3<f32>(0.55, 0.72, 1.0), outer * 0.75);
 
-                        // Фотонное кольцо: тонкое яркое кольцо на границе тени
-                        let ring = exp(-pow((r - uni.R * 1.15) / (uni.R * 0.06), 2.0));
-                        col += vec3(1.0, 0.95, 0.85) * ring * 0.8;
+                        let rimFade = smoothstep(0.0, 0.04, r - uni.diskIn) * smoothstep(0.0, 0.10, uni.diskOut - r);
+                        col += diskCol * inten * rimFade * 6.0;
+
+                        // Фотонное кольцо — тонкое яркое по границе тени (круг на экране).
+                        let ring = exp(-pow((r2d - uni.R * 1.05) / (uni.R * 0.030), 2.0));
+                        col += vec3<f32>(1.0, 0.93, 0.80) * ring * 0.9;
+
+                        // Линзированная дуга над и под тенью: диск виден «за» дырой.
+                        let arcTop = exp(-pow((r2d - uni.R * 1.28) / (uni.R * 0.11), 2.0));
+                        let arcMask = smoothstep(0.15, 0.85, abs(dy) / max(r2d, 1e-4));
+                        col += mix(vec3<f32>(1.0, 0.55, 0.18), vec3<f32>(1.0, 0.86, 0.6), 0.3)
+                             * arcTop * arcMask * 1.4;
+
+                        // Тонкая фотонная сфера: ярче по бокам
+                        let photon = exp(-pow((r2d - uni.R * 1.02) / (uni.R * 0.012), 2.0));
+                        col += vec3<f32>(1.0, 0.75, 0.45) * photon * (0.4 + 0.6 * abs(cos(a)));
 
                         // Виньетка
-                        let vig = 1.0 - smoothstep(0.4, 1.1, r);
+                        let vig = 1.0 - smoothstep(0.50, 1.05, r2d);
                         col *= vig;
 
-                        return vec4(col, 1.0);
+                        // Мягкое тонирование (ACES-подобное), чтобы не выгорало в белое.
+                        col = col / (vec3<f32>(1.0) + col * 0.45);
+                        return vec4<f32>(col, 1.0);
                     }
                 `)
             });

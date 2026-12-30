@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Reaction — реакция-диффузия (серый-скоринг) на compute shader.
  *
  * Модель Gray-Scott: два «химиката» U и V диффундируют и реагируют,
@@ -1032,28 +1025,28 @@ SS.start({
                     if (x >= n || y >= n) { return; }
                     let i = y * n + x;
 
-                    // Лапласиан 3×3
-                    var lu = 0.0;
-                    var lv = 0.0;
+                    // Лапласиан 3×3 (веса Карла Симса: 0.2 по осям, 0.05 по диагонали, центр −1).
+                    var lu = -Uin[i];
+                    var lv = -Vin[i];
                     for (var dy = -1; dy <= 1; dy = dy + 1) {
                         for (var dx = -1; dx <= 1; dx = dx + 1) {
-                            let nx = u32((i32(x) + dx + i32(n)) % i32(n));
-                            let ny = u32((i32(y) + dy + i32(n)) % i32(n));
-                            let j = ny * n + nx;
-                            let w = select(1.0, 0.05, dx == 0 && dy == 0);
+                            if (dx == 0 && dy == 0) { continue; }
+                            let nx = (i32(x) + dx + i32(n)) % i32(n);
+                            let ny = (i32(y) + dy + i32(n)) % i32(n);
+                            let j = u32(ny) * n + u32(nx);
+                            let w = select(0.05, 0.2, dx == 0 || dy == 0);
                             lu += Uin[j] * w;
                             lv += Vin[j] * w;
                         }
                     }
-                    // Нормируем (сумма весов = 5*1 + 4*0.05 = 5.2)
-                    lu /= 5.2;
-                    lv /= 5.2;
 
+                    // Gray-Scott: dU = Du·∇²U − U·V² + F·(1 − U)
+                    //            dV = Dv·∇²V + U·V² − (F + k)·V
                     let u = Uin[i];
                     let v = Vin[i];
                     let uvv = u * v * v;
-                    let du = 0.20 * (lu - u) + uvv - params.F * u;
-                    let dv = 0.10 * (lv - v) - uvv + (params.F + params.k) * v;
+                    let du = 1.0 * lu - uvv + params.F * (1.0 - u);
+                    let dv = 0.5 * lv + uvv - (params.F + params.k) * v;
 
                     Uout[i] = clamp(u + du * params.dt, 0.0, 1.0);
                     Vout[i] = clamp(v + dv * params.dt, 0.0, 1.0);
@@ -1097,13 +1090,27 @@ SS.start({
                     @fragment
                     fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
                         let n = u32(params.size);
-                        let x = u32(in.uv.x * params.size);
-                        let y = u32((1.0 - in.uv.y) * params.size);
+                        let x = u32(clamp(in.uv.x, 0.0, 0.9999) * params.size);
+                        let y = u32(clamp(1.0 - in.uv.y, 0.0, 0.9999) * params.size);
                         let v = V[y * n + x];
-                        // Красивый градиент: тёмно-синий → бирюзовый → жёлтый
-                        let t = clamp(v * 2.5, 0.0, 1.0);
-                        var col = hsv2rgb(mix(0.55, 0.15, t), 0.8, t * 1.2);
-                        col += vec3<f32>(0.02, 0.03, 0.06);
+
+                        // Палитра по концентрации V: тёмный фон → индиго → бирюза → золото → белый.
+                        let t = clamp(v * 3.6, 0.0, 1.0);
+                        let c0 = vec3<f32>(0.015, 0.020, 0.060);
+                        let c1 = vec3<f32>(0.10, 0.16, 0.55);
+                        let c2 = vec3<f32>(0.05, 0.72, 0.78);
+                        let c3 = vec3<f32>(1.0, 0.80, 0.22);
+                        let c4 = vec3<f32>(1.0, 0.97, 0.90);
+                        var col = mix(c0, c1, smoothstep(0.0, 0.30, t));
+                        col = mix(col, c2, smoothstep(0.25, 0.55, t));
+                        col = mix(col, c3, smoothstep(0.52, 0.80, t));
+                        col = mix(col, c4, smoothstep(0.82, 1.0, t));
+
+                        // Виньетка и лёгкое зерно по времени для живости.
+                        let dx = in.uv.x - 0.5;
+                        let dy = in.uv.y - 0.5;
+                        let vig = 1.0 - dot(vec2<f32>(dx, dy), vec2<f32>(dx, dy)) * 1.4;
+                        col *= clamp(vig, 0.0, 1.0);
                         return vec4<f32>(col, 1.0);
                     }
                 `),
@@ -1115,7 +1122,7 @@ SS.start({
             gpu.buffer('Vin', s.V, SS.gpu.GPU.STORAGE | 0x01 | 0x02);
             gpu.buffer('Uout', new Float32Array(n * n), SS.gpu.GPU.STORAGE | 0x01 | 0x02);
             gpu.buffer('Vout', new Float32Array(n * n), SS.gpu.GPU.STORAGE | 0x01 | 0x02);
-            gpu.buffer('params', new Float32Array([0.5, n, 0.037, 0.06, 0, 0, 0, 0]), 0x02, true);
+            gpu.buffer('params', new Float32Array([1.0, n, 0.037, 0.06, 0, 0, 0, 0]), 0x02, true);
             // Отдельный uniform для render: size в offset 0 (в params там dt)
             gpu.buffer('runi', new Float32Array([n, 0, 0, 0]), 0x02, true);
             s._pingPong = false;
@@ -1136,39 +1143,45 @@ SS.start({
             const gpu = s._gpu;
             const n = s.gridSize;
 
-            // Дрейф параметров F и k
+            // Дрейф параметров F и k (классические режимы: коралл / полосы / деление).
             const F = 0.037 + Math.sin(s.t * 0.05) * 0.004;
-            const k = 0.06 + Math.cos(s.t * 0.03) * 0.005;
+            const k = 0.060 + Math.cos(s.t * 0.03) * 0.004;
             gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0,
-                new Float32Array([0.5, n, F, k]));
+                new Float32Array([1.0, n, F, k]));
 
-            const cencode = gpu.device.createCommandEncoder();
-            const cpass = cencode.beginComputePass();
-            cpass.setPipeline(gpu.pipelines.grayscott);
+            // Несколько шагов симуляции за кадр: на dt=1 узоры растут на глазах.
+            const steps = 6;
+            for (let st = 0; st < steps; st++) {
+                const ping = s._pingPong;
+                const inU = ping ? gpu.buffers.Uout : gpu.buffers.Uin;
+                const inV = ping ? gpu.buffers.Vout : gpu.buffers.Vin;
+                const outU = ping ? gpu.buffers.Uin : gpu.buffers.Uout;
+                const outV = ping ? gpu.buffers.Vin : gpu.buffers.Vout;
 
-            const ping = s._pingPong;
-            const inU = ping ? gpu.buffers.Uout : gpu.buffers.Uin;
-            const inV = ping ? gpu.buffers.Vout : gpu.buffers.Vin;
-            const outU = ping ? gpu.buffers.Uin : gpu.buffers.Uout;
-            const outV = ping ? gpu.buffers.Vin : gpu.buffers.Vout;
+                const cencode = gpu.device.createCommandEncoder();
+                const cpass = cencode.beginComputePass();
+                cpass.setPipeline(gpu.pipelines.grayscott);
+                cpass.setBindGroup(0, gpu.device.createBindGroup({
+                    layout: s._grayscottLayout.layout,
+                    entries: [
+                        { binding: 0, resource: { buffer: inU.buffer } },
+                        { binding: 1, resource: { buffer: inV.buffer } },
+                        { binding: 2, resource: { buffer: outU.buffer } },
+                        { binding: 3, resource: { buffer: outV.buffer } },
+                        { binding: 4, resource: { buffer: gpu.buffers.params.buffer } }
+                    ]
+                }));
+                cpass.dispatchWorkgroups(Math.ceil(n / 16), Math.ceil(n / 16));
+                cpass.end();
+                gpu.device.queue.submit([cencode.finish()]);
+                s._pingPong = !ping;
+            }
 
-            cpass.setBindGroup(0, gpu.device.createBindGroup({
-                layout: s._grayscottLayout.layout,
-                entries: [
-                    { binding: 0, resource: { buffer: inU.buffer } },
-                    { binding: 1, resource: { buffer: inV.buffer } },
-                    { binding: 2, resource: { buffer: outU.buffer } },
-                    { binding: 3, resource: { buffer: outV.buffer } },
-                    { binding: 4, resource: { buffer: gpu.buffers.params.buffer } }
-                ]
-            }));
-            cpass.dispatchWorkgroups(Math.ceil(n / 16), Math.ceil(n / 16));
-            cpass.end();
-            gpu.device.queue.submit([cencode.finish()]);
-            s._pingPong = !ping;
-
-            // Отрисовка: берём актуальный V
-            const viewV = s._pingPong ? gpu.buffers.Vin : gpu.buffers.Vout;
+            /* Отрисовка: актуальный V лежит в выходном буфере последнего шага.
+             * Когда _pingPong === true, последним выходом был Vout; когда false — Vin.
+             * Раньше здесь стояло наоборот, и рендерился устаревший буфер —
+             * узоры «стояли» на месте. */
+            const viewV = s._pingPong ? gpu.buffers.Vout : gpu.buffers.Vin;
             gpu.frameBegin({ r: 0, g: 0, b: 0, a: 1 });
             gpu.pass.setPipeline(gpu.pipelines.render);
             gpu.pass.setBindGroup(0, gpu.device.createBindGroup({

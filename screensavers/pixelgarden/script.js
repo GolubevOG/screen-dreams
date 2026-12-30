@@ -938,23 +938,15 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
+/* Pixel Garden — пиксельный сад на закате, на WebGPU.
  *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
-/* Pixel Garden — сад, который растёт пиксель за пикселем, как на старом экране.
+ * Один fragment-шейдер рисует весь сад на сетке ~128×72 клетки:
+ * небо с звёздами и солнцем, дальние холмы, трава с глубиной, деревья
+ * с кроной и бликами, цветы, которые прорастают и раскрываются по
+ * циклу, порхающие бабочки и светлячки над травой. Квантование UV в
+ * клетки даёт пиксельную картинку без текстуры.
  *
- * GPU-версия. Вся пиксельная графика — земля, трава, деревья, цветы, бабочки —
- * рисуется одним fullscreen-проходом с fragment-шейдером: каждая клетка сетки
- * считается в шейдере, пиксельность сохраняется (квантование координат).
- *
- * На Canvas 2D трава — 72×40 заливок на кадр (2900 fillRect), плюс деревья
- * и цветы: 25 fps. На GPU — один draw call, 60 fps.
- *
- * Fallback: если WebGPU нет — упрощённый сад на Canvas 2D (только земля и цветы).
+ * Fallback: если WebGPU нет — упрощённый сад на Canvas 2D (трава и цветы).
  */
 SS.start({
     title: 'Pixel Garden',
@@ -966,30 +958,37 @@ SS.start({
         s._gpuTried = false;
         s._gpuReady = false;
 
-        // Цветы: cx, cy, stem, hue, phase, period — в нормированных координатах
         const n = 26;
-        s.flowers = new Float32Array(n * 6);
+        // Цветы: (cx, cy, stem, hue) + (phase, period)
+        s.flowerA = new Float32Array(n * 4);
+        s.flowerB = new Float32Array(n * 4);
         for (let i = 0; i < n; i++) {
-            s.flowers[i * 6] = 0.04 + s.random() * 0.92;       // cx
-            s.flowers[i * 6 + 1] = 0.60 + s.random() * 0.36;  // cy
-            s.flowers[i * 6 + 2] = 3 + Math.floor(s.random() * 6); // stem
-            s.flowers[i * 6 + 3] = [340, 45, 290, 12, 200, 55][Math.floor(s.random() * 6)]; // hue
-            s.flowers[i * 6 + 4] = s.random() * 20;            // phase
-            s.flowers[i * 6 + 5] = 7 + s.random() * 6;         // period
+            s.flowerA[i * 4] = 0.04 + s.random() * 0.92;        // cx
+            s.flowerA[i * 4 + 1] = 0.66 + s.random() * 0.30;   // cy
+            s.flowerA[i * 4 + 2] = 5 + Math.floor(s.random() * 8); // stem
+            s.flowerA[i * 4 + 3] = [340, 45, 290, 12, 200, 55, 320, 0][Math.floor(s.random() * 8)]; // hue
+            s.flowerB[i * 4] = s.random() * 20;                 // phase
+            s.flowerB[i * 4 + 1] = 7 + s.random() * 6;          // period
+            s.flowerB[i * 4 + 2] = 0;
+            s.flowerB[i * 4 + 3] = 0;
         }
         s.flowerCount = n;
 
-        // Бабочки: x, y, ax, ay, speed, phase, hue
-        s.butterflies = new Float32Array(5 * 7);
-        for (let i = 0; i < 5; i++) {
-            s.butterflies[i * 7] = s.random();
-            s.butterflies[i * 7 + 1] = 0.15 + s.random() * 0.4;
-            s.butterflies[i * 7 + 2] = 10 + s.random() * 25;
-            s.butterflies[i * 7 + 3] = 5 + s.random() * 12;
-            s.butterflies[i * 7 + 4] = 0.25 + s.random() * 0.4;
-            s.butterflies[i * 7 + 5] = s.random() * SS.TAU;
-            s.butterflies[i * 7 + 6] = [50, 190, 320, 90, 220][i];
+        const m = 6;
+        // Бабочки: (x, y, ax, speed) + (hue, phase)
+        s.butterflyA = new Float32Array(m * 4);
+        s.butterflyB = new Float32Array(m * 4);
+        for (let i = 0; i < m; i++) {
+            s.butterflyA[i * 4] = 0.08 + s.random() * 0.84;
+            s.butterflyA[i * 4 + 1] = 0.30 + s.random() * 0.30;
+            s.butterflyA[i * 4 + 2] = 0.06 + s.random() * 0.10;
+            s.butterflyA[i * 4 + 3] = 0.5 + s.random() * 0.8;
+            s.butterflyB[i * 4] = [50, 190, 320, 90, 220, 15][i];
+            s.butterflyB[i * 4 + 1] = s.random() * SS.TAU;
+            s.butterflyB[i * 4 + 2] = 0;
+            s.butterflyB[i * 4 + 3] = 0;
         }
+        s.butterflyCount = m;
     },
 
     async initGPU(s) {
@@ -998,15 +997,19 @@ SS.start({
             const gpu = await SS.gpu.open(s.canvas);
             s._gpu = gpu;
 
-            gpu.buffer('flowers', s.flowers, SS.gpu.GPU.STORAGE | 0x01 | 0x02, true);
-            gpu.buffer('butterflies', s.butterflies, SS.gpu.GPU.STORAGE | 0x01 | 0x02, true);
+            gpu.buffer('flowerA', s.flowerA, SS.gpu.GPU.STORAGE | 0x01 | 0x02, true);
+            gpu.buffer('flowerB', s.flowerB, SS.gpu.GPU.STORAGE | 0x01 | 0x02, true);
+            gpu.buffer('butterflyA', s.butterflyA, SS.gpu.GPU.STORAGE | 0x01 | 0x02, true);
+            gpu.buffer('butterflyB', s.butterflyB, SS.gpu.GPU.STORAGE | 0x01 | 0x02, true);
             gpu.buffer('params', new Float32Array([0, 0, 0, 0]), 0x02, true);
 
             /* Chromium 159: layout 'auto' не извлекает uniform-struct'ы. */
             const _gardenLayout = gpu.uniformLayout([
                 { binding: 0, type: 'uniform', stages: 'all' },
                 { binding: 1, type: 'storage-read', stages: 'all' },
-                { binding: 2, type: 'storage-read', stages: 'all' }
+                { binding: 2, type: 'storage-read', stages: 'all' },
+                { binding: 3, type: 'storage-read', stages: 'all' },
+                { binding: 4, type: 'storage-read', stages: 'all' }
             ]);
             s._gardenLayout = _gardenLayout;
 
@@ -1020,8 +1023,10 @@ SS.start({
                         _pad: f32,
                     };
                     @group(0) @binding(0) var<uniform> uni: Uniforms;
-                    @group(0) @binding(1) var<storage, read> flowers: array<vec4<f32>>;
-                    @group(0) @binding(2) var<storage, read> butterflies: array<vec4<f32>>;
+                    @group(0) @binding(1) var<storage, read> flowerA: array<vec4<f32>>;
+                    @group(0) @binding(2) var<storage, read> flowerB: array<vec4<f32>>;
+                    @group(0) @binding(3) var<storage, read> butterflyA: array<vec4<f32>>;
+                    @group(0) @binding(4) var<storage, read> butterflyB: array<vec4<f32>>;
 
                     struct VSOut {
                         @builtin(position) pos: vec4<f32>,
@@ -1056,120 +1061,232 @@ SS.start({
                         return vec3(q.y, p.y, p.z);
                     }
 
+                    fn hash(c: vec2<f32>) -> f32 {
+                        return fract(sin(dot(c, vec2<f32>(127.1, 311.7))) * 43758.5453);
+                    }
+
                     @fragment
                     fn fs_main(in: VSOut) -> @location(0) vec4<f32> {
                         let t = uni.time;
                         let cols = uni.cols;
                         let rows = uni.rows;
 
-                        // Квантование: координата в клетке сетки
-                        let cellX = floor(in.uv.x * cols);
-                        let cellY = floor((1.0 - in.uv.y) * rows);
-                        let cx = cellX;
-                        let cy = cellY;
+                        // Квантование в клетки — пиксельная решётка.
+                        let cell = vec2<f32>(
+                            floor(in.uv.x * cols),
+                            floor((1.0 - in.uv.y) * rows)
+                        );
+                        let cx = cell.x;
+                        let cy = cell.y;
+                        // Нормированные координаты центра клетки (0..1, y вниз)
+                        let ux = (cx + 0.5) / cols;
+                        let uy = (cy + 0.5) / rows;
+                        let horizon = 0.56;
+                        let rnd = hash(cell);
 
-                        var col = vec3(0.0);
+                        var col = vec3<f32>(0.0);
 
-                        // --- Трава: полосы по глубине, сверху темнее ---
-                        let depth = cy / rows;
-                        let wave = sin(cx * 0.10 + t * 0.8) * cos(cy * 0.12 - t * 0.6);
-                        let light = 9.0 + depth * 12.0 + wave * 3.0;
-                        let hue = (150.0 + sin(cx * 0.05) * 10.0) / 360.0;
-                        col = hsv(hue, 0.45, light / 100.0);
+                        // ================= Небо и солнце =================
+                        if (uy < horizon) {
+                            let skyT = uy / horizon;
+                            let top = vec3<f32>(0.09, 0.10, 0.32);
+                            let mid = vec3<f32>(0.55, 0.22, 0.45);
+                            let low = vec3<f32>(1.0, 0.52, 0.22);
+                            col = mix(top, mid, smoothstep(0.0, 0.55, skyT));
+                            col = mix(col, low, smoothstep(0.5, 1.0, skyT));
 
-                        // --- Деревья: 6 штук, ствол + крона ---
-                        for (var i = 0u; i < 6u; i = i + 1u) {
-                            let treeCx = floor(cols * (0.08 + fract(sin(f32(i) * 12.9898) * 43758.5453) * 0.84));
-                            let treeBase = floor(rows * (0.50 + (f32(i) / 5.0) * 0.28));
-                            let trunk = floor(rows * (0.10 + fract(sin(f32(i) * 78.233) * 12345.6789) * 0.10));
-                            let crown = floor(rows * (0.08 + fract(sin(f32(i) * 39.425) * 96321.123) * 0.06));
-                            let treeHue = (110.0 + fract(sin(f32(i) * 63.726) * 65432.987) * 30.0) / 360.0;
+                            // Звёзды в верхней части неба (мерцают)
+                            if (uy < 0.38 && rnd > 0.9925) {
+                                let tw = 0.6 + 0.4 * sin(t * 2.4 + rnd * 40.0);
+                                col += vec3<f32>(1.0, 0.95, 0.85) * tw;
+                            }
+
+                            // Солнце: несколько клеток, круглая рамка + ореол
+                            let sd = vec2<f32>((ux - 0.72) * cols / rows * 0.5625, uy - 0.46);
+                            let sr = length(vec2<f32>((ux - 0.72) * 1.7778, uy - 0.46));
+                            if (sr < 0.13) {
+                                let core = smoothstep(0.13, 0.04, sr);
+                                col = mix(col, vec3<f32>(1.0, 0.86, 0.45), core);
+                            } else if (sr < 0.24) {
+                                col += vec3<f32>(1.0, 0.55, 0.25) * (0.24 - sr) * 1.8;
+                            }
+
+                            // Облака: 5 округлых пиксельных клочьев, медленно плывут вправо
+                            var cBump = 0.0;
+                            for (var k = 0u; k < 5u; k = k + 1u) {
+                                let kf = f32(k);
+                                let bx = fract(fract(sin(kf * 41.3 + 2.0) * 1234.5) + t * (0.006 + 0.006 * fract(kf * 0.7)));
+                                let by = 0.13 + fract(sin(kf * 71.9 + 5.0) * 987.6) * 0.19;
+                                let wide = 0.09 + fract(kf * 0.53) * 0.07;
+                                let dxc = abs(ux - bx);
+                                let dxw = min(dxc, 1.0 - dxc); // заворот через край
+                                let d = length(vec2<f32>(dxw * 1.35 / wide, (uy - by) / (wide * 0.42)));
+                                cBump += smoothstep(1.0, 0.25, d);
+                            }
+                            let cloudMask = clamp(cBump, 0.0, 1.0)
+                                          * smoothstep(0.05, 0.11, uy)
+                                          * smoothstep(0.46, 0.36, uy);
+                            let cloudCol = mix(vec3<f32>(0.95, 0.62, 0.58), vec3<f32>(1.0, 0.82, 0.66), smoothstep(0.3, 0.5, uy));
+                            col = mix(col, cloudCol, cloudMask * 0.55);
+                        }
+
+                        // ================= Дальние холмы =================
+                        let h1 = 0.545 + 0.05 * sin(ux * 5.5) + 0.02 * sin(ux * 13.0 + 1.3);
+                        let h2 = 0.565 + 0.035 * sin(ux * 8.2 + 2.1) + 0.015 * sin(ux * 19.0);
+                        if (uy >= horizon - 0.06) {
+                            if (uy >= h1 && uy < h1 + 0.03) {
+                                col = vec3<f32>(0.34, 0.16, 0.36);
+                            }
+                            if (uy >= h2) {
+                                col = vec3<f32>(0.18, 0.12, 0.28);
+                            }
+                        }
+
+                        // ================= Трава =================
+                        if (uy >= horizon) {
+                            let g = (uy - horizon) / (1.0 - horizon);
+                            let near = mix(vec3<f32>(0.10, 0.30, 0.18), vec3<f32>(0.24, 0.62, 0.22), g);
+                            let blade = 0.85 + 0.3 * rnd;
+                            col = near * blade;
+                            // Пятна цветов-подснежников в траве (мелкие точки)
+                            if (rnd > 0.996) {
+                                col = mix(col, vec3<f32>(1.0, 0.92, 0.65), 0.7);
+                            }
+                            // Тёмная кромка у горизонта
+                            col *= mix(0.55, 1.0, smoothstep(0.0, 0.12, g));
+                        }
+
+                        // ================= Деревья =================
+                        // Пять деревьев: ствол + крона из трёх кругов, крона качается.
+                        for (var i = 0u; i < 5u; i = i + 1u) {
+                            let fi = f32(i);
+                            let treeX = cols * (0.10 + fract(sin(fi * 12.9898) * 43758.5453) * 0.80);
+                            let baseY = rows * (0.62 + fract(sin(fi * 78.233) * 12345.678) * 0.16);
+                            let trunkH = rows * (0.10 + fract(sin(fi * 39.425) * 96321.123) * 0.05);
+                            let crownR = rows * (0.09 + fract(sin(fi * 63.726) * 65432.987) * 0.035);
+                            let sway = sin(t * 0.8 + fi * 1.7) * 0.8;
+                            let treeHue = (0.26 + fract(sin(fi * 11.37) * 5123.1) * 0.08);
+                            let topY = baseY - trunkH;
 
                             // Ствол
-                            if (cx == treeCx || cx == treeCx + 1.0) {
-                                let dy = treeBase - cy;
-                                if (dy >= 1.0 && dy <= f32(trunk)) {
-                                    col = hsv(treeHue * 0.08 + 0.07, 0.38, (18.0 + (f32(i) / 5.0) * 10.0) / 100.0);
-                                }
+                            if ((cx == floor(treeX) || cx == floor(treeX) + 1.0) && cy > topY && cy <= baseY) {
+                                col = hsv(0.07, 0.45, 0.26);
                             }
-
-                            // Крона: круг
-                            let topY = treeBase - trunk;
-                            let ddx = cx - treeCx;
-                            let ddy = cy - topY;
-                            let rr = ddx * ddx + ddy * ddy;
-                            if (rr <= f32(crown) * f32(crown)) {
-                                if ((ddx * 7.0 + ddy * 13.0 + f32(i)) % 11.0 != 0.0) {
-                                    let shade = 30.0 + (f32(i) / 5.0) * 12.0 + (ddx + ddy) * 0.6;
-                                    col = hsv(treeHue, 0.52, max(12.0, shade) / 100.0);
+                            // Крона из трёх перекрывающихся кругов
+                            let c1 = length(vec2<f32>(cx - (treeX + sway), cy - topY));
+                            let c2 = length(vec2<f32>(cx - (treeX - crownR * 0.6 + sway), cy - (topY + crownR * 0.35)));
+                            let c3 = length(vec2<f32>(cx - (treeX + crownR * 0.6 + sway), cy - (topY + crownR * 0.35)));
+                            let d = min(c1, min(c2, c3));
+                            if (d <= crownR) {
+                                // Свет сверху-слева: ярче в верхней части кроны
+                                let lit = clamp(1.0 - (cy - (topY - crownR)) / (crownR * 2.2), 0.0, 1.0);
+                                let v = 0.22 + lit * 0.34 + (rnd - 0.5) * 0.10;
+                                col = hsv(treeHue + (rnd - 0.5) * 0.03, 0.72, v);
+                                if (rnd > 0.93) {
+                                    col = hsv(treeHue - 0.04, 0.55, 0.55); // блик-плод
                                 }
-                            }
-
-                            // Светлое пятно на кроне
-                            let spotX = treeCx - floor(f32(crown) * 0.4);
-                            let spotY = topY - floor(f32(crown) * 0.5);
-                            if (cx == spotX && cy == spotY) {
-                                col = hsv(treeHue, 0.60, (46.0 + (f32(i) / 5.0) * 8.0) / 100.0);
                             }
                         }
 
-                        // --- Цветы ---
+                        // ================= Цветы =================
                         for (var i = 0u; i < 26u; i = i + 1u) {
-                            let f = flowers[i];
-                            let fcx = floor(f.x * cols);
-                            let fcy = floor(f.y * rows);
-                            let stem = f.z;
-                            let fHue = f.w / 360.0;
-                            let phase = flowers[i + 26u].x; // hack: phase в следующую строку... используем f.w? нет
-                            // Правильно: phase и period лежат в отдельных слотах
-                            let cyc = fract((t + f.x * 20.0) / (7.0 + f.y * 6.0));
-                            let height = min(1.0, cyc * 2.2);
-                            let bloom = select(0.0, min(1.0, (cyc - 0.35) * 4.0), cyc > 0.35);
-                            let fade = select(0.0, (cyc - 0.9) * 10.0, cyc > 0.9);
-                            let stemLen = floor(stem * height);
+                            let a = flowerA[i];
+                            let b = flowerB[i];
+                            let fcx = floor(a.x * cols);
+                            let fcy = floor(a.y * rows);
+                            let stemMax = a.z;
+                            let fHue = a.w / 360.0;
+                            let phase = b.x;
+                            let period = b.y;
+
+                            // Цикл: прорастание → цветение → увядание
+                            let cyc = fract((t + phase) / period);
+                            let grow = min(1.0, cyc * 3.0);
+                            let bloom = smoothstep(0.28, 0.45, cyc);
+                            let fade = 1.0 - smoothstep(0.88, 1.0, cyc);
+                            let stemLen = floor(stemMax * grow);
+                            let sway = floor(sin(t * 1.3 + phase) * 0.6);
 
                             // Стебель
-                            if (cx == fcx && cy <= fcy && cy > fcy - stemLen) {
-                                col = hsv(0.33, 0.45, (26.0 - fade * 10.0) / 100.0);
+                            if (cx == fcx + sway && cy <= fcy && cy > fcy - stemLen) {
+                                col = hsv(0.32, 0.62, 0.34 * (0.4 + 0.6 * fade));
                             }
                             // Листья
-                            if (stemLen > 2.0) {
-                                let ly = fcy - floor(stemLen * 0.5);
-                                if ((cx == fcx - 1.0 && cy == ly) || (cx == fcx + 1.0 && cy == ly - 1.0)) {
-                                    col = hsv(0.33, 0.50, 0.24);
+                            if (stemLen > 3.0) {
+                                let ly = fcy - floor(f32(stemLen) * 0.45);
+                                if ((cx == fcx - 1.0 + sway && cy == ly) || (cx == fcx + 1.0 + sway && cy == ly - 1.0)) {
+                                    col = hsv(0.33, 0.65, 0.42);
                                 }
                             }
-                            // Цветок
-                            if (bloom > 0.0) {
+                            // Бутон и цветок
+                            if (bloom > 0.0 && stemLen > 0.0) {
                                 let top = fcy - stemLen;
-                                let lgt = (60.0 - fade * 40.0) / 100.0;
-                                if (cx == fcx && cy == top - 1.0) {
-                                    col = hsv(fHue, 0.85, lgt);
+                                let tx = fcx + sway;
+                                let light = 0.55 + 0.35 * fade;
+                                let petals = 1.0 + floor(bloom * 2.0);
+                                if (cx == tx && cy == top - 1.0) {
+                                    col = hsv(fHue, 0.80, light);
                                 }
-                                if (bloom > 0.35 && ((cx == fcx - 1.0 && cy == top) || (cx == fcx + 1.0 && cy == top))) {
-                                    col = hsv(fHue, 0.85, lgt);
+                                if (petals >= 2.0) {
+                                    if ((cx == tx - 1.0 && cy == top) || (cx == tx + 1.0 && cy == top)
+                                     || (cx == tx && cy == top) || (cx == tx && cy == top - 2.0)) {
+                                        col = hsv(fHue, 0.85, light);
+                                    }
                                 }
-                                if (bloom > 0.6 && ((cx == fcx && cy == top) || (cx == fcx - 1.0 && cy == top - 1.0) || (cx == fcx + 1.0 && cy == top - 1.0))) {
-                                    col = hsv(0.13, 0.95, lgt);
+                                if (petals >= 3.0) {
+                                    if ((cx == tx - 1.0 && cy == top - 1.0) || (cx == tx + 1.0 && cy == top - 1.0)
+                                     || (cx == tx - 1.0 && cy == top - 2.0) || (cx == tx + 1.0 && cy == top - 2.0)) {
+                                        col = hsv(fHue + 0.03, 0.75, light * 0.92);
+                                    }
                                 }
-                                if (bloom > 0.85 && ((cx == fcx && cy == top + 1.0) || (cx == fcx && cy == top - 2.0))) {
-                                    col = hsv(fHue, 0.85, lgt);
+                                // Сердцевина жёлтая
+                                if (bloom > 0.45 && cx == tx && cy == top - 1.0) {
+                                    col = hsv(0.13, 0.95, 0.95);
                                 }
                             }
                         }
 
-                        // --- Бабочки ---
-                        for (var i = 0u; i < 5u; i = i + 1u) {
-                            let b = butterflies[i];
-                            let bx = b.x * cols + sin(t * b.w * 2.0 + b.x * 6.28) * b.z * 0.08;
-                            let by = b.y * rows + cos(t * b.w * 2.6 + b.x * 6.28) * b.y * 0.05;
-                            let gx = floor(bx);
-                            let gy = floor(rows - by);
-                            let bHue = b.w / 360.0;
-                            if (cx == gx && cy == gy) {
-                                col = hsv(bHue, 0.85, 0.62);
+                        // ================= Светлячки =================
+                        for (var i = 0u; i < 18u; i = i + 1u) {
+                            let fi = f32(i);
+                            let fx = fract(sin(fi * 91.7) * 4375.3);
+                            let fy = 0.62 + fract(sin(fi * 47.3) * 2137.9) * 0.30;
+                            let px = (fx + sin(t * (0.25 + fx * 0.4) + fi) * 0.05) * cols;
+                            let py = (fy + cos(t * (0.3 + fy * 0.3) + fi * 2.0) * 0.04) * rows;
+                            let glow = 0.5 + 0.5 * sin(t * 2.2 + fi * 1.7);
+                            let dx = cx - floor(px);
+                            let dy = cy - floor(py);
+                            if (dx * dx + dy * dy <= 1.0 && glow > 0.35) {
+                                col = mix(col, vec3<f32>(1.0, 0.95, 0.55), 0.75 * glow);
                             }
                         }
+
+                        // ================= Бабочки =================
+                        for (var i = 0u; i < 6u; i = i + 1u) {
+                            let a = butterflyA[i];
+                            let b = butterflyB[i];
+                            let hue = b.x / 360.0;
+                            let ph = b.y;
+                            let bx = a.x + sin(t * a.w + ph) * a.z;
+                            let by = a.y + cos(t * a.w * 1.3 + ph * 1.7) * a.z * 0.45;
+                            let px = floor(bx * cols);
+                            let py = floor(by * rows);
+                            let flap = sin(t * 7.0 + ph * 3.0);
+                            let wings = 1.0 + floor(abs(flap) * 1.4);
+                            if (cx >= px - wings && cx <= px + wings && (cy == py || cy == py - 1.0)) {
+                                if (cx == px && cy == py) {
+                                    col = vec3<f32>(0.12, 0.10, 0.10); // тельце
+                                } else if (abs(cy - py) <= 0.5) {
+                                    col = hsv(hue, 0.85, 0.75 + 0.2 * abs(flap));
+                                }
+                            }
+                        }
+
+                        // Виньетка по краям
+                        let vx = in.uv.x - 0.5;
+                        let vy = in.uv.y - 0.5;
+                        let vig = 1.0 - (vx * vx + vy * vy) * 0.7;
+                        col *= clamp(vig, 0.0, 1.0);
 
                         return vec4<f32>(col, 1.0);
                     }
@@ -1200,8 +1317,10 @@ SS.start({
                 layout: s._gardenLayout.layout,
                 entries: [
                     { binding: 0, resource: { buffer: gpu.buffers.params.buffer } },
-                    { binding: 1, resource: { buffer: gpu.buffers.flowers.buffer } },
-                    { binding: 2, resource: { buffer: gpu.buffers.butterflies.buffer } }
+                    { binding: 1, resource: { buffer: gpu.buffers.flowerA.buffer } },
+                    { binding: 2, resource: { buffer: gpu.buffers.flowerB.buffer } },
+                    { binding: 3, resource: { buffer: gpu.buffers.butterflyA.buffer } },
+                    { binding: 4, resource: { buffer: gpu.buffers.butterflyB.buffer } }
                 ]
             }));
             gpu.pass.draw(3);
@@ -1215,32 +1334,45 @@ SS.start({
     drawFallback(s) {
         const { ctx, w, h, t } = s;
         if (!ctx) return; // GPU-сцена до инициализации GPU: рисовать нечем
-        ctx.fillStyle = '#081018';
-        ctx.fillRect(0, 0, w, h);
+        // Небо: закатный градиент
+        const sky = ctx.createLinearGradient(0, 0, 0, h * 0.56);
+        sky.addColorStop(0, '#1a1a55');
+        sky.addColorStop(0.55, '#8c3873');
+        sky.addColorStop(1, '#ff8538');
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h * 0.56);
 
-        // Трава упрощённо: полосы
-        const px = Math.max(4, Math.round(Math.min(w, h) / 72));
-        for (let y = 0; y < h; y += px) {
-            const depth = y / h;
-            const light = 9 + depth * 12;
-            ctx.fillStyle = `hsl(150,45%,${light.toFixed(0)}%)`;
-            ctx.fillRect(0, y, w, px);
-        }
+        // Солнце
+        ctx.fillStyle = 'rgba(255,220,115,0.95)';
+        ctx.beginPath();
+        ctx.arc(w * 0.72, h * 0.46, Math.min(w, h) * 0.09, 0, SS.TAU);
+        ctx.fill();
+
+        // Трава
+        const grass = ctx.createLinearGradient(0, h * 0.56, 0, h);
+        grass.addColorStop(0, '#1a4d2e');
+        grass.addColorStop(1, '#3d9e38');
+        ctx.fillStyle = grass;
+        ctx.fillRect(0, h * 0.56, w, h * 0.44);
 
         // Цветы
+        const px = Math.max(4, Math.round(Math.min(w, h) / 72));
         for (let i = 0; i < s.flowerCount; i++) {
-            const f = s.flowers;
-            const fx = f[i * 6] * w;
-            const fy = f[i * 6 + 1] * h;
-            const cyc = ((t + f[i * 6 + 4]) % f[i * 6 + 5]) / f[i * 6 + 5];
-            const height = Math.min(1, cyc * 2.2);
-            const bloom = cyc > 0.35 ? Math.min(1, (cyc - 0.35) * 4) : 0;
-            const stemLen = Math.floor(f[i * 6 + 2] * height);
-            ctx.fillStyle = 'hsl(120,45%,26%)';
+            const f = s.flowerA;
+            const fx = f[i * 4] * w;
+            const fy = f[i * 4 + 1] * h;
+            const cyc = ((t + s.flowerB[i * 4]) % s.flowerB[i * 4 + 1]) / s.flowerB[i * 4 + 1];
+            const height = Math.min(1, cyc * 3);
+            const bloom = cyc > 0.3 ? Math.min(1, (cyc - 0.3) * 4) : 0;
+            const stemLen = Math.floor(f[i * 4 + 2] * height);
+            ctx.fillStyle = 'hsl(120,60%,34%)';
             ctx.fillRect(fx, fy - stemLen * px, px, stemLen * px);
             if (bloom > 0) {
-                ctx.fillStyle = `hsl(${f[i * 6 + 3]},85%,60%)`;
+                ctx.fillStyle = `hsl(${f[i * 4 + 3]},85%,62%)`;
                 ctx.fillRect(fx, fy - stemLen * px - px, px, px);
+                if (bloom > 0.5) {
+                    ctx.fillRect(fx - px, fy - stemLen * px, px * 3, px);
+                }
             }
         }
         SS.vignette(ctx, w, h, 0.85);

@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Glowworms — светящиеся черви: 5 000 личинок в темноте.
  *
  * Личинки светят зелёным светом, медленно ползая по темноте.
@@ -1053,8 +1046,7 @@ SS.start({
                         @location(0) color: vec4<f32>,
                     };
                     struct Params {
-                        scale: f32,
-                        _p0: f32, _p1: f32, _p2: f32,
+                        _pad: vec4<f32>,
                     };
                     @group(0) @binding(0) var<storage, read> pos: array<vec2<f32>>;
                     @group(0) @binding(1) var<storage, read> phase: array<f32>;
@@ -1137,9 +1129,7 @@ SS.start({
                     { binding: 1, resource: { buffer: gpu.buffers.phase.buffer } },
                     { binding: 2, resource: { buffer: params.buffer } }
                 ]
-            }));
-            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0,
-                new Float32Array([Math.min(s.w, s.h) * 0.5, 0, 0, 0]));
+            }));
             gpu.pass.draw(4, s.total);
             gpu.frameEnd();
             return;

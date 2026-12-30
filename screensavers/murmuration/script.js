@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Murmuration — скворединое стадо: 5 000 птиц, полный boids.
  *
  * Классический boids: separation, alignment, cohesion. Каждая птица
@@ -1152,8 +1145,6 @@ SS.start({
                     { binding: 2, resource: { buffer: gpu.buffers.scaleBuf.buffer } }
                 ]
             }));
-            gpu.device.queue.writeBuffer(gpu.buffers.scaleBuf.buffer, 0,
-                new Float32Array([Math.min(s.w, s.h) * 0.5, 0, 0, 0]));
             gpu.pass.draw(3, s.total);
             gpu.frameEnd();
             return;

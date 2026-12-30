@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Clustering — кластеризация частиц, фазовые переходы.
  *
  * Тысячи частиц свободно дрейфуют, затем притягиваются к движущимся
@@ -1071,8 +1064,7 @@ SS.start({
                         @location(0) color: vec4<f32>,
                     };
                     struct Params {
-                        scale: f32,
-                        _p0: f32, _p1: f32, _p2: f32,
+                        _pad: vec4<f32>,
                     };
                     @group(0) @binding(0) var<storage, read> pos: array<vec2<f32>>;
                     @group(0) @binding(1) var<uniform> params: Params;
@@ -1087,9 +1079,10 @@ SS.start({
                             vec2<f32>(0.0, 2.0), vec2<f32>(2.0, 2.0)
                         );
                         let c = corner[vi];
+                        // p в NDC (~[-1,1]); размер частицы мал в NDC.
                         let clip = vec2<f32>(
-                            p.x * params.scale + c.x - 1.0,
-                            p.y * params.scale + c.y - 1.0
+                            p.x + (c.x - 1.0) * 0.008,
+                            p.y + (c.y - 1.0) * 0.008
                         );
                         out.pos = vec4<f32>(clip, 0.0, 1.0);
                         // Цвет по позиции: тёплый в центре, холодный на периферии
@@ -1155,8 +1148,6 @@ SS.start({
                     { binding: 1, resource: { buffer: params.buffer } }
                 ]
             }));
-            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0,
-                new Float32Array([Math.min(s.w, s.h) * 0.5, 0, 0, 0]));
             gpu.pass.draw(4, s.total);
             gpu.frameEnd();
             return;

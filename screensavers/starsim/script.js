@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Starsim — N-body симуляция 20 000 звёзд на WebGPU.
  *
  * Каждая звезда — частица в гравитационном поле центральной массы и
@@ -1048,7 +1041,7 @@ SS.start({
                     };
                     struct Params {
                         scale: f32,
-                        _pad: vec3<f32>,
+                        _p0: f32, _p1: f32, _p2: f32,
                     };
                     @group(0) @binding(0) var<storage, read> pos: array<vec2<f32>>;
                     @group(0) @binding(1) var<storage, read> hue: array<f32>;
@@ -1065,9 +1058,10 @@ SS.start({
                             vec2<f32>(0.0, 2.0), vec2<f32>(2.0, 2.0)
                         );
                         let c = corner[vi];
+                        // p уже в NDC-диапазоне; звезда мала в NDC.
                         let clip = vec2<f32>(
-                            p.x * params.scale + c.x - 1.0,
-                            p.y * params.scale + c.y - 1.0
+                            p.x + (c.x - 1.0) * 0.006,
+                            p.y + (c.y - 1.0) * 0.006
                         );
                         out.pos = vec4<f32>(clip, 0.0, 1.0);
                         let h = hue[ii];

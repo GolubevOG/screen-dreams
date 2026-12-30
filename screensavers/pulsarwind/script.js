@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Pulsarwind — импульсы нейтронной звезды: расходящиеся волны.
  *
  * Нейтронная звезда вращается и испускает импульсы энергии —
@@ -1063,8 +1056,10 @@ SS.start({
                         @location(0) color: vec4<f32>,
                     };
                     struct Params {
-                        scale: f32,
-                        _p0: f32, _p1: f32, _p2: f32,
+                        dt: f32,
+                        time: f32,
+                        count: f32,
+                        _pad: f32,
                     };
                     @group(0) @binding(0) var<storage, read> pos: array<vec2<f32>>;
                     @group(0) @binding(1) var<storage, read> age: array<f32>;
@@ -1081,9 +1076,11 @@ SS.start({
                             vec2<f32>(0.0, 2.0), vec2<f32>(2.0, 2.0)
                         );
                         let c = corner[vi];
+                        // Скорость 0.25..0.6 за 2..3.5 с → радиус до ~2.2;
+                        // p в NDC-масштабе, размер частицы мал в NDC.
                         let clip = vec2<f32>(
-                            p.x * params.scale + c.x - 1.0,
-                            p.y * params.scale + c.y - 1.0
+                            p.x * 0.85 + (c.x - 1.0) * 0.009,
+                            p.y * 0.85 + (c.y - 1.0) * 0.009
                         );
                         out.pos = vec4<f32>(clip, 0.0, 1.0);
                         // Цвет по возрасту: белый → голубой → тусклый
@@ -1153,8 +1150,6 @@ SS.start({
                     { binding: 3, resource: { buffer: params.buffer } }
                 ]
             }));
-            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0,
-                new Float32Array([Math.min(s.w, s.h) * 0.45, 0, 0, 0]));
             gpu.pass.draw(4, s.total);
             gpu.frameEnd();
             return;

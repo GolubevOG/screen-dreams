@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Schooloffish — рыба: boids + подводный свет, 3 000 особей.
  *
  * Стадо рыб под водой: boids-поведение + каустика (волнистые блики
@@ -1052,14 +1045,8 @@ SS.start({
                         @builtin(position) pos: vec4<f32>,
                         @location(0) color: vec4<f32>,
                     };
-                    struct Params {
-                        scale: f32,
-                        time: f32,
-                        _pad: vec2<f32>,
-                    };
                     @group(0) @binding(0) var<storage, read> pos: array<vec2<f32>>;
                     @group(0) @binding(1) var<storage, read> vel: array<vec2<f32>>;
-                    @group(0) @binding(2) var<uniform> params: Params;
 
                     @vertex
                     fn vs_main(@builtin(vertex_index) vi: u32,
@@ -1075,7 +1062,8 @@ SS.start({
                             -dir * 0.007 + perp * 0.004,
                             -dir * 0.007 - perp * 0.004
                         );
-                        let clip = p * params.scale + shape[vi];
+                        // p в NDC (~[-1.2,1.2]); форма рыбы уже в NDC-единицах.
+                        let clip = p + shape[vi];
                         out.pos = vec4<f32>(clip.x, clip.y, 0.0, 1.0);
                         // Серебристо-голубые рыбы
                         out.color = vec4<f32>(0.55, 0.7, 0.85, 0.8);
@@ -1193,12 +1181,9 @@ SS.start({
                 layout: gpu.pipelines.school.getBindGroupLayout(0),
                 entries: [
                     { binding: 0, resource: { buffer: gpu.buffers.pos.buffer } },
-                    { binding: 1, resource: { buffer: gpu.buffers.vel.buffer } },
-                    { binding: 2, resource: { buffer: params.buffer } }
+                    { binding: 1, resource: { buffer: gpu.buffers.vel.buffer } }
                 ]
             }));
-            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0,
-                new Float32Array([Math.min(s.w, s.h) * 0.5, s.t, 0, 0]));
             gpu.pass.draw(3, s.total);
             gpu.frameEnd();
             return;

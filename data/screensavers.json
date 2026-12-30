@@ -3,7 +3,7 @@
     {
       "id": "abacus",
       "name": "Abacus",
-      "description": "Счёты, показывающие минуты с полуночи",
+      "description": "Деревянные счёты-часы: косточки на стержнях показывают минуты с полуночи, внизу — счётчик",
       "category": "Часы",
       "preview": "images/previews/abacus.png",
       "path": "screensavers/abacus/",
@@ -27,7 +27,7 @@
         "orbits",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "analog24",
@@ -47,7 +47,7 @@
     {
       "id": "analogclock",
       "name": "Analog Clock",
-      "description": "Аналоговый циферблат с люминесцентными стрелками",
+      "description": "Аналоговый циферблат крупным планом: золотой безель, светящиеся стрелки, пыль в тёплом свете",
       "category": "Часы",
       "preview": "images/previews/analogclock.png",
       "path": "screensavers/analogclock/",
@@ -61,7 +61,7 @@
     {
       "id": "andromeda",
       "name": "Andromeda",
-      "description": "Пролёт камеры мимо спиральной галактики",
+      "description": "Пролёт камеры по дуге вокруг наклонённой спиральной галактики: рукава из 3D-звёзд и параллакс",
       "category": "Космос",
       "preview": "images/previews/andromeda.png",
       "path": "screensavers/andromeda/",
@@ -75,7 +75,7 @@
     {
       "id": "aquarium",
       "name": "Aquarium",
-      "description": "Подводный сад: водоросли, кораллы, стайки рыб",
+      "description": "Подводный сад: песчаное дно, кораллы, водоросли-ленты и стайки рыб в бирюзовой толще воды",
       "category": "Природа",
       "preview": "images/previews/aquarium.png",
       "path": "screensavers/aquarium/",
@@ -89,7 +89,7 @@
     {
       "id": "asteroid",
       "name": "Asteroid",
-      "description": "Поток астероидов на фоне звёздного неба",
+      "description": "Полёт сквозь пояс астероидов: камни с кратерами в три плана, пыль навстречу и звёздное поле",
       "category": "Космос",
       "preview": "images/previews/asteroid.png",
       "path": "screensavers/asteroid/",
@@ -118,7 +118,7 @@
     {
       "id": "aurora",
       "name": "Aurora",
-      "description": "Северное сияние над двумя грядами гор и водой",
+      "description": "Северное сияние завесами над замёрзшим озером: лучи, две гряды гор со снегом и отражение в воде",
       "category": "Природа",
       "preview": "images/previews/aurora.png",
       "path": "screensavers/aurora/",
@@ -142,12 +142,12 @@
         "sky",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "auroraveil",
       "name": "Aurora Veil",
-      "description": "Полярное сияние завесой над заснеженным берегом",
+      "description": "Полярное сияние тремя ярусами волн над заснеженным берегом: отражение на льду и снег в воздухе",
       "category": "Природа",
       "preview": "images/previews/auroraveil.png",
       "path": "screensavers/auroraveil/",
@@ -161,7 +161,7 @@
     {
       "id": "autumn",
       "name": "Autumn",
-      "description": "Осенний лес с падающими листьями и низким солнцем",
+      "description": "Осенний лес на опушке: стволы в несколько планов, низкое солнце в тумане и падающие листья",
       "category": "Природа",
       "preview": "images/previews/autumn.png",
       "path": "screensavers/autumn/",
@@ -175,7 +175,7 @@
     {
       "id": "bamboo",
       "name": "Bamboo",
-      "description": "Бамбуковая роща в тумане с солнечными пятнами",
+      "description": "Бамбуковая роща в тумане: стволы с узлами качаются на ветру, сверху пробиваются солнечные пятна",
       "category": "Природа",
       "preview": "images/previews/bamboo.png",
       "path": "screensavers/bamboo/",
@@ -264,7 +264,7 @@
     {
       "id": "binaryclock",
       "name": "Binary Clock",
-      "description": "Двоичные часы из колонок точек BCD",
+      "description": "Двоичные часы BCD из шести колонок точек 8-4-2-1: плывущие облака света, пылинки и цифры мелко",
       "category": "Часы",
       "preview": "images/previews/binaryclock.png",
       "path": "screensavers/binaryclock/",
@@ -278,7 +278,7 @@
     {
       "id": "bioluminescence",
       "name": "Bioluminescence",
-      "description": "Ночная река с светящимся планктоном и огнями берега",
+      "description": "Ночная река со светящимся планктоном: завитки по течению, вспышки волн и огни дальнего берега",
       "category": "Природа",
       "preview": "images/previews/bioluminescence.png",
       "path": "screensavers/bioluminescence/",
@@ -301,12 +301,12 @@
         "blackhole",
         "cosmos"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "boids",
       "name": "Boids",
-      "description": "Стая птиц, переливающаяся волнами мурмурации",
+      "description": "Стая скворцов над закатным полем: мурмурация на трёх правилах Рейнольдса в вечернем небе",
       "category": "Природа",
       "preview": "images/previews/boids.png",
       "path": "screensavers/boids/",
@@ -335,7 +335,7 @@
     {
       "id": "breakout",
       "name": "Breakout",
-      "description": "Аркейдный брейкаут с автоигрой",
+      "description": "Аркейдный брейкаут с автоигрой: цветные кирпичи, осколки, след мяча и счёт на тёмной арене",
       "category": "Интерактив",
       "preview": "images/previews/breakout.png",
       "path": "screensavers/breakout/",
@@ -349,7 +349,7 @@
     {
       "id": "bubbles",
       "name": "Bubbles",
-      "description": "Прозрачные пузыри с бликами",
+      "description": "Мыльные пузыри в толще воды: радужная плёнка, двойные блики, лучи света и искры всплывают",
       "category": "Абстракция",
       "preview": "images/previews/bubbles.png",
       "path": "screensavers/bubbles/",
@@ -363,7 +363,7 @@
     {
       "id": "butterfly",
       "name": "Butterfly",
-      "description": "Порхающие бабочки",
+      "description": "Бабочки в ночном саду: тёплое световое пятно, соцветия с ореолами и крылья с прожилками",
       "category": "Природа",
       "preview": "images/previews/butterfly.png",
       "path": "screensavers/butterfly/",
@@ -409,7 +409,7 @@
     {
       "id": "cathedrallight",
       "name": "Cathedral Light",
-      "description": "Цветные лучи из витражного окна в полумраке собора",
+      "description": "Цветные лучи из витражного окна в полумраке собора: розетка, колонны и пылинки в свете",
       "category": "Абстракция",
       "preview": "images/previews/cathedrallight.png",
       "path": "screensavers/cathedrallight/",
@@ -423,7 +423,7 @@
     {
       "id": "chladni",
       "name": "Chladni",
-      "description": "Узоры из песчинок на вибрирующей пластине",
+      "description": "Фигуры Хладни: песчинки собираются в узор на вибрирующей металлической пластине",
       "category": "Абстракция",
       "preview": "images/previews/chladni.png",
       "path": "screensavers/chladni/",
@@ -437,7 +437,7 @@
     {
       "id": "circle",
       "name": "Circle",
-      "description": "Круговая мандала из вращающихся дуг",
+      "description": "Живая мандала из вращающихся слоёв: полярная симметрия и мотивы, перестраивающиеся на ходу",
       "category": "Абстракция",
       "preview": "images/previews/circle.png",
       "path": "screensavers/circle/",
@@ -466,7 +466,7 @@
     {
       "id": "clock",
       "name": "Clock",
-      "description": "Цифровые часы",
+      "description": "Цифровые часы с радужным свечением: ореол, циферблат с 60 делениями, стрелки и искры по кругу",
       "category": "Часы",
       "preview": "images/previews/clock.png",
       "path": "screensavers/clock/",
@@ -507,7 +507,7 @@
     {
       "id": "clouds",
       "name": "Clouds",
-      "description": "Кучевые облака плывут над долиной в лучах солнца",
+      "description": "Кучевые облака в три яруса плывут над долиной и грядой гор в косых солнечных лучах",
       "category": "Природа",
       "preview": "images/previews/clouds.png",
       "path": "screensavers/clouds/",
@@ -533,12 +533,12 @@
         "phase",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "coasttrain",
       "name": "Coasttrain",
-      "description": "Вид из окна поезда: море, скалы и закат за стеклом",
+      "description": "Вид из окна поезда, идущего вдоль моря: скалы, пляж, волны, чайки и закат за стеклом",
       "category": "Атмосфера",
       "preview": "images/previews/coasttrain.png",
       "path": "screensavers/coasttrain/",
@@ -586,7 +586,7 @@
     {
       "id": "confetti",
       "name": "Confetti",
-      "description": "Праздничное конфетти",
+      "description": "Праздничный зал с конфетти: два прожектора, пластинки в два яруса, серпантин и блеск на гранях",
       "category": "Абстракция",
       "preview": "images/previews/confetti.png",
       "path": "screensavers/confetti/",
@@ -600,7 +600,7 @@
     {
       "id": "coralbloom",
       "name": "Coral Bloom",
-      "description": "Коралловый риф крупным планом: ветви, полипы и рыбки",
+      "description": "Коралловый риф крупным планом: ветвистые кораллы с полипами, мягкие кораллы, рыбки и лучи света",
       "category": "Природа",
       "preview": "images/previews/coralbloom.png",
       "path": "screensavers/coralbloom/",
@@ -624,12 +624,12 @@
         "galaxy",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "crt",
       "name": "Crt",
-      "description": "ЭЛТ-монитор: скан-линии, фосфорное свечение, глитч",
+      "description": "Старый ЭЛТ-монитор: скан-линии, фосфорный отклик, barrel-искажение, глитч-полосы и бегущая полоса",
       "category": "Ретро",
       "preview": "images/previews/crt.png",
       "path": "screensavers/crt/",
@@ -639,7 +639,7 @@
         "phosphor",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "crtdosclock",
@@ -659,7 +659,7 @@
     {
       "id": "crystal",
       "name": "Crystal",
-      "description": "Кристаллический мир с гранями и дисперсией",
+      "description": "Кристаллы в темноте, освещённые изнутри: настоящие грани с нормалями, дисперсия и светящееся ядро",
       "category": "Абстракция",
       "preview": "images/previews/crystal.png",
       "path": "screensavers/crystal/",
@@ -683,7 +683,7 @@
         "branches",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "cuckooclock",
@@ -729,12 +729,12 @@
         "compression",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "deepfield",
       "name": "Deep Field",
-      "description": "Тысячи далёких галактик с медленным параллаксом",
+      "description": "Сверхглубокое поле галактик: сотни спиральных и эллиптических, параллакс в три слоя",
       "category": "Космос",
       "preview": "images/previews/deepfield.png",
       "path": "screensavers/deepfield/",
@@ -764,7 +764,7 @@
     {
       "id": "desert",
       "name": "Desert",
-      "description": "Дюны с длинными тенями и песчаной дымкой",
+      "description": "Дюны на закате: гребни в контровом свете, тени склонов, песчаная дымка и позёмка по хребтам",
       "category": "Природа",
       "preview": "images/previews/desert.png",
       "path": "screensavers/desert/",
@@ -804,12 +804,12 @@
         "fractal",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "dinotrail",
       "name": "Dinotrail",
-      "description": "Динозаврик бежит по дюнам, камера едет рядом",
+      "description": "Динозаврик бежит по дюнам, камера едет на уровне его пояса и покачивается в такт шагам",
       "category": "Атмосфера",
       "preview": "images/previews/dinotrail.png",
       "path": "screensavers/dinotrail/",
@@ -825,7 +825,7 @@
     {
       "id": "disco",
       "name": "Disco",
-      "description": "Дискотека с прожекторами и вращающимся шаром",
+      "description": "Танцпол под зеркальным шаром: прожекторы, веер лучей, плитки с отражениями и ритмичные вспышки",
       "category": "Интерактив",
       "preview": "images/previews/disco.png",
       "path": "screensavers/disco/",
@@ -839,7 +839,7 @@
     {
       "id": "dna",
       "name": "DNA",
-      "description": "Двойная спираль ДНК",
+      "description": "Двойная спираль ДНК: стойки с бликами по глубине, цветные пары оснований и ядро свечения на каждой",
       "category": "Абстракция",
       "preview": "images/previews/dna.png",
       "path": "screensavers/dna/",
@@ -869,7 +869,7 @@
     {
       "id": "donut",
       "name": "Donut",
-      "description": "Вращающийся тор из точек",
+      "description": "Вращающийся неоновый тор из точек в тёмной лаборатории: ореол и отражение на глянцевом полу",
       "category": "Абстракция",
       "preview": "images/previews/donut.png",
       "path": "screensavers/donut/",
@@ -883,7 +883,7 @@
     {
       "id": "dvd",
       "name": "DVD",
-      "description": "Логотипы DVD скачут по экрану и меняют цвет",
+      "description": "Логотип DVD скачет по экрану домашнего кинозала: отскоки от краёв, смена цвета, луч проектора",
       "category": "Интерактив",
       "preview": "images/previews/dvd.png",
       "path": "screensavers/dvd/",
@@ -897,7 +897,7 @@
     {
       "id": "eclipse",
       "name": "Eclipse",
-      "description": "Полное солнечное затмение с сияющей короной",
+      "description": "Полное солнечное затмение: Луна наползает на Солнце, вспыхивает волокнистая корона из лучей",
       "category": "Космос",
       "preview": "images/previews/eclipse.png",
       "path": "screensavers/eclipse/",
@@ -925,7 +925,7 @@
     {
       "id": "epochclock",
       "name": "Epoch Clock",
-      "description": "Перекидные цифры показывают секунды с 1970 года",
+      "description": "Перекидные цифры показывают секунды с 1 января 1970 года: тёмная панель и отражение на столе",
       "category": "Часы",
       "preview": "images/previews/epochclock.png",
       "path": "screensavers/epochclock/",
@@ -951,12 +951,12 @@
         "relativity",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "featherfall",
       "name": "Feather Fall",
-      "description": "Одно большое перо медленно падает на тёмном фоне",
+      "description": "Одно большое перо медленно падает в темноте, поворачиваясь на воздушных потоках: бородки и пух",
       "category": "Абстракция",
       "preview": "images/previews/featherfall.png",
       "path": "screensavers/featherfall/",
@@ -984,7 +984,7 @@
     {
       "id": "fire",
       "name": "Fire",
-      "description": "Живое пламя с искрами и тепловым свечением",
+      "description": "Костёр в ночном лесу: живое пламя из слоёв, угли, искры и тёплый отсвет на стволах",
       "category": "Природа",
       "preview": "images/previews/fire.png",
       "path": "screensavers/fire/",
@@ -998,7 +998,7 @@
     {
       "id": "fireflies",
       "name": "Fireflies",
-      "description": "Светлячки в ночном лесу",
+      "description": "Светлячки над лесной поляной в июльскую ночь: плавные траектории, вспышки и мерцание",
       "category": "Природа",
       "preview": "images/previews/fireflies.png",
       "path": "screensavers/fireflies/",
@@ -1012,7 +1012,7 @@
     {
       "id": "firework",
       "name": "Firework",
-      "description": "Фейерверк над водой: залпы, искры, дым",
+      "description": "Залпы над ночным городом у воды: силуэт с окнами, дым, отражение вспышек полосами на ряби",
       "category": "Интерактив",
       "preview": "images/previews/firework.png",
       "path": "screensavers/firework/",
@@ -1026,9 +1026,9 @@
     {
       "id": "fireworks",
       "name": "Fireworks",
-      "description": "Фейерверк: 10 000 искр с гравитацией и затуханием",
+      "description": "Фейерверк на WebGPU: 10 000 искр с гравитацией и затуханием, ракеты, хвосты, золото и пурпур",
       "category": "Атмосфера",
-      "preview": "",
+      "preview": "images/previews/fireworks.png",
       "path": "screensavers/fireworks/",
       "tags": [
         "fireworks",
@@ -1036,12 +1036,12 @@
         "celebration",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "fish",
       "name": "Fish",
-      "description": "Аквариум, в стекле которого отражается ночной город",
+      "description": "Аквариум, в стекле которого отражается ночной город: рыбы трёх пород, растения и пузырьки",
       "category": "Ретро",
       "preview": "images/previews/fish.png",
       "path": "screensavers/fish/",
@@ -1072,7 +1072,7 @@
     {
       "id": "flipclock",
       "name": "Flip Clock",
-      "description": "Часы с перекидывающимися карточками цифр",
+      "description": "Механическое табло с перекидывающимися карточками: переворот половин, двоеточия и свет на полу",
       "category": "Часы",
       "preview": "images/previews/flipclock.png",
       "path": "screensavers/flipclock/",
@@ -1117,7 +1117,7 @@
     {
       "id": "flowfield",
       "name": "Flow Field",
-      "description": "Частицы, рисующие узор по шумовому полю потоков",
+      "description": "Частицы летят по полю потока из фрактального шума: завихрения, вихри и настоящие течения",
       "category": "Абстракция",
       "preview": "images/previews/flowfield.png",
       "path": "screensavers/flowfield/",
@@ -1145,7 +1145,7 @@
     {
       "id": "flyingwindows",
       "name": "Flying Windows",
-      "description": "Логотипы Windows, летящие в 3D-пространстве",
+      "description": "Логотипы Windows летят из глубины на камеру: флаг из четырёх квадратов, следы и звёздная пыль",
       "category": "Ретро",
       "preview": "images/previews/flyingwindows.png",
       "path": "screensavers/flyingwindows/",
@@ -1159,7 +1159,7 @@
     {
       "id": "forest",
       "name": "Forest",
-      "description": "Лесной пейзаж с туманом между стволами",
+      "description": "Ночной лес в три плана, луна за стволами: дальний план съеден дымкой, ближний почти чёрный",
       "category": "Природа",
       "preview": "images/previews/forest.png",
       "path": "screensavers/forest/",
@@ -1173,7 +1173,7 @@
     {
       "id": "fractalclock",
       "name": "Fractal Clock",
-      "description": "От стрелок часов растут фрактальные ветви",
+      "description": "От стрелок часов растут фрактальные ветви: рекурсия, светящиеся почки и секундное кольцо",
       "category": "Часы",
       "preview": "images/previews/fractalclock.png",
       "path": "screensavers/fractalclock/",
@@ -1189,7 +1189,7 @@
     {
       "id": "fractalterrain",
       "name": "Fractal Terrain",
-      "description": "Генеративный горный ландшафт в тумане",
+      "description": "Горы, уходящие в туман: хребты из фрактального шума — массивы, отроги и мелкие скалы",
       "category": "Абстракция",
       "preview": "images/previews/fractalterrain.png",
       "path": "screensavers/fractalterrain/",
@@ -1203,7 +1203,7 @@
     {
       "id": "fractaltree",
       "name": "Fractal Tree",
-      "description": "Рекурсивное дерево, растущее ветвями",
+      "description": "Дерево, растущее по одному правилу: ветвь делится на две короче и повёрнутые, рекурсия до кроны",
       "category": "Абстракция",
       "preview": "images/previews/fractaltree.png",
       "path": "screensavers/fractaltree/",
@@ -1226,7 +1226,7 @@
         "galaxy",
         "stars"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "gardenlanterns",
@@ -1245,7 +1245,7 @@
     {
       "id": "geometric",
       "name": "Geometric",
-      "description": "Изометрическая сетка пульсирующих фигур",
+      "description": "Изометрический мир неоновых фигур: решётка пульсирует, фигуры крутятся и переливаются цветом",
       "category": "Абстракция",
       "preview": "images/previews/geometric.png",
       "path": "screensavers/geometric/",
@@ -1259,7 +1259,7 @@
     {
       "id": "geyser",
       "name": "Geyser",
-      "description": "Гейзер в ночной долине: выброс пара и брызг по циклу",
+      "description": "Гейзер в ночной долине: бассейн кипит, столб пара и брызг взлетает по циклу, подсвеченный склон",
       "category": "Природа",
       "preview": "images/previews/geyser.png",
       "path": "screensavers/geyser/",
@@ -1319,7 +1319,7 @@
     {
       "id": "glassrain",
       "name": "Glass Rain",
-      "description": "Капли дождя на стекле, за которым размытые огни города",
+      "description": "Капли дождя на стекле, за которым размытые огни города: дорожки от капель и морозные прожилки",
       "category": "Природа",
       "preview": "images/previews/glassrain.png",
       "path": "screensavers/glassrain/",
@@ -1359,12 +1359,12 @@
         "dark",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "gradient",
       "name": "Gradient",
-      "description": "Живой цветовой туман из плавающих светящихся сфер",
+      "description": "Живой цветовой туман: крупные светящиеся сферы аддитивно сливаются, поверх тонкое зерно",
       "category": "Абстракция",
       "preview": "images/previews/gradient.png",
       "path": "screensavers/gradient/",
@@ -1378,7 +1378,7 @@
     {
       "id": "gravityclock",
       "name": "Gravity Clock",
-      "description": "Цифры из частиц, падающих под действием гравитации",
+      "description": "Цифры из частиц под гравитацией: изменившийся разряд осыпается, отскакивает и собирается заново",
       "category": "Часы",
       "preview": "images/previews/gravityclock.png",
       "path": "screensavers/gravityclock/",
@@ -1392,7 +1392,7 @@
     {
       "id": "gravitywells",
       "name": "Gravity Wells",
-      "description": "Частицы в поле тяготения массивных тел",
+      "description": "Частицы в поле тяготения массивных тел: ореолы-линзы, следы на offscreen, вспышки при рождении",
       "category": "Интерактив",
       "preview": "images/previews/gravitywells.png",
       "path": "screensavers/gravitywells/",
@@ -1437,7 +1437,7 @@
     {
       "id": "harmonograph",
       "name": "Harmonograph",
-      "description": "Затухающие кривые Лиссажу от двух маятников",
+      "description": "Рисунок затухающих маятников: сумма синусоид с биением — фигура раскрывается, крутится и умирает",
       "category": "Абстракция",
       "preview": "images/previews/harmonograph.png",
       "path": "screensavers/harmonograph/",
@@ -1466,7 +1466,7 @@
     {
       "id": "hexdump",
       "name": "Hexdump",
-      "description": "Байты чужого файла: адреса, hex-код и поиск ключа",
+      "description": "Вскрытие чужого файла: строки hex-дампа, адреса, ASCII и служебные блоки поиска ключа",
       "category": "Код",
       "preview": "images/previews/hexdump.png",
       "path": "screensavers/hexdump/",
@@ -1495,7 +1495,7 @@
     {
       "id": "hilbert",
       "name": "Hilbert",
-      "description": "Кривая Гильберта: непрерывная линия заполняет квадрат",
+      "description": "Кривая Гильберта: непрерывная линия заполняет квадрат, голова с ореолом и сетка деления",
       "category": "Абстракция",
       "preview": "images/previews/hilbert.png",
       "path": "screensavers/hilbert/",
@@ -1527,7 +1527,7 @@
     {
       "id": "hourglass",
       "name": "Hourglass",
-      "description": "Песочные часы с пересыпающимся песком",
+      "description": "Песочные часы: нижний конус растёт, верхний пустеет, струйка в горле, стекло с бликами и дерево",
       "category": "Часы",
       "preview": "images/previews/hourglass.png",
       "path": "screensavers/hourglass/",
@@ -1557,7 +1557,7 @@
     {
       "id": "hypnospace",
       "name": "Hypnospace",
-      "description": "Туннель из инстансированных колец: гипнотический полёт",
+      "description": "Гипнотический туннель из инстансированных колец: вращение, пульсация радиуса и неоновый градиент",
       "category": "Абстракция",
       "preview": "images/previews/hypnospace.png",
       "path": "screensavers/hypnospace/",
@@ -1567,7 +1567,7 @@
         "hypnosis",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "inkwash",
@@ -1586,7 +1586,7 @@
     {
       "id": "jellyfish",
       "name": "Jellyfish",
-      "description": "Медузы с пульсирующими куполами и биолюминесценцией",
+      "description": "Медузы в толще воды: столбы света, полупрозрачные купола, щупальца и биолюминесцентный планктон",
       "category": "Природа",
       "preview": "images/previews/jellyfish.png",
       "path": "screensavers/jellyfish/",
@@ -1616,7 +1616,7 @@
     {
       "id": "julia",
       "name": "Julia",
-      "description": "Фрактал Жюлиа с плавно меняющимся параметром",
+      "description": "Фрактал Жюлиа, где параметр c плавно перетекает между красивыми точками: облако, спирали, дендрит",
       "category": "Абстракция",
       "preview": "images/previews/julia.png",
       "path": "screensavers/julia/",
@@ -1630,7 +1630,7 @@
     {
       "id": "kaleido",
       "name": "Kaleido",
-      "description": "Калейдоскоп: 8-лучевая симметрия отражений",
+      "description": "Калейдоскоп: центральный узор из fbm-шума и радиальных линий отражается с 8-лучевой симметрией",
       "category": "Абстракция",
       "preview": "images/previews/kaleido.png",
       "path": "screensavers/kaleido/",
@@ -1640,12 +1640,12 @@
         "reflection",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "kaleidoscope",
       "name": "Kaleidoscope",
-      "description": "Калейдоскоп из зеркальных секторов",
+      "description": "Настоящий калейдоскоп: один клин с плавающими осколками копируется 24 раза с зеркальными парами",
       "category": "Абстракция",
       "preview": "images/previews/kaleidoscope.png",
       "path": "screensavers/kaleidoscope/",
@@ -1659,7 +1659,7 @@
     {
       "id": "kilnglaze",
       "name": "Kiln Glaze",
-      "description": "Керамическая тарелка после обжига с потёками глазури",
+      "description": "Керамическая тарелка после обжига: глазурь потекла цветными узорами, кракле и блик лампы",
       "category": "Абстракция",
       "preview": "images/previews/kilnglaze.png",
       "path": "screensavers/kilnglaze/",
@@ -1687,7 +1687,7 @@
     {
       "id": "koi",
       "name": "Koi",
-      "description": "Пруд с карпами кои, кувшинками и бликами на воде",
+      "description": "Пруд с карпами кои, вид сверху: круговые волны, блики солнца, кувшинки и круги от рыб",
       "category": "Природа",
       "preview": "images/previews/koi.png",
       "path": "screensavers/koi/",
@@ -1726,7 +1726,7 @@
         "warm",
         "fluid"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "ledmatrixclock",
@@ -1762,7 +1762,7 @@
     {
       "id": "life",
       "name": "Game of Life",
-      "description": "Клеточный автомат Конвея",
+      "description": "Клеточный автомат Конвея как поселение: глайдеры, осцилляторы и пушки на клеточном поле",
       "category": "Ретро",
       "preview": "images/previews/life.png",
       "path": "screensavers/life/",
@@ -1776,7 +1776,7 @@
     {
       "id": "lighthouse",
       "name": "Lighthouse",
-      "description": "Маяк на скале: луч обходит море по кругу",
+      "description": "Маяк на скале: вращающийся луч с объёмным конусом обходит море и оставляет отражение на воде",
       "category": "Атмосфера",
       "preview": "images/previews/lighthouse.png",
       "path": "screensavers/lighthouse/",
@@ -1792,7 +1792,7 @@
     {
       "id": "lightning",
       "name": "Lightning",
-      "description": "Гроза с ветвистыми молниями в тяжёлых облаках",
+      "description": "Гроза над полем: тучи ползут и подсвечиваются изнутри, ветвистые молнии и стена дождя",
       "category": "Природа",
       "preview": "images/previews/lightning.png",
       "path": "screensavers/lightning/",
@@ -1877,7 +1877,7 @@
     {
       "id": "magnetic",
       "name": "Magnetic Field",
-      "description": "Силовые линии магнитного поля с бегущими частицами",
+      "description": "Силовые линии между двумя диполями: трассировка поля по закону обратных квадратов, частицы бегут",
       "category": "Абстракция",
       "preview": "images/previews/magnetic.png",
       "path": "screensavers/magnetic/",
@@ -1891,7 +1891,7 @@
     {
       "id": "mandelbrot",
       "name": "Mandelbrot",
-      "description": "Бесконечное погружение во фрактал Мандельброта",
+      "description": "Бесконечное погружение во фрактал Мандельброта: построчная сетка с бюджетом итераций и аффинной камерой",
       "category": "Абстракция",
       "preview": "images/previews/mandelbrot.png",
       "path": "screensavers/mandelbrot/",
@@ -1919,7 +1919,7 @@
     {
       "id": "marblerun",
       "name": "Marble Run",
-      "description": "Стеклянный шарик катится по желобам башни",
+      "description": "Стеклянный шарик катится по желобам башни: каждый разворот открывает новый ярус, след и тень",
       "category": "Абстракция",
       "preview": "images/previews/marblerun.png",
       "path": "screensavers/marblerun/",
@@ -1948,7 +1948,7 @@
     {
       "id": "matrix",
       "name": "Matrix",
-      "description": "Цифровой дождь из символов, как в одноимённом фильме",
+      "description": "Цифровой дождь: независимые потоки символов, белая голова, зелёный хвост и вспышки глифов",
       "category": "Космос",
       "preview": "images/previews/matrix.png",
       "path": "screensavers/matrix/",
@@ -1962,7 +1962,7 @@
     {
       "id": "matrixrain",
       "name": "Matrixrain",
-      "description": "Цифровой дождь: 50 000 символов на compute shader",
+      "description": "Цифровой дождь на WebGPU: 50 000 символов, compute обновляет колонки, fragment рисует псевдоглифы",
       "category": "Ретро",
       "preview": "images/previews/matrixrain.png",
       "path": "screensavers/matrixrain/",
@@ -1972,12 +1972,12 @@
         "digital",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "maze",
       "name": "Maze",
-      "description": "Лабиринт с бегущим искателем",
+      "description": "Лабиринт, который проходят на глазах: рекурсивный откат строит идеальный лабиринт и искатель бежит",
       "category": "Интерактив",
       "preview": "images/previews/maze.png",
       "path": "screensavers/maze/",
@@ -1991,7 +1991,7 @@
     {
       "id": "metaballs",
       "name": "Metaballs",
-      "description": "Цветные капли, сливающиеся как ртуть",
+      "description": "Ртутные капли в скалярном поле: сливаются и расходятся, три зоны цвета и блик по градиенту",
       "category": "Абстракция",
       "preview": "images/previews/metaballs.png",
       "path": "screensavers/metaballs/",
@@ -2005,7 +2005,7 @@
     {
       "id": "meteor",
       "name": "Meteor",
-      "description": "Метеорный поток с огненными хвостами над силуэтом гор",
+      "description": "Метеорный поток над ночным лесом: Млечный Путь, слои звёзд и метеоры, вспыхивающие в середине пути",
       "category": "Космос",
       "preview": "images/previews/meteor.png",
       "path": "screensavers/meteor/",
@@ -2019,7 +2019,7 @@
     {
       "id": "minimalclock",
       "name": "Minimal Clock",
-      "description": "Только тонкие стрелки на едва заметной сетке",
+      "description": "Минималистичные часы: огромное тонкое время, дата под ним, дуга-прогресс секунд по краю экрана",
       "category": "Часы",
       "preview": "images/previews/minimalclock.png",
       "path": "screensavers/minimalclock/",
@@ -2033,7 +2033,7 @@
     {
       "id": "moire",
       "name": "Moiré",
-      "description": "Муар из наложенных вращающихся сеток",
+      "description": "Муар из трёх радиальных решёток, наложенных со сдвигом и поворотом: крупные интерференционные полосы",
       "category": "Абстракция",
       "preview": "images/previews/moire.png",
       "path": "screensavers/moire/",
@@ -2047,7 +2047,7 @@
     {
       "id": "moonclock",
       "name": "Moon Clock",
-      "description": "Время на фоне ночного неба с луной",
+      "description": "Часы с реальной фазой Луны: возраст цикла по юлианской дате и терминатор-эллипс на ночном небе",
       "category": "Часы",
       "preview": "images/previews/moonclock.png",
       "path": "screensavers/moonclock/",
@@ -2061,7 +2061,7 @@
     {
       "id": "mosswall",
       "name": "Moss Wall",
-      "description": "Старая каменная стена, поросшая мхом и лишайником",
+      "description": "Старая каменная стена с мхом и лишайником: кладка, подушки мха, травинки из швов, капли влаги",
       "category": "Природа",
       "preview": "images/previews/mosswall.png",
       "path": "screensavers/mosswall/",
@@ -2117,12 +2117,12 @@
         "flock",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "mystify",
       "name": "Mystify",
-      "description": "Классические ломаные линии, отражающиеся от краёв",
+      "description": "Классические ломаные линии: вершины движутся каждая по своей траектории и оставляют затухающий след",
       "category": "Абстракция",
       "preview": "images/previews/mystify.png",
       "path": "screensavers/mystify/",
@@ -2174,12 +2174,12 @@
         "space",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "neon",
       "name": "Neon",
-      "description": "Неоновая вывеска на мокрой стене в ночном городе",
+      "description": "Киберпанк-вывеска в ночном переулке: трубки из отрезков, умирающая буква и отражение в луже",
       "category": "Абстракция",
       "preview": "images/previews/neon.png",
       "path": "screensavers/neon/",
@@ -2253,7 +2253,7 @@
     {
       "id": "obsidian",
       "name": "Obsidian",
-      "description": "Обсидиановые осколки с радужной плёнкой на гранях",
+      "description": "Обсидиановые осколки в темноте: крутые грани с радужной иризацией, крошка в воздухе и блеск кромок",
       "category": "Абстракция",
       "preview": "images/previews/obsidian.png",
       "path": "screensavers/obsidian/",
@@ -2267,7 +2267,7 @@
     {
       "id": "ocean",
       "name": "Ocean",
-      "description": "Ночной океан с лунной дорожкой и волнами до горизонта",
+      "description": "Ночной океан на WebGPU: суперпозиция волн, интерференция гребней и лунная дорожка аддитивным светом",
       "category": "Природа",
       "preview": "images/previews/ocean.png",
       "path": "screensavers/ocean/",
@@ -2276,12 +2276,12 @@
         "water",
         "night"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "orbitclock",
       "name": "Orbit Clock",
-      "description": "Время, показанное орбитами планет",
+      "description": "Солнечная система как часы: каждая планета на орбите отвечает за свой разряд времени",
       "category": "Часы",
       "preview": "images/previews/orbitclock.png",
       "path": "screensavers/orbitclock/",
@@ -2295,7 +2295,7 @@
     {
       "id": "origamibirds",
       "name": "Origami Birds",
-      "description": "Стая бумажных журавликов над вечерней равниной",
+      "description": "Стая бумажных журавликов над вечерней равниной: тёплое небо, бумажные облака и три плана птиц",
       "category": "Абстракция",
       "preview": "images/previews/origamibirds.png",
       "path": "screensavers/origamibirds/",
@@ -2338,7 +2338,7 @@
     {
       "id": "pacman",
       "name": "Pac-Man",
-      "description": "Пакман бегает по лабиринту, за ним призрак",
+      "description": "Пакман бегает по лабиринту за призраком: генерация обходом в глубину и петли, как в аркаде",
       "category": "Ретро",
       "preview": "images/previews/pacman.png",
       "path": "screensavers/pacman/",
@@ -2352,7 +2352,7 @@
     {
       "id": "paintsplat",
       "name": "Paint Splat",
-      "description": "Капли краски растекаются по холсту",
+      "description": "Краска растекается по бумаге: кляксы с шумовым контуром, брызги по краю и наложение multiply",
       "category": "Интерактив",
       "preview": "images/previews/paintsplat.png",
       "path": "screensavers/paintsplat/",
@@ -2366,7 +2366,7 @@
     {
       "id": "papercut",
       "name": "Paper Cut",
-      "description": "Многослойный бумажный пейзаж с домиками и луной",
+      "description": "Многослойный бумажный пейзаж, как в cut-paper: луна, планы светлее к горизонту, домики и тени слоёв",
       "category": "Абстракция",
       "preview": "images/previews/papercut.png",
       "path": "screensavers/papercut/",
@@ -2380,7 +2380,7 @@
     {
       "id": "particles",
       "name": "Particles",
-      "description": "Интерактивные частицы, следующие за курсором",
+      "description": "Созвездие в туманности: редкие звёзды, линии между ближними и реакция на курсор",
       "category": "Абстракция",
       "preview": "images/previews/particles.png",
       "path": "screensavers/particles/",
@@ -2394,7 +2394,7 @@
     {
       "id": "particleswarm",
       "name": "Particleswarm",
-      "description": "Оптимизация роем (PSO): 10 000 частиц ищут цели",
+      "description": "Оптимизация роем PSO: 10 000 частиц ищут цели, летят к pbest и gbest, траектории сходятся",
       "category": "Абстракция",
       "preview": "images/previews/particleswarm.png",
       "path": "screensavers/particleswarm/",
@@ -2404,12 +2404,12 @@
         "optimization",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "pendulum",
       "name": "Pendulum Wave",
-      "description": "Волновая машина из 24 маятников",
+      "description": "Волновая машина из 24 маятников: чуть разные периоды дают волну, змейку, хаос и новый синхрон",
       "category": "Интерактив",
       "preview": "images/previews/pendulum.png",
       "path": "screensavers/pendulum/",
@@ -2423,7 +2423,7 @@
     {
       "id": "phasediff",
       "name": "Phasediff",
-      "description": "Фазовые поля и домены: сетка осцилляторов Куромото",
+      "description": "Фазовые поля и домены: осцилляторы Куромото синхронизируются локально, цвет по фазе, подсветка границ",
       "category": "Абстракция",
       "preview": "images/previews/phasediff.png",
       "path": "screensavers/phasediff/",
@@ -2433,7 +2433,7 @@
         "phase",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "phasing",
@@ -2448,12 +2448,12 @@
         "phases",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "phyllotaxis",
       "name": "Phyllotaxis",
-      "description": "Цветок из точек, разложенных по золотому углу",
+      "description": "Цветок из точек по золотому углу 137,5°: спирали семян, свечение ядра и прорастание по краю",
       "category": "Абстракция",
       "preview": "images/previews/phyllotaxis.png",
       "path": "screensavers/phyllotaxis/",
@@ -2469,7 +2469,7 @@
     {
       "id": "piano",
       "name": "Piano",
-      "description": "Пианино-ролл с падающими нотами",
+      "description": "Пианино-ролл, играющий сам: ноты падают на клавиши, линия удара, волны над нажатой клавишей",
       "category": "Интерактив",
       "preview": "images/previews/piano.png",
       "path": "screensavers/piano/",
@@ -2483,7 +2483,7 @@
     {
       "id": "pipes",
       "name": "Pipes",
-      "description": "Металлические трубы растут и заполняют экран",
+      "description": "Полёт внутри изогнутого тоннеля: кольца на логарифмических глубинах уезжают вбок и появляются впереди",
       "category": "Абстракция",
       "preview": "images/previews/pipes.png",
       "path": "screensavers/pipes/",
@@ -2497,7 +2497,7 @@
     {
       "id": "pixelclock",
       "name": "Pixel Clock",
-      "description": "Время крупными пикселями с ретро-глоу",
+      "description": "Пиксельные часы на светодиодной матрице: шрифт 3×5, скруглённые «светодиоды» и оттенок по спектру",
       "category": "Часы",
       "preview": "images/previews/pixelclock.png",
       "path": "screensavers/pixelclock/",
@@ -2511,7 +2511,7 @@
     {
       "id": "pixelgarden",
       "name": "Pixel Garden",
-      "description": "Пиксельный сад, где цветы растут клетка за клеткой",
+      "description": "Пиксельный сад на GPU: земля, трава, деревья, цветы и бабочки растут клетка за клеткой в шейдере",
       "category": "Ретро",
       "preview": "images/previews/pixelgarden.png",
       "path": "screensavers/pixelgarden/",
@@ -2520,12 +2520,12 @@
         "garden",
         "retro"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "plasma",
       "name": "Plasma",
-      "description": "Классическая плазма с плавными переливами",
+      "description": "Плазменное поле из суммы синусов: слоистый свет медленно перетекает приглушённой палитрой",
       "category": "Абстракция",
       "preview": "images/previews/plasma.png",
       "path": "screensavers/plasma/",
@@ -2539,7 +2539,7 @@
     {
       "id": "pointillize",
       "name": "Pointillize",
-      "description": "Точки ложатся на холст и складываются в пейзаж",
+      "description": "Точки оседают на холст по карте плотности: складывается пейзаж, держится, растворяется и новый сюжет",
       "category": "Абстракция",
       "preview": "images/previews/pointillize.png",
       "path": "screensavers/pointillize/",
@@ -2555,7 +2555,7 @@
     {
       "id": "polarclock",
       "name": "Polar Clock",
-      "description": "Время кольцами: длина дуги вместо цифр, шесть радиусов",
+      "description": "Время кольцами: пять концентрических дуг-прогрессов — секунды, минуты, часы, день недели и месяца",
       "category": "Часы",
       "preview": "images/previews/polarclock.png",
       "path": "screensavers/polarclock/",
@@ -2570,7 +2570,7 @@
     {
       "id": "pong",
       "name": "Pong",
-      "description": "Классический пинг-понг с автоигрой",
+      "description": "Матч двух ИИ на люминофорном мониторе: ракетки с ограничением скорости и намеренной ошибкой прицела",
       "category": "Интерактив",
       "preview": "images/previews/pong.png",
       "path": "screensavers/pong/",
@@ -2623,12 +2623,12 @@
         "waves",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "pulse",
       "name": "Pulse",
-      "description": "Пульсирующее ядро с расходящимися волнами",
+      "description": "Пульс по решётке узлов: волны от источников поднимают свечение и линии связи, короткое сердцебиение",
       "category": "Абстракция",
       "preview": "images/previews/pulse.png",
       "path": "screensavers/pulse/",
@@ -2642,7 +2642,7 @@
     {
       "id": "quasicrystal",
       "name": "Quasicrystal",
-      "description": "Плитка Пенроуза: узор, у которого нет периода",
+      "description": "Плитка Пенроуза: ромбы двух типов из замещения деления, подсветка пятилучевых звёзд и поворот",
       "category": "Абстракция",
       "preview": "images/previews/quasicrystal.png",
       "path": "screensavers/quasicrystal/",
@@ -2658,7 +2658,7 @@
     {
       "id": "raccoonwalk",
       "name": "Raccoonwalk",
-      "description": "Енот идёт по ночному городу после дождя. Камера рядом",
+      "description": "Енот идёт по ночному городу после дождя: мокрый асфальт, витрины и провода, камера рядом",
       "category": "Атмосфера",
       "preview": "images/previews/raccoonwalk.png",
       "path": "screensavers/raccoonwalk/",
@@ -2674,7 +2674,7 @@
     {
       "id": "rain",
       "name": "Rain",
-      "description": "Струи дождя по стеклу",
+      "description": "Ночной город за стеклом, залитым дождём: капли ползут по стеклу, струи летят в воздухе, кварталы и фонари",
       "category": "Природа",
       "preview": "images/previews/rain.png",
       "path": "screensavers/rain/",
@@ -2698,7 +2698,7 @@
         "weather",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "reaction",
@@ -2713,12 +2713,12 @@
         "gray-scott",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "retro",
       "name": "Retro",
-      "description": "Пиксельная аркада с бегущей полосой земли",
+      "description": "8-bit закатный пейзаж на старом мониторе: буфер 360×200 без сглаживания и CRT-маска с люминофором",
       "category": "Ретро",
       "preview": "images/previews/retro.png",
       "path": "screensavers/retro/",
@@ -2732,7 +2732,7 @@
     {
       "id": "ripple",
       "name": "Ripple",
-      "description": "Волны на воде с интерференцией кругов",
+      "description": "Круги на воде от капель: поле высот по волновому уравнению, отражения от краёв и интерференция",
       "category": "Абстракция",
       "preview": "images/previews/ripple.png",
       "path": "screensavers/ripple/",
@@ -2746,7 +2746,7 @@
     {
       "id": "riverside",
       "name": "Riverside",
-      "description": "Лодка идёт вдоль камышей в утреннем тумане",
+      "description": "Лодка идёт вдоль камышей на рассвете: туман над водой, камера на уровне берега едет рядом",
       "category": "Атмосфера",
       "preview": "images/previews/riverside.png",
       "path": "screensavers/riverside/",
@@ -2762,7 +2762,7 @@
     {
       "id": "sakura",
       "name": "Sakura",
-      "description": "Вишнёвый сад: сотни лепестков на ветру",
+      "description": "Ветка сакуры и лепестки в вечернем свете: ветка — источник лепестков и опора композиции",
       "category": "Природа",
       "preview": "images/previews/sakura.png",
       "path": "screensavers/sakura/",
@@ -2776,7 +2776,7 @@
     {
       "id": "sand",
       "name": "Falling Sand",
-      "description": "Падающий песок с физикой частиц",
+      "description": "Песочные часы с настоящей физикой песчинок: осыпающиеся склоны, угол откоса и ровная горка",
       "category": "Интерактив",
       "preview": "images/previews/sand.png",
       "path": "screensavers/sand/",
@@ -2828,12 +2828,12 @@
         "underwater",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "seg7clock",
       "name": "Seven-segment Clock",
-      "description": "Красный LED-будильник: погасшие сегменты тлеют розовым",
+      "description": "Красный LED-будильник в тёмной спальне: горящие сегменты и тлеющие розовым погасшие, глянец и сетка",
       "category": "Часы",
       "preview": "images/previews/seg7clock.png",
       "path": "screensavers/seg7clock/",
@@ -2863,7 +2863,7 @@
     {
       "id": "shellops",
       "name": "Shellops",
-      "description": "Чужая сессия ssh: поиск базы, выгрузка, подбор ключа",
+      "description": "Чужая сессия ssh: поиск файлов, копирование дампа, подбор ключа, зачистка следов и прогресс-бары",
       "category": "Код",
       "preview": "images/previews/shellops.png",
       "path": "screensavers/shellops/",
@@ -2908,7 +2908,7 @@
     {
       "id": "snake",
       "name": "Snake",
-      "description": "Змейка, играющая сама себя",
+      "description": "Змейка играет сама: яблоко с ореолом, сегменты с градиентом по длине, искры при съедании",
       "category": "Интерактив",
       "preview": "images/previews/snake.png",
       "path": "screensavers/snake/",
@@ -2922,7 +2922,7 @@
     {
       "id": "snow",
       "name": "Snow",
-      "description": "Мягко падающие снежинки на тёмном фоне",
+      "description": "Снегопад над заснеженной долиной в лунную ночь: две гряды холмов, ельник и снежинки в 3D",
       "category": "Природа",
       "preview": "images/previews/snow.png",
       "path": "screensavers/snow/",
@@ -2950,7 +2950,7 @@
     {
       "id": "solarsystem",
       "name": "Solar System",
-      "description": "Солнце, планеты на орбитах и тонкие эллипсы путей",
+      "description": "Солнце в центре и планеты на наклонённых орбитах: дальние уходят за светило, короны и тени",
       "category": "Космос",
       "preview": "images/previews/solarsystem.png",
       "path": "screensavers/solarsystem/",
@@ -2980,7 +2980,7 @@
     {
       "id": "spiral",
       "name": "Spiral",
-      "description": "Вращающиеся спирали",
+      "description": "Спиральная галактика из светящейся пыли: четыре логарифмических рукава, ядро и тёмная пыль между ними",
       "category": "Абстракция",
       "preview": "images/previews/spiral.png",
       "path": "screensavers/spiral/",
@@ -3010,7 +3010,7 @@
     {
       "id": "spotlight",
       "name": "Spotlight",
-      "description": "Узор, который виден только внутри пятна света",
+      "description": "Узор, который виден только там, где стоит прожектор: мягкое пятно света, пылинки и виньетка",
       "category": "Абстракция",
       "preview": "images/previews/spotlight.png",
       "path": "screensavers/spotlight/",
@@ -3040,7 +3040,7 @@
     {
       "id": "starclock",
       "name": "Star Clock",
-      "description": "Часы из мерцающих звёзд",
+      "description": "Время, написанное созвездиями: узлы-светила, тонкие линии и россыпь случайных звёзд вокруг",
       "category": "Часы",
       "preview": "images/previews/starclock.png",
       "path": "screensavers/starclock/",
@@ -3054,7 +3054,7 @@
     {
       "id": "starfield",
       "name": "Starfield",
-      "description": "3D полёт сквозь бесконечное звёздное пространство",
+      "description": "Гиперпрыжок сквозь звёздное поле: скорость дышит, цвет по температуре, штрихи и две туманности",
       "category": "Космос",
       "preview": "images/previews/starfield.png",
       "path": "screensavers/starfield/",
@@ -3068,7 +3068,7 @@
     {
       "id": "stars",
       "name": "Stars",
-      "description": "Глубокое звёздное небо с Млечным путём и метеорами",
+      "description": "Глубокое звёздное небо: четыре слоя звёзд с дифракционными лучиками, Млечный Путь и редкие метеоры",
       "category": "Космос",
       "preview": "images/previews/stars.png",
       "path": "screensavers/stars/",
@@ -3082,7 +3082,7 @@
     {
       "id": "starsim",
       "name": "Starsim",
-      "description": "N-body симуляция 20 000 звёзд на compute shader",
+      "description": "N-body симуляция 20 000 звёзд на WebGPU: гравитация в compute-шейдере, цвет по скорости частиц",
       "category": "Космос",
       "preview": "images/previews/starsim.png",
       "path": "screensavers/starsim/",
@@ -3092,12 +3092,12 @@
         "stars",
         "space"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "starwars",
       "name": "Star Wars Crawl",
-      "description": "Жёлтый текст, уходящий в перспективу к звёздам",
+      "description": "Жёлтый текст уползает по наклонной плоскости к звёздам: полосы с масштабом, параллакс и звёздное поле",
       "category": "Ретро",
       "preview": "images/previews/starwars.png",
       "path": "screensavers/starwars/",
@@ -3121,12 +3121,12 @@
         "chaos",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "sundial",
       "name": "Sundial",
-      "description": "Солнечные часы на камне, тень по реальному времени",
+      "description": "Солнечные часы на камне: гномон отбрасывает тень по реальному времени, часовая шкала по кругу",
       "category": "Часы",
       "preview": "images/previews/sundial.png",
       "path": "screensavers/sundial/",
@@ -3140,7 +3140,7 @@
     {
       "id": "sunriseclock",
       "name": "Sunrise Clock",
-      "description": "Небо и солнце по текущему времени суток",
+      "description": "Небо по реальному времени суток: палитры от ночи до заката, солнце и луна по дуге, облака",
       "category": "Часы",
       "preview": "images/previews/sunriseclock.png",
       "path": "screensavers/sunriseclock/",
@@ -3164,12 +3164,12 @@
         "sync",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "synthwave",
       "name": "Synthwave",
-      "description": "Ретровейв: неоновая сетка и закат 80-х",
+      "description": "Синтвейв 80-х: перспективная неоновая сетка уезжает к горизонту, полосатое солнце садится в закат",
       "category": "Ретро",
       "preview": "images/previews/synthwave.png",
       "path": "screensavers/synthwave/",
@@ -3179,12 +3179,12 @@
         "neon",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "temari",
       "name": "Temari",
-      "description": "Японский шар-темари, расшитый золотыми дугами нитей",
+      "description": "Японский шар-темари: дуги нитей по меридианам, обводка полюсов, блик и контровой свет",
       "category": "Абстракция",
       "preview": "images/previews/temari.png",
       "path": "screensavers/temari/",
@@ -3198,7 +3198,7 @@
     {
       "id": "tenprint",
       "name": "10 PRINT",
-      "description": "Бесконечные диагонали из однострочника Commodore 64",
+      "description": "10 PRINT с Commodore 64: бесконечные диагонали из / и \\, сдвиг полотна и смена палитры с муаром",
       "category": "Абстракция",
       "preview": "images/previews/tenprint.png",
       "path": "screensavers/tenprint/",
@@ -3214,7 +3214,7 @@
     {
       "id": "terminal",
       "name": "Terminal",
-      "description": "Терминал с падающим текстом и фосфорным свечением",
+      "description": "Старый терминал печатает сам себя: зелёный люминофор, скан-линии, посимвольный набор и прокрутка",
       "category": "Ретро",
       "preview": "images/previews/terminal.png",
       "path": "screensavers/terminal/",
@@ -3228,7 +3228,7 @@
     {
       "id": "tetris",
       "name": "Tetris",
-      "description": "Тетрис с автоигрой и вспышками линий",
+      "description": "Тетрис складывает себя сам: стакан с сеткой, призрак фигуры, вспышка и искры при сборе линии",
       "category": "Интерактив",
       "preview": "images/previews/tetris.png",
       "path": "screensavers/tetris/",
@@ -3242,7 +3242,7 @@
     {
       "id": "thunder",
       "name": "Thunder",
-      "description": "Гроза над городом: молнии, дождь, отражения в лужах",
+      "description": "Гроза над долиной: клубящиеся тучи, свет заката у горизонта, холмы, вода и отражения вспышек",
       "category": "Природа",
       "preview": "images/previews/thunder.png",
       "path": "screensavers/thunder/",
@@ -3270,7 +3270,7 @@
     {
       "id": "tidelines",
       "name": "Tide Lines",
-      "description": "Следы волн на мокром песке после отлива",
+      "description": "Следы волн на мокром песке после отлива: бороздки прилива, лужицы, камни и одна живая волна",
       "category": "Природа",
       "preview": "images/previews/tidelines.png",
       "path": "screensavers/tidelines/",
@@ -3284,7 +3284,7 @@
     {
       "id": "tidepool",
       "name": "Tide Pool",
-      "description": "Приливная лужа среди мокрых камней с рябью и солнцем",
+      "description": "Приливная лужа среди мокрых камней: видно дно, плёнка воды с небом, кольцевая рябь и блики",
       "category": "Природа",
       "preview": "images/previews/tidepool.png",
       "path": "screensavers/tidepool/",
@@ -3298,7 +3298,7 @@
     {
       "id": "toasters",
       "name": "Flying Toasters",
-      "description": "Летающие тостеры с крыльями, как в After Dark",
+      "description": "Тостеры с крыльями летят по диагонали, как в After Dark: хром, ломти, перья и три яруса глубины",
       "category": "Ретро",
       "preview": "images/previews/toasters.png",
       "path": "screensavers/toasters/",
@@ -3312,7 +3312,7 @@
     {
       "id": "tornado",
       "name": "Tornado",
-      "description": "Смерч из пыли и обломков под грозовым небом",
+      "description": "Смерч над равниной: светлое грозовое небо и почти чёрная воронка из пыли и обломков",
       "category": "Природа",
       "preview": "images/previews/tornado.png",
       "path": "screensavers/tornado/",
@@ -3340,7 +3340,7 @@
     {
       "id": "truchet",
       "name": "Truchet",
-      "description": "Тайлы с дугами, собирающиеся в бесконечный лабиринт",
+      "description": "Бесконечный лабиринт из дуг: плитка Трюше с двумя дугами и двумя поворотами, линии стыкуются",
       "category": "Абстракция",
       "preview": "images/previews/truchet.png",
       "path": "screensavers/truchet/",
@@ -3370,7 +3370,7 @@
     {
       "id": "umbra",
       "name": "Umbra",
-      "description": "Тени листвы, качающейся на освещённой вечерней стене",
+      "description": "Тень ветки с листвой качается на освещённой вечерней стене: листья пучками, их тени с ореолом и пыль",
       "category": "Природа",
       "preview": "images/previews/umbra.png",
       "path": "screensavers/umbra/",
@@ -3384,7 +3384,7 @@
     {
       "id": "undercurrent",
       "name": "Undercurrent",
-      "description": "Подводные течения: 20 000 частиц в curl-noise поле",
+      "description": "Подводные течения: тысячи частиц дрейфуют в curl-noise поле и оставляют лёгкий след, свет сверху",
       "category": "Природа",
       "preview": "images/previews/undercurrent.png",
       "path": "screensavers/undercurrent/",
@@ -3394,7 +3394,7 @@
         "particles",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "vfdclock",
@@ -3458,7 +3458,7 @@
     {
       "id": "volcano",
       "name": "Volcano",
-      "description": "Извержение вулкана: лавовые бомбы, пепел, зарево",
+      "description": "Извержение вулкана ночью: зарево, жерло, лавовые бомбы, столб подсвеченного пепла и потоки лавы",
       "category": "Природа",
       "preview": "images/previews/volcano.png",
       "path": "screensavers/volcano/",
@@ -3472,7 +3472,7 @@
     {
       "id": "voronoi",
       "name": "Voronoi",
-      "description": "Диаграмма Вороного из сотен плывущих точек",
+      "description": "Диаграмма Вороного на WebGPU: compute ищет две ближайшие из 78 точек, fragment рисует кромки и перелив",
       "category": "Абстракция",
       "preview": "images/previews/voronoi.png",
       "path": "screensavers/voronoi/",
@@ -3481,12 +3481,12 @@
         "abstract",
         "math"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "waterfall",
       "name": "Waterfall",
-      "description": "Водопад в скалах с пеной, брызгами и туманом",
+      "description": "Водопад в каменном ущелье: световой столб, масса воды с blur, бассейн с кругами и ближние скалы",
       "category": "Природа",
       "preview": "images/previews/waterfall.png",
       "path": "screensavers/waterfall/",
@@ -3500,7 +3500,7 @@
     {
       "id": "wavefield",
       "name": "Wavefield",
-      "description": "Волновое поле: синусоидальные волны с интерференцией",
+      "description": "Волновое поле: каждая точка колеблется по синусоиде, волны интерферируют в стоячие узоры и биения",
       "category": "Абстракция",
       "preview": "images/previews/wavefield.png",
       "path": "screensavers/wavefield/",
@@ -3510,7 +3510,7 @@
         "interference",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "waveform",
@@ -3531,7 +3531,7 @@
     {
       "id": "waves",
       "name": "Waves",
-      "description": "Объёмные светящиеся волны в ночной дымке",
+      "description": "Океан на закате с самой воды: волны слоями-силуэтами из трёх синусоид, светлый гребень и тёмная ближняя",
       "category": "Природа",
       "preview": "images/previews/waves.png",
       "path": "screensavers/waves/",
@@ -3545,7 +3545,7 @@
     {
       "id": "wavesim",
       "name": "Wavesim",
-      "description": "Волновой симулятор: интерференция на сетке 256x256",
+      "description": "Волновой симулятор на сетке 256×256: два источника интерферируют, поле эволюционирует по волновому уравнению",
       "category": "Абстракция",
       "preview": "images/previews/wavesim.png",
       "path": "screensavers/wavesim/",
@@ -3555,7 +3555,7 @@
         "interference",
         "gpu"
       ],
-      "technology": "canvas2d"
+      "technology": "webgpu"
     },
     {
       "id": "wingbeat",
@@ -3574,7 +3574,7 @@
     {
       "id": "wireframe",
       "name": "Wireframe",
-      "description": "Каркасный неоновый ландшафт, летящий на камеру",
+      "description": "Каркасный ландшафт в духе ретро-CGI: сетка по u,z с горами и рябью едет на камеру по перспективе",
       "category": "Ретро",
       "preview": "images/previews/wireframe.png",
       "path": "screensavers/wireframe/",
@@ -3603,7 +3603,7 @@
     {
       "id": "wordclock",
       "name": "Word Clock",
-      "description": "Время, сложенное словами из сетки букв",
+      "description": "Часы словами по-русски на «доске поиска слов»: всё поле из букв, актуальная фраза подсвечена",
       "category": "Часы",
       "preview": "images/previews/wordclock.png",
       "path": "screensavers/wordclock/",
@@ -3649,7 +3649,7 @@
     {
       "id": "wordclockneon",
       "name": "Word Clock Neon",
-      "description": "Часы словами на неоновой вывеске у ночной стены",
+      "description": "Часы словами на неоновой вывеске у ночной кирпичной стены: трубки с ядрами яркости и дрожанием тока",
       "category": "Часы",
       "preview": "images/previews/wordclockneon.png",
       "path": "screensavers/wordclockneon/",
@@ -3665,7 +3665,7 @@
     {
       "id": "wordclockpaper",
       "name": "Word Clock Paper",
-      "description": "Часы словами на листе бумаги: чернила вместо свечения",
+      "description": "Часы словами на листе бумаги: тёплые волокна, серо-коричневые буквы и фраза тёмными чернилами",
       "category": "Часы",
       "preview": "images/previews/wordclockpaper.png",
       "path": "screensavers/wordclockpaper/",
@@ -3681,7 +3681,7 @@
     {
       "id": "wordclockterminal",
       "name": "Word Clock Terminal",
-      "description": "Часы словами на зелёном ЭЛТ-терминале с скан-линиями",
+      "description": "Часы словами на зелёном ЭЛТ-терминале: матричные знаки, фосфорное проявление построчно и скан-линии",
       "category": "Часы",
       "preview": "images/previews/wordclockterminal.png",
       "path": "screensavers/wordclockterminal/",
@@ -3712,7 +3712,7 @@
     {
       "id": "wormhole",
       "name": "Wormhole",
-      "description": "Туннель из искажённых колец, уводящий в бесконечность",
+      "description": "Полёт внутри изогнутого туннеля: кольца на логарифмических глубинах с перспективой f/d летят на камеру",
       "category": "Космос",
       "preview": "images/previews/wormhole.png",
       "path": "screensavers/wormhole/",
@@ -3727,7 +3727,7 @@
     {
       "id": "yulelog",
       "name": "Yule Log",
-      "description": "Камин: поленья горят, искры летят вверх",
+      "description": "Камин: поленья горят, пламя из трёх слоёв, искры вверх, отсвет на каменной кладке",
       "category": "Природа",
       "preview": "images/previews/yulelog.png",
       "path": "screensavers/yulelog/",

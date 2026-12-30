@@ -938,13 +938,6 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
     }
 })();
 /* script.js */
-/* Шаблон заставки.
- *
- * Скопируй папку _template в screensavers/<id>/, поменяй заголовок в
- * index.html и напиши свою сцену. Рантайм (DPR, цикл кадров, авто-пауза,
- * ?preview=1, контролы, Escape) уже вшит в начало этого файла: его
- * отбивает метка kit.js, ниже идёт только код сцены.
- */
 /* Cosmicweb — крупномасштабная структура вселенной: нити галактик.
  *
  * Галактическое облако по модели космической паутины: частицы
@@ -1146,9 +1139,7 @@ SS.start({
                     { binding: 0, resource: { buffer: gpu.buffers.pos.buffer } },
                     { binding: 1, resource: { buffer: params.buffer } }
                 ]
-            }));
-            gpu.device.queue.writeBuffer(gpu.buffers.params.buffer, 0,
-                new Float32Array([Math.min(s.w, s.h) * 0.45, 0, 0, 0]));
+            }));
             gpu.pass.draw(4, s.total);
             gpu.frameEnd();
             return;
