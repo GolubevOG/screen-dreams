@@ -6,6 +6,7 @@
  *  - живая заставка в iframe монтируется только по наведению (или в режиме
  *    «Живые превью» для карточек во вьюпорте), не больше MAX_LIVE одновременно;
  *  - события делегированы на галерею, на 256 карточек нет обработчиков-замыканий;
+ *  - никаких backdrop-filter: размытие под липкой панелью роняло прокрутку до 6 FPS;
  *  - панель поиска/фильтров липкая, счётчик «показано N из 256».
  */
 
@@ -51,14 +52,17 @@ const liveFrames = new Map();
 let cardObserver = null;
 let hoverTimer = null;
 let hoveredId = null;
-let leaveTimer = null;
 let filteredList = [];
+/* Индекс id → сцена: раньше каждая наводка искала по массиву из 256 записей */
+const sceneById = new Map();
 
 document.addEventListener('DOMContentLoaded', async () => {
     try {
         const response = await fetch('data/screensavers.json');
         const data = await response.json();
         allScreensavers = data.screensavers;
+        sceneById.clear();
+        for (const s of allScreensavers) sceneById.set(s.id, s);
         const subtitle = document.getElementById('subtitle');
         if (subtitle) {
             subtitle.textContent = `${allScreensavers.length} сцен: космос, природа, абстракция, часы, игры и ретро`;
@@ -290,19 +294,12 @@ function setupEventListeners() {
 
 function clearHoverTimers() {
     clearTimeout(hoverTimer);
-    clearTimeout(leaveTimer);
     hoverTimer = null;
-    leaveTimer = null;
     if (!liveMode) {
-        /* В обычном режиме оставляем живых только до 2 карточек под курсором/фокусом */
+        /* Снимаем чужие hover-превью сразу: раньше один общий leaveTimer
+         * перезаписывался и старые iframe оставались работать в фоне. */
         for (const [id, entry] of [...liveFrames]) {
-            if (entry.kind === 'hover' && id !== hoveredId) {
-                clearTimeout(leaveTimer);
-                leaveTimer = setTimeout(() => {
-                    if (id !== hoveredId) unmountPreview(id);
-                }, 80);
-                break;
-            }
+            if (entry.kind === 'hover' && id !== hoveredId) unmountPreview(id);
         }
         while (liveFrames.size > MAX_LIVE_HOVER) {
             const [oldestId] = liveFrames.keys();
@@ -313,7 +310,7 @@ function clearHoverTimers() {
 }
 
 function openCard(id) {
-    const s = allScreensavers.find((x) => x.id === id);
+    const s = sceneById.get(id);
     if (!s) return;
     saveScrollPosition();
     window.location.href = s.path;
@@ -478,26 +475,34 @@ function mountPreview(id, kind) {
         return;
     }
 
-    const screensaver = allScreensavers.find((s) => s.id === id);
+    const screensaver = sceneById.get(id);
     const container = document.getElementById(`preview-${id}`);
     if (!screensaver || !container) return;
 
     const limit = liveMode ? MAX_LIVE_AUTO : MAX_LIVE_HOVER;
     while (liveFrames.size >= limit) {
-        const [oldestId, oldest] = liveFrames.entries().next().value;
-        if (kind === 'hover' && oldest.kind === 'hover' && oldestId !== hoveredId) {
-            unmountPreview(oldestId);
-        } else if (kind === 'auto' && oldest.kind === 'hover') {
-            break;
+        /* Жертву ищем по приоритету: hover поверх auto, auto — самый старый */
+        let victimId = null;
+        if (kind === 'auto') {
+            for (const [fid, entry] of liveFrames) {
+                if (entry.kind === 'auto') { victimId = fid; break; }
+            }
+            if (victimId === null) return; /* все слоты заняты hover — новое auto не ставим */
         } else {
-            unmountPreview(oldestId);
+            for (const [fid, entry] of liveFrames) {
+                if (entry.kind === 'hover' && fid !== hoveredId) { victimId = fid; break; }
+            }
+            if (victimId === null) return; /* свободных слотов под hover нет */
         }
+        unmountPreview(victimId);
     }
 
     const iframe = document.createElement('iframe');
     iframe.src = `${screensaver.path}index.html?preview=1`;
     iframe.className = 'card__frame';
-    iframe.setAttribute('loading', 'lazy');
+    /* Никакого loading="lazy" у iframe: он монтируется только когда нужен,
+     * а ленивая загрузка откладывала старт сцены (пустой кадр при наведении).
+     * pointer-events: none — клики уходят карточке. */
     iframe.setAttribute('tabindex', '-1');
     iframe.setAttribute('aria-hidden', 'true');
     iframe.setAttribute('scrolling', 'no');

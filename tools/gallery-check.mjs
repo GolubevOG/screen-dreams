@@ -57,6 +57,22 @@ for (const cat of filters) {
     await new Promise((r) => setTimeout(r, 120));
 }
 
+/* Живое превью по наведению: ровно один iframe, не больше MAX_LIVE_HOVER */
+const firstCard = await page.$('.card');
+await firstCard.hover();
+await new Promise((r) => setTimeout(r, 1200));
+const hoverFrames = await page.$$eval('iframe.card__frame', (els) => els.length);
+console.log(`Живое превью по наведению: iframe=${hoverFrames} ${hoverFrames === 1 ? 'ok' : 'ЖДУ 1'}`);
+
+/* Кнопка «Живые»: автопревью у экрана, лимит MAX_LIVE_AUTO=4 */
+await page.click('#liveBtn');
+await new Promise((r) => setTimeout(r, 2000));
+const liveFramesNow = await page.$$eval('iframe.card__frame', (els) => els.length);
+const liveOk = liveFramesNow >= 1 && liveFramesNow <= 4;
+console.log(`Режим «Живые»: iframe=${liveFramesNow} ${liveOk ? 'ok' : 'ЖДУ 1..4'}`);
+await page.click('#liveBtn');
+await new Promise((r) => setTimeout(r, 300));
+
 const missingPosters = manifest.filter((s) => !fs.existsSync(path.join(ROOT, s.preview))).map((s) => s.id);
 if (missingPosters.length) {
     console.log(`Постеров нет (${missingPosters.length}): ${missingPosters.join(', ')}`);
@@ -67,5 +83,5 @@ if (errors.length) {
 }
 
 await browser.close();
-const fail = cards !== manifest.length || errors.length > 0;
+const fail = cards !== manifest.length || errors.length > 0 || hoverFrames !== 1 || !liveOk;
 process.exitCode = fail ? 1 : 0;
