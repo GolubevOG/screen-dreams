@@ -105,6 +105,29 @@
             ? 'hsl(' + h + ',' + s + '%,' + l + '%)'
             : 'hsla(' + h + ',' + s + '%,' + l + '%,' + a + ')';
 
+    /** HSL (h 0..360, s/l 0..100) → [r, g, b] 0..255. Для fallback-путей,
+     * которым нужны пиксели ImageData, а не CSS-цвет. */
+    function hsl2rgb(h, s, l) {
+        const hh = ((h % 360) + 360) % 360;
+        const ss = clamp(s, 0, 100) / 100;
+        const ll = clamp(l, 0, 100) / 100;
+        const c = (1 - Math.abs(2 * ll - 1)) * ss;
+        const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+        const m = ll - c / 2;
+        let r = 0, g = 0, b = 0;
+        if (hh < 60) { r = c; g = x; }
+        else if (hh < 120) { r = x; g = c; }
+        else if (hh < 180) { g = c; b = x; }
+        else if (hh < 240) { g = x; b = c; }
+        else if (hh < 300) { r = x; b = c; }
+        else { r = c; b = x; }
+        return [
+            Math.round((r + m) * 255),
+            Math.round((g + m) * 255),
+            Math.round((b + m) * 255)
+        ];
+    }
+
     /** Мягкое радиальное свечение. Аддитивное — само переключает режим. */
     function glow(ctx, x, y, radius, color, alpha) {
         if (radius <= 0) return;
@@ -412,15 +435,30 @@
 
         /* GPU-сценам 2D-контекст не нужен и вреден: canvas с 2D-контекстом
          * нельзя перевести в webgpu-контекст (getContext вернёт null), и
-         * сцена молча упадёт в fallback. Таким сценам kit.js даёт объект
-         * с пустым ctx: сцены сами создают webgpu-контекст и 2D-контекст
-         * только для fallback-пути. */
+         * сцена молча упадёт в fallback. Поэтому 2D-контекст создаётся
+         * ЛЕНИВО — только когда сцена реально дошла до drawFallback (WebGPU
+         * нет или initGPU упал). Раньше для GPU-сцен ctx был null навсегда,
+         * и при отсутствии WebGPU все 36 GPU-сцен рисовали чёрный экран. */
         const wantsGPU = config.gpu === true;
-        const ctx = wantsGPU ? null : canvas.getContext('2d', { alpha: false });
+        let ctx = wantsGPU ? null : canvas.getContext('2d', { alpha: false });
+        let ctxDpr = 1;
+
+        function ensure2d() {
+            if (ctx) return ctx;
+            try {
+                ctx = canvas.getContext('2d', { alpha: false });
+            } catch (e) {
+                ctx = null;
+            }
+            if (ctx) ctx.setTransform(ctxDpr, 0, 0, ctxDpr, 0, 0);
+            return ctx;
+        }
 
         const s = {
             canvas: canvas,
-            ctx: ctx,
+            get ctx() {
+                return ensure2d();
+            },
             w: 0,
             h: 0,
             dpr: 1,
@@ -442,6 +480,7 @@
             canvas.height = Math.round(cssH * dpr);
             canvas.style.width = cssW + 'px';
             canvas.style.height = cssH + 'px';
+            ctxDpr = dpr;
             if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
             s.w = cssW;
             s.h = cssH;
@@ -562,6 +601,16 @@
         injectChrome(isPreview, config.title || document.title);
         document.title = config.title || document.title;
 
+        /* 66 сцен вызывают clamp(...) в коде сцены (внутри drawFallback и
+         * т.п.), но kit.js был IIFE и наружу clamp не отдавал. Даём SS.clamp,
+         * а заодно кладём глобальные алиасы clamp/lerp/smoothstep — иначе
+         * такие fallback-пути падали с ReferenceError. */
+        try {
+            if (typeof window.clamp === 'undefined') window.clamp = clamp;
+            if (typeof window.lerp === 'undefined') window.lerp = lerp;
+            if (typeof window.smoothstep === 'undefined') window.smoothstep = smoothstep;
+        } catch (e) { /* тихо */ }
+
         resize();
         play();
         return s;
@@ -579,6 +628,7 @@
         rng: rng,
         makeNoise: makeNoise,
         hsl: hsl,
+        hsl2rgb: hsl2rgb,
         glow: glow,
         vignette: vignette,
         PALETTES: PALETTES,
