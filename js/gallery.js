@@ -1,38 +1,36 @@
 /* Screen Dreams — галерея.
  *
- * Превью карточек — это настоящие заставки в iframe с ?preview=1,
- * поэтому карточка всегда показывает ровно то, что откроется по клику.
- *
- * Экономия ресурсов:
- *  - пока карточка не попала в вьюпорт, виден только постер (PNG);
- *  - одновременно живых iframe не больше MAX_LIVE (8);
- *  - ушедшая из вьюпорта карточка заменяется постером, iframe уничтожается.
+ * Быстрая стартовая страница:
+ *  - карточки рисуются сразу из манифеста, постер — WebP (~8 КБ вместо PNG 150 КБ),
+ *    loading="lazy" + decoding="async" + явные размеры (нет сдвига вёрстки);
+ *  - живая заставка в iframe монтируется только по наведению (или в режиме
+ *    «Живые превью» для карточек во вьюпорте), не больше MAX_LIVE одновременно;
+ *  - события делегированы на галерею, на 256 карточек нет обработчиков-замыканий;
+ *  - панель поиска/фильтров липкая, счётчик «показано N из 256».
  */
 
 /* SCREEN_DREAMS_BUILD_START */
 const BUILD = { version: '2.4.1', date: '2026-11-30 03:50', sha: '8021525' };
 /* SCREEN_DREAMS_BUILD_END */
 
-const MAX_LIVE = 8;
+const MAX_LIVE_HOVER = 2;
+const MAX_LIVE_AUTO = 4;
+const HOVER_DELAY = 180;
 
 let allScreensavers = [];
-let activeFilters = new Set(JSON.parse(localStorage.getItem('screenDreamsFilters') || '[]'));
 let currentSort = localStorage.getItem('screenDreamsSort') || 'name-asc';
-// Старое значение «по технологии» больше не существует — переводим на категорию
 if (currentSort === 'tech') currentSort = 'category';
 let searchQuery = localStorage.getItem('screenDreamsSearch') || '';
 let showFavoritesOnly = localStorage.getItem('screenDreamsFavoritesOnly') === 'true';
+let liveMode = localStorage.getItem('screenDreamsLive') === 'auto';
 let favorites = JSON.parse(localStorage.getItem('screenDreamsFavorites') || '[]');
+/* Раньше фильтр был множественным (массив категорий). Теперь одна категория. */
+let activeCategory = null;
+try {
+    const saved = JSON.parse(localStorage.getItem('screenDreamsFilters') || '[]');
+    if (Array.isArray(saved) && saved.length) activeCategory = saved[0];
+} catch (e) { /* старый мусор в хранилище не мешает */ }
 
-let tooltip = null;
-let cardObserver = null;
-
-/** Карточки с живым iframe: id → iframe. Порядок = очерёдность появления. */
-const liveFrames = new Map();
-
-/* Категории берём из поля category в манифесте.
- * Раньше фильтр угадывал раздел по тегам — новые заставки из-за этого
- * не попадали ни в один фильтр. */
 const CATEGORIES = ['Космос', 'Природа', 'Абстракция', 'Часы', 'Интерактив', 'Ретро', 'Код', 'Атмосфера'];
 
 const CATEGORY_ICONS = {
@@ -46,9 +44,17 @@ const CATEGORY_ICONS = {
     'Атмосфера': '🚶'
 };
 
-document.addEventListener('DOMContentLoaded', async () => {
-    const gallery = document.getElementById('gallery');
+const gallery = () => document.getElementById('gallery');
 
+/** Карточки с живым iframe: id → { frame, timer } */
+const liveFrames = new Map();
+let cardObserver = null;
+let hoverTimer = null;
+let hoveredId = null;
+let leaveTimer = null;
+let filteredList = [];
+
+document.addEventListener('DOMContentLoaded', async () => {
     try {
         const response = await fetch('data/screensavers.json');
         const data = await response.json();
@@ -58,12 +64,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             subtitle.textContent = `${allScreensavers.length} сцен: космос, природа, абстракция, часы, игры и ретро`;
         }
         renderFilters();
-        renderGallery(allScreensavers);
         setupEventListeners();
+        applyFilters();
         showBuild();
         restoreScrollPosition();
     } catch (error) {
-        gallery.innerHTML = '<p style="text-align:center;padding:40px;color:#666;">Не удалось загрузить список скринсейверов</p>';
+        gallery().innerHTML = '<p style="text-align:center;padding:40px;color:#666;">Не удалось загрузить список скринсейверов</p>';
     }
 });
 
@@ -71,7 +77,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 /* Состояние интерфейса                                                */
 /* ------------------------------------------------------------------ */
 
-/** Версия и дата сборки в подвале: видно, какая сборка на сайте. */
 function showBuild() {
     const el = document.getElementById('build');
     if (!el) return;
@@ -82,42 +87,72 @@ function showBuild() {
 function restoreScrollPosition() {
     const savedScroll = localStorage.getItem('screenDreamsScrollPosition');
     if (savedScroll) {
-        setTimeout(() => window.scrollTo(0, parseInt(savedScroll, 10)), 100);
+        requestAnimationFrame(() => window.scrollTo(0, parseInt(savedScroll, 10) || 0));
     }
     updateFilterUI();
 }
 
 function saveScrollPosition() {
-    localStorage.setItem('screenDreamsScrollPosition', window.scrollY);
+    try {
+        localStorage.setItem('screenDreamsScrollPosition', window.scrollY);
+    } catch (e) { /* приватный режим — переживём */ }
 }
 
 function renderFilters() {
     const filtersContainer = document.getElementById('filters');
-
-    const categoryCounts = {};
-    CATEGORIES.forEach((category) => {
-        const count = allScreensavers.filter((s) => s.category === category).length;
-        if (count > 0) categoryCounts[category] = count;
-    });
+    const counts = {};
+    for (const s of allScreensavers) counts[s.category] = (counts[s.category] || 0) + 1;
 
     let html = '';
-    Object.entries(categoryCounts).forEach(([category, count]) => {
+    for (const category of CATEGORIES) {
+        const count = counts[category] || 0;
+        if (!count) continue;
         const icon = CATEGORY_ICONS[category] || '';
-        html += `<button class="filter-btn" data-category="${category}">${icon} ${category} <span class="filter-count">${count}</span></button>`;
-    });
-
-    html += `<button class="filter-reset" id="filterReset">Сбросить</button>`;
-    html += `<button class="filter-favorite ${showFavoritesOnly ? 'active' : ''}" id="filterFavorite">❤️ Избранное</button>`;
-
+        html += `<button class="filter-btn" type="button" data-category="${category}">${icon} ${category} <span class="filter-count">${count}</span></button>`;
+    }
+    html += `<button class="filter-favorite" type="button" id="filterFavorite">❤️ Избранное</button>`;
+    html += `<button class="filter-reset" type="button" id="filterReset">Сбросить</button>`;
     filtersContainer.innerHTML = html;
+}
 
-    filtersContainer.querySelectorAll('.filter-btn').forEach((btn) => {
-        btn.addEventListener('click', () => toggleFilter(btn.dataset.category));
-    });
-
-    document.getElementById('filterReset').addEventListener('click', resetFilters);
-    document.getElementById('filterFavorite').addEventListener('click', toggleFavoritesFilter);
+function toggleCategory(category) {
+    activeCategory = activeCategory === category ? null : category;
     updateFilterUI();
+    applyFilters();
+}
+
+function toggleFavoritesFilter() {
+    showFavoritesOnly = !showFavoritesOnly;
+    localStorage.setItem('screenDreamsFavoritesOnly', showFavoritesOnly);
+    updateFilterUI();
+    applyFilters();
+}
+
+function resetFilters() {
+    activeCategory = null;
+    showFavoritesOnly = false;
+    searchQuery = '';
+    const search = document.getElementById('search');
+    if (search) search.value = '';
+    localStorage.setItem('screenDreamsFavoritesOnly', 'false');
+    localStorage.setItem('screenDreamsSearch', '');
+    updateFilterUI();
+    applyFilters();
+}
+
+function updateFilterUI() {
+    const filters = document.getElementById('filters');
+    if (!filters) return;
+    filters.querySelectorAll('.filter-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.category === activeCategory);
+    });
+    const fav = document.getElementById('filterFavorite');
+    if (fav) fav.classList.toggle('active', showFavoritesOnly);
+    const reset = document.getElementById('filterReset');
+    if (reset) reset.classList.toggle('visible', !!(activeCategory || showFavoritesOnly || searchQuery));
+    try {
+        localStorage.setItem('screenDreamsFilters', JSON.stringify(activeCategory ? [activeCategory] : []));
+    } catch (e) { /* тихо */ }
 }
 
 function toggleFavorite(id) {
@@ -129,110 +164,13 @@ function toggleFavorite(id) {
 }
 
 function updateFavoriteButtons() {
+    const favSet = new Set(favorites);
     document.querySelectorAll('.favorite-btn').forEach((btn) => {
-        const id = btn.dataset.id;
-        const isFavorite = favorites.includes(id);
+        const isFavorite = favSet.has(btn.dataset.id);
         btn.classList.toggle('active', isFavorite);
         btn.textContent = isFavorite ? '❤️' : '🤍';
+        btn.title = isFavorite ? 'Убрать из избранного' : 'В избранное';
     });
-    const favFilter = document.getElementById('filterFavorite');
-    if (favFilter) favFilter.classList.toggle('active', showFavoritesOnly);
-}
-
-function toggleFavoritesFilter() {
-    showFavoritesOnly = !showFavoritesOnly;
-    localStorage.setItem('screenDreamsFavoritesOnly', showFavoritesOnly);
-    updateFilterUI();
-    applyFilters();
-}
-
-function showTooltip(e, text) {
-    hideTooltip();
-    tooltip = document.createElement('div');
-    tooltip.className = 'tooltip';
-    tooltip.textContent = text;
-    document.body.appendChild(tooltip);
-
-    const rect = e.target.getBoundingClientRect();
-    let x = rect.left;
-    let y = rect.bottom + 8;
-
-    if (x + 250 > window.innerWidth) x = window.innerWidth - 260;
-    if (y + 60 > window.innerHeight) y = rect.top - 60;
-
-    tooltip.style.left = x + 'px';
-    tooltip.style.top = y + 'px';
-    requestAnimationFrame(() => tooltip.classList.add('visible'));
-}
-
-function hideTooltip() {
-    if (tooltip) {
-        tooltip.remove();
-        tooltip = null;
-    }
-}
-
-function toggleFilter(tag) {
-    if (activeFilters.has(tag)) activeFilters.delete(tag);
-    else activeFilters.add(tag);
-    localStorage.setItem('screenDreamsFilters', JSON.stringify([...activeFilters]));
-    updateFilterUI();
-    applyFilters();
-}
-
-function resetFilters() {
-    activeFilters.clear();
-    updateFilterUI();
-    applyFilters();
-}
-
-function updateFilterUI() {
-    document.querySelectorAll('.filter-btn').forEach((btn) => {
-        btn.classList.toggle('active', activeFilters.has(btn.dataset.category));
-    });
-    const filterFavorite = document.getElementById('filterFavorite');
-    if (filterFavorite) filterFavorite.classList.toggle('active', showFavoritesOnly);
-    const filterReset = document.getElementById('filterReset');
-    if (filterReset) filterReset.classList.toggle('visible', activeFilters.size > 0);
-}
-
-function applyFilters() {
-    let filtered = allScreensavers;
-
-    if (showFavoritesOnly) {
-        filtered = filtered.filter((s) => favorites.includes(s.id));
-    }
-
-    if (activeFilters.size > 0) {
-        filtered = filtered.filter((s) => activeFilters.has(s.category));
-    }
-
-    if (searchQuery) {
-        const query = searchQuery.toLowerCase();
-        filtered = filtered.filter(
-            (s) =>
-                s.name.toLowerCase().includes(query) ||
-                s.description.toLowerCase().includes(query) ||
-                s.tags.some((tag) => tag.toLowerCase().includes(query))
-        );
-    }
-
-    filtered = sortScreensavers(filtered);
-    renderGallery(filtered);
-}
-
-function sortScreensavers(screensavers) {
-    const sorted = [...screensavers];
-    switch (currentSort) {
-        case 'name-asc':
-            return sorted.sort((a, b) => a.name.localeCompare(b.name));
-        case 'name-desc':
-            return sorted.sort((a, b) => b.name.localeCompare(a.name));
-        case 'category':
-            return sorted.sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
-        default:
-            return sorted;
-    }
 }
 
 function setupEventListeners() {
@@ -244,8 +182,9 @@ function setupEventListeners() {
         searchTimeout = setTimeout(() => {
             searchQuery = e.target.value;
             localStorage.setItem('screenDreamsSearch', searchQuery);
+            updateFilterUI();
             applyFilters();
-        }, 300);
+        }, 150);
     });
 
     const sortSelect = document.getElementById('sort');
@@ -257,115 +196,285 @@ function setupEventListeners() {
     });
 
     document.getElementById('randomBtn').addEventListener('click', openRandom);
+
+    const liveBtn = document.getElementById('liveBtn');
+    if (liveBtn) {
+        liveBtn.classList.toggle('active', liveMode);
+        liveBtn.addEventListener('click', toggleLiveMode);
+    }
+
+    const filters = document.getElementById('filters');
+    filters.addEventListener('click', (e) => {
+        const cat = e.target.closest('.filter-btn');
+        if (cat) return toggleCategory(cat.dataset.category);
+        if (e.target.closest('#filterFavorite')) return toggleFavoritesFilter();
+        if (e.target.closest('#filterReset')) return resetFilters();
+    });
+
+    const grid = gallery();
+    grid.addEventListener('click', (e) => {
+        const fav = e.target.closest('.favorite-btn');
+        if (fav) {
+            e.stopPropagation();
+            return toggleFavorite(fav.dataset.id);
+        }
+        const card = e.target.closest('.card');
+        if (card) openCard(card.dataset.screensaver);
+    });
+
+    grid.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const card = e.target.closest('.card');
+        if (!card) return;
+        e.preventDefault();
+        openCard(card.dataset.screensaver);
+    });
+
+    /* Живое превью по наведению: наводим — через 180 мс монтируем iframe,
+     * уводим — снимаем. На сенсорных экранах hover не работает и не нужен. */
+    const hoverCapable = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (hoverCapable) {
+        grid.addEventListener('mouseover', (e) => {
+            const card = e.target.closest('.card');
+            const id = card ? card.dataset.screensaver : null;
+            if (id === hoveredId) return;
+            hoveredId = id;
+            clearHoverTimers();
+            if (!id) return;
+            if (liveFrames.has(id)) return;
+            hoverTimer = setTimeout(() => mountPreview(id, 'hover'), HOVER_DELAY);
+        });
+        grid.addEventListener('mouseleave', () => {
+            hoveredId = null;
+            clearHoverTimers();
+        });
+        grid.addEventListener('focusin', (e) => {
+            const card = e.target.closest('.card');
+            if (card) mountPreview(card.dataset.screensaver, 'hover');
+        });
+        grid.addEventListener('focusout', (e) => {
+            const card = e.target.closest('.card');
+            if (card) unmountPreview(card.dataset.screensaver);
+        });
+    }
+
+    /* Ошибка загрузки постера не всплывает — ловим на фазе перехвата */
+    grid.addEventListener(
+        'error',
+        (e) => {
+            const img = e.target;
+            if (img && img.classList && img.classList.contains('card__poster')) {
+                img.classList.add('is-missing');
+            }
+        },
+        true
+    );
+
+    /* Клавиши: «/» — в поиск, Escape — очистить */
+    document.addEventListener('keydown', (e) => {
+        const tag = (e.target.tagName || '').toLowerCase();
+        const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+        if (e.key === '/' && !typing) {
+            e.preventDefault();
+            searchInput.focus();
+            searchInput.select();
+        } else if (e.key === 'Escape' && e.target === searchInput && searchInput.value) {
+            searchInput.value = '';
+            searchQuery = '';
+            localStorage.setItem('screenDreamsSearch', '');
+            updateFilterUI();
+            applyFilters();
+        }
+    });
+}
+
+function clearHoverTimers() {
+    clearTimeout(hoverTimer);
+    clearTimeout(leaveTimer);
+    hoverTimer = null;
+    leaveTimer = null;
+    if (!liveMode) {
+        /* В обычном режиме оставляем живых только до 2 карточек под курсором/фокусом */
+        for (const [id, entry] of [...liveFrames]) {
+            if (entry.kind === 'hover' && id !== hoveredId) {
+                clearTimeout(leaveTimer);
+                leaveTimer = setTimeout(() => {
+                    if (id !== hoveredId) unmountPreview(id);
+                }, 80);
+                break;
+            }
+        }
+        while (liveFrames.size > MAX_LIVE_HOVER) {
+            const [oldestId] = liveFrames.keys();
+            if (oldestId === hoveredId) break;
+            unmountPreview(oldestId);
+        }
+    }
+}
+
+function openCard(id) {
+    const s = allScreensavers.find((x) => x.id === id);
+    if (!s) return;
+    saveScrollPosition();
+    window.location.href = s.path;
 }
 
 function openRandom() {
-    const pool = allScreensavers.length ? allScreensavers : [{ path: 'screensavers/matrix/' }];
-    const randomIndex = Math.floor(Math.random() * pool.length);
-    window.location.href = pool[randomIndex].path;
+    const pool = filteredList.length ? filteredList : allScreensavers;
+    if (!pool.length) return;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    window.location.href = pick.path;
+}
+
+function toggleLiveMode() {
+    liveMode = !liveMode;
+    localStorage.setItem('screenDreamsLive', liveMode ? 'auto' : 'hover');
+    const btn = document.getElementById('liveBtn');
+    if (btn) btn.classList.toggle('active', liveMode);
+    setupLiveObserver();
+}
+
+/* ------------------------------------------------------------------ */
+/* Фильтр и сортировка                                                 */
+/* ------------------------------------------------------------------ */
+
+function applyFilters() {
+    let filtered = allScreensavers;
+
+    if (showFavoritesOnly) {
+        const favSet = new Set(favorites);
+        filtered = filtered.filter((s) => favSet.has(s.id));
+    }
+    if (activeCategory) {
+        filtered = filtered.filter((s) => s.category === activeCategory);
+    }
+    if (searchQuery) {
+        const query = searchQuery.trim().toLowerCase();
+        if (query) {
+            filtered = filtered.filter(
+                (s) =>
+                    s.name.toLowerCase().includes(query) ||
+                    s.description.toLowerCase().includes(query) ||
+                    s.tags.some((tag) => tag.toLowerCase().includes(query))
+            );
+        }
+    }
+
+    filtered = sortScreensavers(filtered);
+    filteredList = filtered;
+    renderGallery(filtered);
+    const counter = document.getElementById('count');
+    if (counter) {
+        counter.textContent =
+            filtered.length === allScreensavers.length
+                ? `${allScreensavers.length} сцен`
+                : `${filtered.length} из ${allScreensavers.length}`;
+    }
+    updateFilterUI();
+}
+
+function sortScreensavers(screensavers) {
+    const sorted = [...screensavers];
+    const byName = (a, b) => a.name.localeCompare(b.name, 'ru');
+    switch (currentSort) {
+        case 'name-desc':
+            return sorted.sort((a, b) => byName(b, a));
+        case 'category':
+            return sorted.sort((a, b) => a.category.localeCompare(b.category, 'ru') || byName(a, b));
+        case 'name-asc':
+        default:
+            return sorted.sort(byName);
+    }
 }
 
 /* ------------------------------------------------------------------ */
 /* Рендер галереи                                                      */
 /* ------------------------------------------------------------------ */
 
-function renderGallery(screensavers) {
-    const gallery = document.getElementById('gallery');
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapeHtml = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ESC[c]);
 
+function createCardHTML(screensaver, favSet) {
+    const id = escapeHtml(screensaver.id);
+    const name = escapeHtml(screensaver.name);
+    const isFavorite = favSet.has(screensaver.id);
+    const tags = screensaver.tags
+        .slice(0, 4)
+        .map((tag) => `<span class="card__tag">${escapeHtml(tag)}</span>`)
+        .join('');
+    const poster = screensaver.preview
+        ? `<img class="card__poster" src="${escapeHtml(screensaver.preview)}" alt="" width="640" height="360" loading="lazy" decoding="async">`
+        : `<img class="card__poster is-missing" alt="" width="640" height="360">`;
+
+    return `
+        <article class="card" data-screensaver="${id}" tabindex="0" role="link" aria-label="${name}">
+            <div class="card__preview" id="preview-${id}">
+                ${poster}
+                <span class="card__category">${escapeHtml(screensaver.category)}</span>
+                <button class="favorite-btn ${isFavorite ? 'active' : ''}" type="button" data-id="${id}" title="${isFavorite ? 'Убрать из избранного' : 'В избранное'}" aria-label="В избранное">${isFavorite ? '❤️' : '🤍'}</button>
+            </div>
+            <div class="card__info">
+                <h2 class="card__name">${name}</h2>
+                <p class="card__description">${escapeHtml(screensaver.description)}</p>
+                <div class="card__tags">${tags}</div>
+            </div>
+        </article>`;
+}
+
+function renderGallery(screensavers) {
     destroyAllFrames();
-    gallery.innerHTML = '';
+    hoveredId = null;
+    const grid = gallery();
 
     if (screensavers.length === 0) {
-        gallery.innerHTML = '<p style="text-align:center;padding:40px;color:#666;">Ничего не найдено</p>';
+        grid.innerHTML = '<p class="empty">Ничего не найдено — попробуй другой запрос или сбрось фильтры.</p>';
+        setupLiveObserver();
         return;
     }
 
-    const fragment = document.createDocumentFragment();
-    screensavers.forEach((s) => fragment.appendChild(createCard(s)));
-    gallery.appendChild(fragment);
-
-    if ('IntersectionObserver' in window) setupLazyLoading();
-    else screensavers.forEach((s) => mountPreview(s.id));
-}
-
-function createCard(screensaver) {
-    const card = document.createElement('div');
-    card.className = 'card';
-    card.setAttribute('data-screensaver', screensaver.id);
-
-    const isFavorite = favorites.includes(screensaver.id);
-    const tagsHTML = screensaver.tags.map((tag) => `<span class="card__tag">${tag}</span>`).join('');
-    // Постера может не быть — тогда сразу рисуем градиентную заглушку
-    const posterTag = screensaver.preview
-        ? `<img class="card__poster" src="${screensaver.preview}" alt="${screensaver.name}" loading="lazy" decoding="async">`
-        : `<img class="card__poster is-missing" alt="${screensaver.name}">`;
-
-    card.innerHTML = `
-        <div class="card__preview" id="preview-${screensaver.id}">
-            ${posterTag}
-            <span class="card__category">${screensaver.category}</span>
-            <button class="favorite-btn ${isFavorite ? 'active' : ''}" data-id="${screensaver.id}" title="В избранное">${isFavorite ? '❤️' : '🤍'}</button>
-        </div>
-        <div class="card__info">
-            <h2 class="card__name" data-tooltip="${screensaver.description}">${screensaver.name}</h2>
-            <p class="card__description">${screensaver.description}</p>
-            <div class="card__tags">${tagsHTML}</div>
-        </div>
-    `;
-
-    card.querySelector('.favorite-btn').addEventListener('click', (e) => {
-        e.stopPropagation();
-        toggleFavorite(screensaver.id);
-    });
-
-    // Постер — картинка-заглушка, пока сцена не загрузилась.
-    // Если файла нет, карточка не должна показывать битую картинку.
-    const poster = card.querySelector('.card__poster');
-    poster.addEventListener('error', () => {
-        poster.removeAttribute('src');
-        poster.classList.add('is-missing');
-    });
-    card.addEventListener('click', (e) => {
-        if (e.target.closest('.favorite-btn')) return;
-        saveScrollPosition();
-        window.location.href = screensaver.path;
-    });
-
-    const nameEl = card.querySelector('.card__name');
-    nameEl.addEventListener('mouseenter', (e) => showTooltip(e, screensaver.description));
-    nameEl.addEventListener('mouseleave', hideTooltip);
-
-    // Клик по постеру — сразу в полный экран заставки
-    return card;
-}
-
-function setupLazyLoading() {
-    if (cardObserver) cardObserver.disconnect();
-
-    cardObserver = new IntersectionObserver(
-        (entries) => {
-            entries.forEach((entry) => {
-                const id = entry.target.getAttribute('data-screensaver');
-                if (entry.isIntersecting) mountPreview(id);
-                else unmountPreview(id);
-            });
-        },
-        { root: null, rootMargin: '240px', threshold: 0.01 }
-    );
-
-    document.querySelectorAll('.card').forEach((card) => cardObserver.observe(card));
+    const favSet = new Set(favorites);
+    let html = '';
+    for (const s of screensavers) html += createCardHTML(s, favSet);
+    grid.innerHTML = html;
+    setupLiveObserver();
 }
 
 /* ------------------------------------------------------------------ */
 /* Управление живыми iframe                                            */
 /* ------------------------------------------------------------------ */
 
-function mountPreview(id) {
+function setupLiveObserver() {
+    if (cardObserver) {
+        cardObserver.disconnect();
+        cardObserver = null;
+    }
+    if (!liveMode) {
+        /* Вышли из режима «живые»: снимаем автоматические превью, оставляем hover */
+        for (const [id, entry] of [...liveFrames]) {
+            if (entry.kind === 'auto') unmountPreview(id);
+        }
+        return;
+    }
+    if (!('IntersectionObserver' in window)) return;
+    const grid = gallery();
+    cardObserver = new IntersectionObserver(
+        (entries) => {
+            for (const entry of entries) {
+                const id = entry.target.getAttribute('data-screensaver');
+                if (entry.isIntersecting) mountPreview(id, 'auto');
+                else if ((liveFrames.get(id) || {}).kind === 'auto') unmountPreview(id);
+            }
+        },
+        { root: null, rootMargin: '120px', threshold: 0.01 }
+    );
+    grid.querySelectorAll('.card').forEach((card) => cardObserver.observe(card));
+}
+
+function mountPreview(id, kind) {
     if (liveFrames.has(id)) {
-        // Обновляем очерёдность — эта карточка снова на экране
-        const frame = liveFrames.get(id);
-        liveFrames.delete(id);
-        liveFrames.set(id, frame);
+        const entry = liveFrames.get(id);
+        /* hover поверх auto повышаем в приоритете, чтобы не снять при уходе */
+        if (kind === 'hover') entry.kind = 'hover';
         return;
     }
 
@@ -373,10 +482,16 @@ function mountPreview(id) {
     const container = document.getElementById(`preview-${id}`);
     if (!screensaver || !container) return;
 
-    // Лимит живых сцен: выгружаем самую давнюю
-    while (liveFrames.size >= MAX_LIVE) {
-        const oldestId = liveFrames.keys().next().value;
-        unmountPreview(oldestId);
+    const limit = liveMode ? MAX_LIVE_AUTO : MAX_LIVE_HOVER;
+    while (liveFrames.size >= limit) {
+        const [oldestId, oldest] = liveFrames.entries().next().value;
+        if (kind === 'hover' && oldest.kind === 'hover' && oldestId !== hoveredId) {
+            unmountPreview(oldestId);
+        } else if (kind === 'auto' && oldest.kind === 'hover') {
+            break;
+        } else {
+            unmountPreview(oldestId);
+        }
     }
 
     const iframe = document.createElement('iframe');
@@ -386,12 +501,14 @@ function mountPreview(id) {
     iframe.setAttribute('tabindex', '-1');
     iframe.setAttribute('aria-hidden', 'true');
     iframe.setAttribute('scrolling', 'no');
+    iframe.title = '';
 
-    // Показываем iframe только после загрузки, чтобы не было белой вспышки
     iframe.addEventListener(
         'load',
         () => {
+            if (!liveFrames.has(id)) return;
             iframe.classList.add('is-ready');
+            container.classList.add('is-playing');
             const poster = container.querySelector('.card__poster');
             if (poster) poster.classList.add('is-hidden');
         },
@@ -399,23 +516,29 @@ function mountPreview(id) {
     );
 
     container.appendChild(iframe);
-    liveFrames.set(id, iframe);
+    container.classList.add('is-live');
+    liveFrames.set(id, { frame: iframe, kind });
 }
 
 function unmountPreview(id) {
-    const frame = liveFrames.get(id);
-    if (!frame) return;
-    frame.remove();
+    const entry = liveFrames.get(id);
+    if (!entry) return;
+    entry.frame.remove();
     liveFrames.delete(id);
 
     const container = document.getElementById(`preview-${id}`);
-    const poster = container && container.querySelector('.card__poster');
-    if (poster) poster.classList.remove('is-hidden');
+    if (container) {
+        container.classList.remove('is-live', 'is-playing');
+        const poster = container.querySelector('.card__poster');
+        if (poster) poster.classList.remove('is-hidden');
+    }
 }
 
 function destroyAllFrames() {
-    liveFrames.forEach((frame) => frame.remove());
-    liveFrames.clear();
+    for (const [id, entry] of [...liveFrames]) {
+        entry.frame.remove();
+        liveFrames.delete(id);
+    }
 }
 
 /* При уходе со страницы — гасим все сцены */

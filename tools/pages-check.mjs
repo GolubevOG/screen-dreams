@@ -38,6 +38,7 @@ const TYPES = {
     '.css': 'text/css; charset=utf-8',
     '.json': 'application/json; charset=utf-8',
     '.png': 'image/png',
+    '.webp': 'image/webp',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
     '.md': 'text/markdown; charset=utf-8'
@@ -147,6 +148,13 @@ if (!only.length) {
     await page.goto(base, { waitUntil: 'networkidle0', timeout: 40000 });
     await page.waitForSelector('#build', { timeout: 15000 }).catch(() => {});
     const cards = await page.$$eval('.card', (els) => els.length);
+    /* Живые превью в обычном режиме монтируются по наведению. Для проверки
+     * включаем режим «Живые» кнопкой и ждём, пока появятся iframe. */
+    const liveBtn = await page.$('#liveBtn');
+    if (liveBtn) {
+        await liveBtn.click();
+        await new Promise((r) => setTimeout(r, 2500));
+    }
     const live = await page.$$eval('iframe', (els) => els.length);
     const build = await page.$eval('#build', (e) => e.textContent).catch(() => '');
     console.log(`Галерея: карточек ${cards}, живых превью ${live}`);

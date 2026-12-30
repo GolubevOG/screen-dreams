@@ -1,6 +1,7 @@
 /* Инструменты Screen Dreams.
  *
  *   node tools/shoot.mjs [id ...]     — скриншоты заставок + постеры 640×360
+ *   node tools/posters.mjs [id ...]   — WebP-версии постеров для галереи (×15 легче)
  *   node tools/audit.mjs              — проверка непустых кадров и ошибок консоли
  *   node tools/lint.mjs               — структура заставок и согласованность манифеста
  *   node tools/gallery-check.mjs      — карточки, фильтры, клики в галерее

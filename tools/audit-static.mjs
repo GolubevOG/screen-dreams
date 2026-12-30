@@ -70,6 +70,10 @@ for (const id of ids) {
     const poster = path.join(ROOT, 'images', 'previews', id + '.png');
     if (!fs.existsSync(poster)) add('нет постера');
     else if (fs.statSync(poster).size < 3000) add('постер слишком маленький');
+    const webp = path.join(ROOT, 'images', 'previews', id + '.webp');
+    if (meta && meta.preview && meta.preview.endsWith('.webp') && !fs.existsSync(webp)) {
+        add('манифест ссылается на .webp, а файла нет');
+    }
 }
 
 if (problems.length) {

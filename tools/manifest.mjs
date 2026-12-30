@@ -327,7 +327,11 @@ for (const id of dirs) {
         missing.push(id);
         continue;
     }
-    const previewFile = path.join(root, 'images', 'previews', id + '.png');
+    const posterPng = path.join(root, 'images', 'previews', id + '.png');
+    /* В галерее постер отдаётся WebP (в 15 раз легче PNG), если он собран
+     * tools/posters.mjs; PNG остаётся запасным и мастер-файлом. */
+    const webpFile = path.join(root, 'images', 'previews', id + '.webp');
+    const previewFile = fs.existsSync(webpFile) ? webpFile : posterPng;
     const category = CATEGORY_OF[id];
     if (!category) {
         missing.push(id + ' (категория)');
@@ -344,7 +348,7 @@ for (const id of dirs) {
         name: meta[0],
         description: meta[1],
         category,
-        preview: 'images/previews/' + id + '.png',
+        preview: 'images/previews/' + id + (fs.existsSync(webpFile) ? '.webp' : '.png'),
         path: 'screensavers/' + id + '/',
         tags: meta[2],
         technology,

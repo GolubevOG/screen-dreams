@@ -14,12 +14,13 @@ body {
 
 .header {
     text-align: center;
-    padding: 60px 20px 40px;
+    padding: 34px 20px 22px;
     background: linear-gradient(180deg, #0d0d1a 0%, #0a0a0f 100%);
 }
 
 .header__title {
-    font-size: 3rem;
+    font-size: 2.6rem;
+    line-height: 1.1;
     font-weight: 700;
     background: linear-gradient(135deg, #667eea, #764ba2, #f093fb);
     -webkit-background-clip: text;
@@ -29,15 +30,22 @@ body {
 }
 
 .header__subtitle {
-    font-size: 1.1rem;
+    font-size: 1rem;
     color: #888;
     font-weight: 300;
 }
 
 .toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
     max-width: 1400px;
     margin: 0 auto;
-    padding: 20px 40px;
+    padding: 12px 40px;
+    background: rgba(10, 10, 15, 0.92);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-bottom: 1px solid #16162a;
 }
 
 .filters {
@@ -164,10 +172,47 @@ body {
     border-color: #667eea;
 }
 
+.live-btn {
+    padding: 10px 14px;
+    border: 1px solid #2a2a3e;
+    border-radius: 8px;
+    background: #12121a;
+    color: #888;
+    font-size: 0.85rem;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s;
+}
+
+.live-btn:hover {
+    border-color: #667eea;
+    color: #667eea;
+}
+
+.live-btn.active {
+    background: #667eea22;
+    border-color: #667eea;
+    color: #9aa6ff;
+}
+
+.count {
+    font-size: 0.8rem;
+    color: #666;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.empty {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: 40px;
+    color: #666;
+}
+
 .gallery {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-    gap: 24px;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 20px;
     padding: 20px 40px 60px;
     max-width: 1400px;
     margin: 0 auto;
@@ -178,14 +223,22 @@ body {
     border-radius: 16px;
     overflow: hidden;
     cursor: pointer;
-    transition: transform 0.3s ease, box-shadow 0.3s ease;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
     border: 1px solid #1a1a2e;
+    content-visibility: auto;
+    contain-intrinsic-size: 300px 340px;
+    outline: none;
 }
 
-.card:hover {
-    transform: scale(1.03);
+.card:hover,
+.card:focus-visible {
+    transform: translateY(-3px);
     box-shadow: 0 12px 40px rgba(102, 126, 234, 0.15);
     border-color: #667eea44;
+}
+
+.card:focus-visible {
+    border-color: #667eea;
 }
 
 .card__preview {
@@ -204,7 +257,17 @@ body {
     height: 100%;
     object-fit: cover;
     display: block;
-    transition: opacity 0.35s ease;
+    transition: opacity 0.25s ease, transform 0.35s ease;
+    background: linear-gradient(135deg, #12121f, #0a0a12);
+}
+
+.card:hover .card__poster {
+    transform: scale(1.04);
+}
+
+.card__preview.is-live:hover .card__poster,
+.card__preview.is-playing .card__poster {
+    transform: none;
 }
 
 .card__poster.is-hidden {
@@ -227,8 +290,26 @@ body {
     border: 0;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 0.45s ease;
+    transition: opacity 0.3s ease;
     background: #05060a;
+}
+
+/* Живое превью по наведению — лёгкая метка «живое» */
+.card__preview.is-playing::after {
+    content: 'live';
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 9;
+    padding: 2px 7px;
+    font-size: 0.62rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #8ff0b0;
+    background: rgba(8, 20, 12, 0.7);
+    border: 1px solid rgba(110, 240, 160, 0.35);
+    border-radius: 999px;
+    pointer-events: none;
 }
 
 .card__frame.is-ready {
@@ -448,10 +529,15 @@ body {
 
     .search,
     .sort,
-    .random-btn {
+    .random-btn,
+    .live-btn {
         width: 100%;
         min-height: 44px;
         font-size: 1rem;
+    }
+
+    .count {
+        align-self: flex-start;
     }
 
     .random-btn {
