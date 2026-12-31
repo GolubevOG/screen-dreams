@@ -290,6 +290,15 @@ SS.start({
   рантайм не создаёт 2D-контекст. `drawFallback` обязан проверять `if (!ctx) return`.
 - **Ошибки шейдеров** не ломают сцену: хуки `window.__sdShaderError` и
   `SS.gpu.onError` перехватывают их, сцена падает в Canvas 2D fallback.
+- **Видно, почему fallback.** Если GPU-путь не завёлся (нет WebGPU, адаптер
+  не найден, `getContext('webgpu')` бросил «Failed to create WebGPU Context
+  Provider», шейдер не скомпилировался), `webgpu.js` пишет причину в
+  `window.__sdGpuError` / `SS.gpu.failure()`, а `kit.js` один раз показывает
+  баннер «WebGPU недоступен: … Сцена работает в упрощённом режиме Canvas 2D».
+  В превью (`?preview=1`) баннер не показывается.
+- **Метка ⚡ GPU в галерее**: у 36 WebGPU-сцен в заголовке карточки стоит бейдж
+  с подсказкой «для полной версии нужна видеокарта и браузер с WebGPU»;
+  при клике без WebGPU — один раз спрашиваем подтверждение (упрощённый режим).
 - **WGSL-чанты** (`hash21`, `fbm2`, `hsv2rgb`, константы `MAP_READ/MAP_WRITE/
   VERTEX`) лежат в `screensavers/_shared/webgpu.js` и доступны в шейдерах.
 

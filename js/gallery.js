@@ -313,7 +313,32 @@ function openCard(id) {
     const s = sceneById.get(id);
     if (!s) return;
     saveScrollPosition();
+    /* GPU-сцена без WebGPU в браузере: не блокируем, но предупреждаем
+     * один раз, что откроется упрощённый Canvas 2D-режим. */
+    if (s.technology === 'webgpu' && !hasWebGPU() && !sessionStorage.getItem('sdGpuWarned')) {
+        try { sessionStorage.setItem('sdGpuWarned', '1'); } catch (e) { /* приватный режим */ }
+        const go = window.confirm(
+            '«' + s.name + '» — тяжёлая сцена на WebGPU.\n' +
+            'В вашем браузере WebGPU недоступен (нет видеокарты, адаптер отключён или браузер старый).\n' +
+            'Сцена откроется в упрощённом режиме Canvas 2D.\n\n' +
+            'Открыть всё равно?'
+        );
+        if (!go) return;
+    }
     window.location.href = s.path;
+}
+
+/** Есть ли в браузере WebGPU как минимум с одним адаптером. */
+function hasWebGPU() {
+    return !!(navigator.gpu && !gpuAdapterMissing);
+}
+
+let gpuAdapterMissing = false;
+if (navigator.gpu && navigator.gpu.requestAdapter) {
+    navigator.gpu.requestAdapter().then(
+        (adapter) => { if (!adapter) gpuAdapterMissing = true; },
+        () => { gpuAdapterMissing = true; }
+    );
 }
 
 function openRandom() {
@@ -395,6 +420,12 @@ function createCardHTML(screensaver, favSet) {
     const id = escapeHtml(screensaver.id);
     const name = escapeHtml(screensaver.name);
     const isFavorite = favSet.has(screensaver.id);
+    const isGPU = screensaver.technology === 'webgpu';
+    /* Пометка «нужна видеокарта»: без WebGPU сцена всё равно откроется,
+     * но в упрощённом Canvas 2D-режиме — честно предупреждаем. */
+    const gpuBadge = isGPU
+        ? `<span class="card__gpu" title="Тяжёлая сцена на WebGPU: для полной версии нужна видеокарта и браузер с WebGPU. Без неё откроется упрощённый режим.">⚡ GPU</span>`
+        : '';
     const tags = screensaver.tags
         .slice(0, 4)
         .map((tag) => `<span class="card__tag">${escapeHtml(tag)}</span>`)
@@ -411,7 +442,7 @@ function createCardHTML(screensaver, favSet) {
                 <button class="favorite-btn ${isFavorite ? 'active' : ''}" type="button" data-id="${id}" title="${isFavorite ? 'Убрать из избранного' : 'В избранное'}" aria-label="В избранное">${isFavorite ? '❤️' : '🤍'}</button>
             </div>
             <div class="card__info">
-                <h2 class="card__name">${name}</h2>
+                <h2 class="card__name">${name}${gpuBadge}</h2>
                 <p class="card__description">${escapeHtml(screensaver.description)}</p>
                 <div class="card__tags">${tags}</div>
             </div>

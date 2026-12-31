@@ -299,7 +299,8 @@
       "tags": [
         "space",
         "blackhole",
-        "cosmos"
+        "cosmos",
+        "gpu"
       ],
       "technology": "webgpu"
     },
@@ -1224,7 +1225,8 @@
       "tags": [
         "space",
         "galaxy",
-        "stars"
+        "stars",
+        "gpu"
       ],
       "technology": "webgpu"
     },
@@ -1724,7 +1726,8 @@
       "tags": [
         "lava",
         "warm",
-        "fluid"
+        "fluid",
+        "gpu"
       ],
       "technology": "webgpu"
     },
@@ -2274,7 +2277,8 @@
       "tags": [
         "ocean",
         "water",
-        "night"
+        "night",
+        "gpu"
       ],
       "technology": "webgpu"
     },
@@ -2518,7 +2522,8 @@
       "tags": [
         "pixel",
         "garden",
-        "retro"
+        "retro",
+        "gpu"
       ],
       "technology": "webgpu"
     },
@@ -3479,7 +3484,8 @@
       "tags": [
         "voronoi",
         "abstract",
-        "math"
+        "math",
+        "gpu"
       ],
       "technology": "webgpu"
     },

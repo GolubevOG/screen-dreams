@@ -374,6 +374,40 @@
     /* Разметка контролов                                                  */
     /* ------------------------------------------------------------------ */
 
+    /* Предупреждение о fallback: пользователь должен видеть, почему GPU-сцена
+     * работает не на полную (нет WebGPU/адаптера/контекста или шейдер не собрался),
+     * а не гадать над молча упрощённой картинкой. В превью внутри галереи
+     * не показываем — там мелко и мешает карточке. */
+    function showFallbackNotice(reason, isShader) {
+        if (document.querySelector('.sd-notice')) return;
+        const style = document.createElement('style');
+        style.textContent =
+            '.sd-notice{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:200;' +
+            'max-width:min(620px,calc(100vw - 32px));padding:12px 16px;border-radius:10px;' +
+            'background:rgba(30,22,8,.92);border:1px solid rgba(250,194,19,.45);color:#f4e9c8;' +
+            'font:13px/1.45 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);' +
+            'pointer-events:none;text-align:center}' +
+            '.sd-notice b{color:#fac213}';
+        document.head.appendChild(style);
+        const box = document.createElement('div');
+        box.className = 'sd-notice';
+        box.setAttribute('role', 'status');
+        const title = isShader ? 'Ошибка GPU-шейдера' : 'WebGPU недоступен';
+        const tail = isShader
+            ? ' Сцена переключилась на упрощённый режим Canvas 2D.'
+            : ' Сцена работает в упрощённом режиме Canvas 2D. Полная версия требует видеокарты и браузера с поддержкой WebGPU (Chrome/Edge 113+).';
+        box.innerHTML = '<b>' + title + ':</b> ' + escapeText(reason) + '.' + tail;
+        document.body.appendChild(box);
+        /* Не висит вечно: через 14 секунд убираем, чтобы не мешать просмотру */
+        setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 14000);
+    }
+
+    function escapeText(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
     function injectChrome(isPreview, title) {
         if (isPreview) {
             document.body.classList.add('ss-preview');
@@ -534,6 +568,32 @@
                         s._frameErrShown = true;
                         reportFrameError(e);
                     }
+                }
+            }
+
+            /* GPU-сцена попробовала GPU и не смогла (или рисовала ошибку
+             * шейдера): один раз показываем пользователю причину — иначе он
+             * видит упрощённый fallback и не понимает, почему картинка «не та». */
+            if (wantsGPU && !s._gpuNoticeShown && !isPreview) {
+                const gpuApi = window.SS && window.SS.gpu;
+                const gpuErr = gpuApi && gpuApi.failure ? gpuApi.failure() : null;
+                const shaderErr = window.__sdShaderError;
+                if (gpuErr) {
+                    s._gpuNoticeShown = true;
+                    showFallbackNotice(gpuErr, false);
+                } else if (shaderErr && s.frameCount > 2) {
+                    s._gpuNoticeShown = true;
+                    showFallbackNotice(shaderErr, true);
+                } else if (s.frameCount > 60 && !s._gpuReady) {
+                    /* initGPU вернул false молча: WebGPU нет или адаптер не дали */
+                    const supported = !!(gpuApi && gpuApi.supported && gpuApi.supported());
+                    s._gpuNoticeShown = true;
+                    showFallbackNotice(
+                        supported
+                            ? 'GPU-путь не запустился: видеокарта или WebGPU-адаптер недоступны'
+                            : 'браузер не поддерживает WebGPU',
+                        false
+                    );
                 }
             }
 

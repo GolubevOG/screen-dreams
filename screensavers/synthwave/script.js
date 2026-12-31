@@ -374,6 +374,40 @@
     /* Разметка контролов                                                  */
     /* ------------------------------------------------------------------ */
 
+    /* Предупреждение о fallback: пользователь должен видеть, почему GPU-сцена
+     * работает не на полную (нет WebGPU/адаптера/контекста или шейдер не собрался),
+     * а не гадать над молча упрощённой картинкой. В превью внутри галереи
+     * не показываем — там мелко и мешает карточке. */
+    function showFallbackNotice(reason, isShader) {
+        if (document.querySelector('.sd-notice')) return;
+        const style = document.createElement('style');
+        style.textContent =
+            '.sd-notice{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:200;' +
+            'max-width:min(620px,calc(100vw - 32px));padding:12px 16px;border-radius:10px;' +
+            'background:rgba(30,22,8,.92);border:1px solid rgba(250,194,19,.45);color:#f4e9c8;' +
+            'font:13px/1.45 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.5);' +
+            'pointer-events:none;text-align:center}' +
+            '.sd-notice b{color:#fac213}';
+        document.head.appendChild(style);
+        const box = document.createElement('div');
+        box.className = 'sd-notice';
+        box.setAttribute('role', 'status');
+        const title = isShader ? 'Ошибка GPU-шейдера' : 'WebGPU недоступен';
+        const tail = isShader
+            ? ' Сцена переключилась на упрощённый режим Canvas 2D.'
+            : ' Сцена работает в упрощённом режиме Canvas 2D. Полная версия требует видеокарты и браузера с поддержкой WebGPU (Chrome/Edge 113+).';
+        box.innerHTML = '<b>' + title + ':</b> ' + escapeText(reason) + '.' + tail;
+        document.body.appendChild(box);
+        /* Не висит вечно: через 14 секунд убираем, чтобы не мешать просмотру */
+        setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 14000);
+    }
+
+    function escapeText(v) {
+        return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
     function injectChrome(isPreview, title) {
         if (isPreview) {
             document.body.classList.add('ss-preview');
@@ -534,6 +568,32 @@
                         s._frameErrShown = true;
                         reportFrameError(e);
                     }
+                }
+            }
+
+            /* GPU-сцена попробовала GPU и не смогла (или рисовала ошибку
+             * шейдера): один раз показываем пользователю причину — иначе он
+             * видит упрощённый fallback и не понимает, почему картинка «не та». */
+            if (wantsGPU && !s._gpuNoticeShown && !isPreview) {
+                const gpuApi = window.SS && window.SS.gpu;
+                const gpuErr = gpuApi && gpuApi.failure ? gpuApi.failure() : null;
+                const shaderErr = window.__sdShaderError;
+                if (gpuErr) {
+                    s._gpuNoticeShown = true;
+                    showFallbackNotice(gpuErr, false);
+                } else if (shaderErr && s.frameCount > 2) {
+                    s._gpuNoticeShown = true;
+                    showFallbackNotice(shaderErr, true);
+                } else if (s.frameCount > 60 && !s._gpuReady) {
+                    /* initGPU вернул false молча: WebGPU нет или адаптер не дали */
+                    const supported = !!(gpuApi && gpuApi.supported && gpuApi.supported());
+                    s._gpuNoticeShown = true;
+                    showFallbackNotice(
+                        supported
+                            ? 'GPU-путь не запустился: видеокарта или WebGPU-адаптер недоступны'
+                            : 'браузер не поддерживает WebGPU',
+                        false
+                    );
                 }
             }
 
@@ -737,24 +797,36 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
             this.ready = false;
         }
 
-        /** Инициализация устройства и контекста. Бросает, если WebGPU нет. */
+        /** Инициализация устройства и контекста. Бросает, если WebGPU нет.
+         *  Любая причина сбоя запоминается в api.lastError и уходит в
+         *  api.onError, чтобы сцена/kit могли показать пользователю
+         *  понятное предупреждение, а не молча уйти в fallback. */
         async open() {
-            if (!navigator.gpu) throw new Error('WebGPU не поддерживается');
-            const adapter = await navigator.gpu.requestAdapter();
-            if (!adapter) throw new Error('GPU-адаптер не найден');
-            this.device = await adapter.requestDevice();
-            installDeviceHooks(this.device);
-            this.context = this.canvas.getContext('webgpu');
-            if (!this.context) throw new Error('webgpu-context не получен');
-            const format = navigator.gpu.getPreferredCanvasFormat();
-            this.format = format;
-            this.context.configure({
-                device: this.device,
-                format: format,
-                alphaMode: 'premultiplied'
-            });
-            this.ready = true;
-            return this;
+            try {
+                if (!navigator.gpu) throw new Error('WebGPU не поддерживается этим браузером');
+                const adapter = await navigator.gpu.requestAdapter();
+                if (!adapter) throw new Error('GPU-адаптер не найден: видеокарта недоступна или отключена');
+                this.device = await adapter.requestDevice();
+                installDeviceHooks(this.device);
+                try {
+                    this.context = this.canvas.getContext('webgpu');
+                } catch (ctxErr) {
+                    throw new Error('не удалось создать WebGPU-контекст: ' + (ctxErr && ctxErr.message ? ctxErr.message : ctxErr));
+                }
+                if (!this.context) throw new Error('WebGPU-контекст не получен');
+                const format = navigator.gpu.getPreferredCanvasFormat();
+                this.format = format;
+                this.context.configure({
+                    device: this.device,
+                    format: format,
+                    alphaMode: 'premultiplied'
+                });
+                this.ready = true;
+                return this;
+            } catch (e) {
+                reportGpuFailure(e && e.message ? e.message : String(e));
+                throw e;
+            }
         }
 
         /** Вызывается сценой при resize: перенастраивает контекст под новый размер. */
@@ -933,6 +1005,21 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
      * упал в fallback. Сцена может повесить обработчик: gpu.onError = fn. */
     window.__sdShaderError = null;
 
+    /* Причина, по которой GPU-путь не завёлся (нет WebGPU, нет адаптера,
+     * не создался контекст). Сцены ловят исключение и уходят в fallback,
+     * но пользователь должен видеть, почему сцена упрощённая. */
+    window.__sdGpuError = null;
+
+    function reportGpuFailure(msg) {
+        window.__sdGpuError = msg;
+        /* Причина попадает в window.__sdGpuError и в onError, а kit.js
+         * показывает её человеку баннером. Раньше ошибка getContext('webgpu')
+         * вылетала необработанной и сцена молча рисовала чёрный экран. */
+        if (api.onError) {
+            try { api.onError(msg); } catch (e) { /* ошибки обработчика игнорируем */ }
+        }
+    }
+
     function reportShaderError(msg) {
         window.__sdShaderError = msg;
         if (api.onError) {
@@ -976,6 +1063,10 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
         /** Была ли ошибка компиляции/устройства с момента запуска. */
         error() {
             return window.__sdShaderError;
+        },
+        /** Причина, по которой GPU-путь не завёлся (null — всё хорошо). */
+        failure() {
+            return window.__sdGpuError;
         },
         onError: null
     };

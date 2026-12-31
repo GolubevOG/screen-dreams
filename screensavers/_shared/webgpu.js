@@ -99,24 +99,36 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
             this.ready = false;
         }
 
-        /** Инициализация устройства и контекста. Бросает, если WebGPU нет. */
+        /** Инициализация устройства и контекста. Бросает, если WebGPU нет.
+         *  Любая причина сбоя запоминается в api.lastError и уходит в
+         *  api.onError, чтобы сцена/kit могли показать пользователю
+         *  понятное предупреждение, а не молча уйти в fallback. */
         async open() {
-            if (!navigator.gpu) throw new Error('WebGPU не поддерживается');
-            const adapter = await navigator.gpu.requestAdapter();
-            if (!adapter) throw new Error('GPU-адаптер не найден');
-            this.device = await adapter.requestDevice();
-            installDeviceHooks(this.device);
-            this.context = this.canvas.getContext('webgpu');
-            if (!this.context) throw new Error('webgpu-context не получен');
-            const format = navigator.gpu.getPreferredCanvasFormat();
-            this.format = format;
-            this.context.configure({
-                device: this.device,
-                format: format,
-                alphaMode: 'premultiplied'
-            });
-            this.ready = true;
-            return this;
+            try {
+                if (!navigator.gpu) throw new Error('WebGPU не поддерживается этим браузером');
+                const adapter = await navigator.gpu.requestAdapter();
+                if (!adapter) throw new Error('GPU-адаптер не найден: видеокарта недоступна или отключена');
+                this.device = await adapter.requestDevice();
+                installDeviceHooks(this.device);
+                try {
+                    this.context = this.canvas.getContext('webgpu');
+                } catch (ctxErr) {
+                    throw new Error('не удалось создать WebGPU-контекст: ' + (ctxErr && ctxErr.message ? ctxErr.message : ctxErr));
+                }
+                if (!this.context) throw new Error('WebGPU-контекст не получен');
+                const format = navigator.gpu.getPreferredCanvasFormat();
+                this.format = format;
+                this.context.configure({
+                    device: this.device,
+                    format: format,
+                    alphaMode: 'premultiplied'
+                });
+                this.ready = true;
+                return this;
+            } catch (e) {
+                reportGpuFailure(e && e.message ? e.message : String(e));
+                throw e;
+            }
         }
 
         /** Вызывается сценой при resize: перенастраивает контекст под новый размер. */
@@ -295,6 +307,21 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
      * упал в fallback. Сцена может повесить обработчик: gpu.onError = fn. */
     window.__sdShaderError = null;
 
+    /* Причина, по которой GPU-путь не завёлся (нет WebGPU, нет адаптера,
+     * не создался контекст). Сцены ловят исключение и уходят в fallback,
+     * но пользователь должен видеть, почему сцена упрощённая. */
+    window.__sdGpuError = null;
+
+    function reportGpuFailure(msg) {
+        window.__sdGpuError = msg;
+        /* Причина попадает в window.__sdGpuError и в onError, а kit.js
+         * показывает её человеку баннером. Раньше ошибка getContext('webgpu')
+         * вылетала необработанной и сцена молча рисовала чёрный экран. */
+        if (api.onError) {
+            try { api.onError(msg); } catch (e) { /* ошибки обработчика игнорируем */ }
+        }
+    }
+
     function reportShaderError(msg) {
         window.__sdShaderError = msg;
         if (api.onError) {
@@ -338,6 +365,10 @@ fn hsv2rgb(h: f32, s: f32, v: f32) -> vec3<f32> {
         /** Была ли ошибка компиляции/устройства с момента запуска. */
         error() {
             return window.__sdShaderError;
+        },
+        /** Причина, по которой GPU-путь не завёлся (null — всё хорошо). */
+        failure() {
+            return window.__sdGpuError;
         },
         onError: null
     };
